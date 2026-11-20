@@ -20,16 +20,16 @@ def _created_at_us(created_at: float) -> int:
 def list_processes(*, limit: int = MAX_PROCESSES) -> list[dict]:
     """Return bounded process details; inaccessible optional fields are null."""
     limit = max(1, min(int(limit), MAX_PROCESSES + 1))
+    logical_cpu_count = psutil.cpu_count(logical=True) or 1
     processes = []
     handles = []
     for process in psutil.process_iter(
-            attrs=["pid", "name", "username", "exe", "create_time", "memory_info"],
+            attrs=["pid", "name", "username", "exe", "create_time"],
             ad_value=None):
         try:
             with process.oneshot():
                 info = process.info
                 created_at = info.get("create_time")
-                memory = info.get("memory_info")
                 created_at_us = _created_at_us(float(created_at)) if created_at is not None else None
                 # Windows pseudo/system processes can report an epoch creation time of zero.
                 # The server accepts unknown creation times as null, but rejects nonpositive values.
@@ -39,13 +39,20 @@ def list_processes(*, limit: int = MAX_PROCESSES) -> list[dict]:
                     process.cpu_percent(interval=None)
                 except (psutil.AccessDenied, psutil.NoSuchProcess, psutil.ZombieProcess):
                     pass
+                try:
+                    # USS counts resident pages unique to this process, avoiding
+                    # shared working-set pages being counted for every process.
+                    memory_bytes = int(process.memory_full_info().uss)
+                except (AttributeError, psutil.AccessDenied, psutil.NoSuchProcess,
+                        psutil.ZombieProcess, OSError, ValueError):
+                    memory_bytes = None
                 processes.append({
                     "pid": int(info["pid"]),
                     "name": str(info.get("name") or "(unknown)")[:256],
                     "username": str(info["username"])[:256] if info.get("username") else None,
                     "executable_path": str(info["exe"])[:1024] if info.get("exe") else None,
                     "cpu_percent": None,
-                    "memory_bytes": int(memory.rss) if memory is not None else None,
+                    "memory_bytes": memory_bytes,
                     "created_at_us": created_at_us,
                 })
                 handles.append(process)
@@ -58,7 +65,10 @@ def list_processes(*, limit: int = MAX_PROCESSES) -> list[dict]:
         try:
             cpu_percent = float(process.cpu_percent(interval=None))
             if math.isfinite(cpu_percent):
-                item["cpu_percent"] = max(0.0, min(cpu_percent, 10000.0))
+                # psutil reports process usage relative to one logical CPU, so a
+                # multithreaded process can exceed 100%. Express it as a share
+                # of total machine capacity to match the system CPU metric.
+                item["cpu_percent"] = max(0.0, min(cpu_percent / logical_cpu_count, 100.0))
         except (psutil.AccessDenied, psutil.NoSuchProcess, psutil.ZombieProcess, OSError, ValueError):
             continue
     return sorted(processes, key=lambda item: (item["pid"], item["created_at_us"] or 0))

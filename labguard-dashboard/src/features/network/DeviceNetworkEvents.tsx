@@ -3,6 +3,11 @@ import { useQuery } from "@tanstack/react-query";
 import { Panel, PanelTitle, QueryError, Skeleton } from "../../components/ui";
 import { networkApi } from "./api";
 
+function executableName(path: string | null) {
+  if (!path) return "Unknown";
+  return path.split(/[\\/]/).at(-1) || path;
+}
+
 export function DeviceNetworkEvents({ deviceId }: { deviceId: string }) {
   const [showFullInfo, setShowFullInfo] = useState(false);
   const [offset, setOffset] = useState(0);
@@ -47,7 +52,7 @@ export function DeviceNetworkEvents({ deviceId }: { deviceId: string }) {
               <tr key={event.id} className="border-b border-[var(--color-border)] last:border-0">
                 <td className="p-2">{event.event_kind.replaceAll("_", " ").toLowerCase()}</td>
                 <td className="p-2 font-mono">{event.remote_ip}<span className="block font-sans text-[8px] text-[var(--color-muted)]">{event.organization?.as_name ?? ""}</span></td>
-                <td className="p-2">{event.process_path ?? "Unknown"}<span className="block text-[8px] text-[var(--color-muted)]">PID {event.process_id ?? "—"}</span></td>
+                <td className="p-2">{executableName(event.process_path)}<span className="block text-[8px] text-[var(--color-muted)]">PID {event.process_id ?? "—"}</span></td>
                 <td className="p-2">{event.protocol} · {event.direction.toLowerCase()}</td>
                 <td className="p-2 font-mono">{showFullInfo
                   ? `${event.source_ip}:${event.source_port ?? "—"} → ${event.destination_ip}:${event.destination_port ?? "—"}`

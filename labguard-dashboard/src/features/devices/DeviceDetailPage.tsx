@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, Radio, ShieldCheck, Trash2 } from "lucide-react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { devicesApi } from "./api";
-import { NetworkInterfaces, OperatingSystemUptime, SystemTelemetry } from "./SystemTelemetry";
+import { NetworkActivity, NetworkInterfaces, OperatingSystemUptime, SystemTelemetry } from "./SystemTelemetry";
 import {
   Button,
   ComingSoon,
@@ -24,6 +24,7 @@ import { shortWindowsUsername } from "./username";
 import { PeripheralActivity } from "./PeripheralActivity";
 import { DeviceNetworkEvents } from "../network/DeviceNetworkEvents";
 import { DeviceScreenshotPanel } from "./ScreenshotMonitoringPage";
+import { DeviceResourceWarnings } from "./DeviceResourceWarnings";
 
 const tabs = [
   "Overview",
@@ -222,6 +223,13 @@ export function DeviceDetailPage() {
                 </div>
               </Panel>
               <OperatingSystemUptime data={telemetry.data?.snapshot} />
+              <div className="min-[981px]:col-span-2">
+                <DeviceResourceWarnings
+                  deviceId={id}
+                  snapshot={telemetry.data?.snapshot}
+                  showProcessMemory={canManageLabs(admin?.role)}
+                />
+              </div>
             </div>
           ) : tab === "Software" ? (
             <DeviceSoftware id={id} />
@@ -229,13 +237,14 @@ export function DeviceDetailPage() {
             <SystemTelemetry id={id} />
           ) : tab === "Network" ? (
             <div className="grid gap-4">
+              <NetworkInterfaces data={telemetry.data?.snapshot} />
               <DeviceNetworkEvents deviceId={id} />
-              <NetworkInterfaces data={telemetry.data?.snapshot} deviceId={id} />
+              <NetworkActivity data={telemetry.data?.snapshot} deviceId={id} />
             </div>
           ) : tab === "Remote Access" ? (
             canManageLabs(admin?.role) ? <DeviceRdpAccess deviceId={id} /> : <Panel><p className="p-4 text-[10px] text-[var(--color-muted)]">Remote Desktop access requires lab-admin access.</p></Panel>
           ) : tab === "Processes" ? (
-            canManageLabs(admin?.role) ? <DeviceProcesses deviceId={id} /> : <Panel><p className="p-4 text-[10px] text-[var(--color-muted)]">Process inspection and termination require lab-admin access.</p></Panel>
+            canManageLabs(admin?.role) ? <DeviceProcesses deviceId={id} totalMemoryBytes={telemetry.data?.snapshot?.memory.total_bytes} /> : <Panel><p className="p-4 text-[10px] text-[var(--color-muted)]">Process inspection and termination require lab-admin access.</p></Panel>
           ) : tab === "Peripheral activity" ? (
             <PeripheralActivity deviceId={id} />
           ) : tab === "Screenshots" ? (

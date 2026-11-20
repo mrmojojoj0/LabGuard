@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Cpu, MemoryStick, HardDrive, Activity } from "lucide-react";
+import { Cpu, MemoryStick, HardDrive, Activity, Network } from "lucide-react";
 import { devicesApi } from "./api";
 import { networkApi } from "../network/api";
 import { Panel, PanelTitle, QueryError, Skeleton } from "../../components/ui";
@@ -92,7 +92,59 @@ export function OperatingSystemUptime({ data }: { data: TelemetrySnapshot | null
   );
 }
 
-export function NetworkInterfaces({ data, deviceId }: { data: TelemetrySnapshot | null | undefined; deviceId: string }) {
+export function NetworkInterfaces({ data }: { data: TelemetrySnapshot | null | undefined }) {
+  return (
+    <Panel>
+      <PanelTitle>
+        <span className="inline-flex items-center gap-2">
+          <Network size={15} className="text-[var(--color-primary)]" aria-hidden="true" />
+          Network interfaces
+        </span>
+      </PanelTitle>
+      {!data ? (
+        <p className="py-3 text-[9px] text-[var(--color-muted)]">Waiting for the first telemetry report.</p>
+      ) : data.network_interfaces.length ? (
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {data.network_interfaces.map((item, index) => (
+            <div
+              className="flex flex-col gap-1.5 rounded-lg border border-[var(--color-border)] p-2.5"
+              key={`${item.name}-${index}`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <strong className="text-[9px] text-[var(--color-foreground)]">
+                  {item.name}
+                </strong>
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[7px] font-bold ${item.status.toLowerCase() === "up" ? "bg-[var(--color-success-soft)] text-[var(--color-success)]" : item.status.toLowerCase() === "down" ? "bg-[var(--color-danger-soft)] text-[var(--color-danger)]" : "bg-[var(--color-surface-subtle)] text-[var(--color-muted)]"}`}
+                >
+                  {item.status}
+                </span>
+              </div>
+              <small className="text-[8px] text-[var(--color-muted)]">
+                MAC {item.mac_address || "Unavailable"}
+                {item.speed_mbps
+                  ? ` · ${item.speed_mbps.toLocaleString()} Mbps`
+                  : ""}
+              </small>
+              <small className="text-[8px] text-[var(--color-muted)]">
+                IPv4 {item.ipv4_addresses.join(", ") || "Unavailable"}
+              </small>
+              <small className="text-[8px] text-[var(--color-muted)]">
+                IPv6 {item.ipv6_addresses.join(", ") || "Unavailable"}
+              </small>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="text-[9px] text-[var(--color-muted)]">
+          Network interface details unavailable.
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+export function NetworkActivity({ data, deviceId }: { data: TelemetrySnapshot | null | undefined; deviceId: string }) {
   const [showFullInfo, setShowFullInfo] = useState(false);
   const organizationQuery = useQuery({
     queryKey: ["network-connections"],

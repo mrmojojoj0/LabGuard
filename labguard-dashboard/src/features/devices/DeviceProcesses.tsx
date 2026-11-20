@@ -37,11 +37,17 @@ function processResultMessage(code: string | null): string {
   return code ? messages[code] ?? `Process operation returned ${code}.` : "Process request completed.";
 }
 
-export function DeviceProcesses({ deviceId }: { deviceId: string }) {
+function displayProcessName(name: string) {
+  return name
+    .replace(/(?:&nbsp;|&#160;|&#x0*a0;|\u00a0)/gi, " ")
+    .trim() || "(unknown)";
+}
+
+export function DeviceProcesses({ deviceId, totalMemoryBytes }: { deviceId: string; totalMemoryBytes?: number }) {
   const toast = useToast();
   const [listRequestId, setListRequestId] = useState<string | null>(null);
   const [actionRequestId, setActionRequestId] = useState<string | null>(null);
-  const [sortBy, setSortBy] = useState<"name" | "pid" | "cpu" | "memory" | "username">("name");
+  const [sortBy, setSortBy] = useState<"name" | "pid" | "cpu" | "memory" | "username" | "executable">("name");
   const [descending, setDescending] = useState(false);
   const [groupSimilar, setGroupSimilar] = useState(true);
   const [hideSystemProcesses, setHideSystemProcesses] = useState(false);
@@ -118,11 +124,18 @@ export function DeviceProcesses({ deviceId }: { deviceId: string }) {
     : [];
   const actionBusy = actionMutation.isPending || processAction.data?.status === "PENDING";
   const requestStatus = processList.data?.status;
+  const formatProcessMemory = (bytes: number | null) => {
+    if (bytes === null) return "—";
+    const percent = totalMemoryBytes && totalMemoryBytes > 0
+      ? ` (${((bytes / totalMemoryBytes) * 100).toFixed(1)}% RAM)`
+      : "";
+    return `${formatBytes(bytes)}${percent}`;
+  };
 
   const groups = useMemo(() => {
     const grouped = new Map<string, DeviceProcessEntry[]>();
     for (const process of rows) {
-      const executable = process.executable_path?.split(/[\\/]/).pop() || process.name;
+      const executable = process.executable_path?.split(/[\\/]/).pop() || displayProcessName(process.name);
       const key = executable.trim().toLocaleLowerCase();
       grouped.set(key, [...(grouped.get(key) ?? []), process]);
     }
@@ -132,16 +145,44 @@ export function DeviceProcesses({ deviceId }: { deviceId: string }) {
       else if (sortBy === "cpu") result = (a.cpu_percent ?? -1) - (b.cpu_percent ?? -1);
       else if (sortBy === "memory") result = (a.memory_bytes ?? -1) - (b.memory_bytes ?? -1);
       else if (sortBy === "username") result = (a.username ?? "").localeCompare(b.username ?? "");
-      else result = a.name.localeCompare(b.name);
+      else if (sortBy === "executable") result = (a.executable_path ?? "").localeCompare(b.executable_path ?? "");
+      else result = displayProcessName(a.name).localeCompare(displayProcessName(b.name));
       return descending ? -result : result;
     };
-    const result = [...grouped.entries()].map(([key, processes]) => ({
-      key,
-      processes: [...processes].sort(compareValues),
-    }));
-    result.sort((a, b) => compareValues(a.processes[0], b.processes[0]));
+    const result = (groupSimilar
+      ? [...grouped.entries()].map(([key, processes]) => ({ key, processes: [...processes].sort(compareValues) }))
+      : rows.map((process) => ({ key: `${process.pid}:${process.created_at_us ?? "unknown"}`, processes: [process] })))
+      .sort((a, b) => {
+        if (sortBy === "cpu") {
+          const totalA = a.processes.reduce((sum, process) => sum + (process.cpu_percent ?? 0), 0);
+          const totalB = b.processes.reduce((sum, process) => sum + (process.cpu_percent ?? 0), 0);
+          return descending ? totalB - totalA : totalA - totalB;
+        }
+        if (sortBy === "memory") {
+          const totalA = a.processes.reduce((sum, process) => sum + (process.memory_bytes ?? 0), 0);
+          const totalB = b.processes.reduce((sum, process) => sum + (process.memory_bytes ?? 0), 0);
+          return descending ? totalB - totalA : totalA - totalB;
+        }
+        const firstA = a.processes[0];
+        const firstB = b.processes[0];
+        if (sortBy === "pid") return descending ? firstB.pid - firstA.pid : firstA.pid - firstB.pid;
+        return compareValues(firstA, firstB);
+      });
     return result;
-  }, [rows, sortBy, descending]);
+  }, [rows, sortBy, descending, groupSimilar]);
+
+  const sortByColumn = (column: typeof sortBy) => {
+    if (sortBy === column) setDescending((value) => !value);
+    else {
+      setSortBy(column);
+      setDescending(false);
+    }
+  };
+  const sortHeading = (column: typeof sortBy, label: string) => (
+    <button type="button" className="inline-flex items-center gap-1 font-semibold hover:text-[var(--color-primary)]" onClick={() => sortByColumn(column)} aria-label={`Sort by ${label}`}>
+      {label}{sortBy === column ? (descending ? " ↓" : " ↑") : ""}
+    </button>
+  );
 
   const runAction = (operation: "TERMINATE" | "KILL", process: DeviceProcessEntry) => {
     if (process.created_at_us === null) return;
@@ -168,7 +209,7 @@ export function DeviceProcesses({ deviceId }: { deviceId: string }) {
       </Button>
     </div>
     <p className="my-2 text-[10px] leading-relaxed text-[var(--color-muted)]">
-      Process details include usernames and executable paths and are visible to lab admins. Terminate uses the Windows process API; on Windows it can end a process immediately without a save prompt. Force Kill uses the same Windows termination mechanism and is provided as a separate explicit action. Each action checks both PID and process creation time to avoid PID reuse.
+      CPU is normalized to total logical processor capacity, so 100% represents all available CPU capacity. Private memory shows resident memory unique to each process as a share of total RAM when telemetry is available; shared pages are not counted repeatedly. The Processes tab in Windows Task Manager may show a different value because it uses a private working-set measure. Process details include usernames and executable paths and are visible to lab admins. Terminate uses the Windows process API; on Windows it can end a process immediately without a save prompt. Force Kill uses the same Windows termination mechanism and is provided as a separate explicit action. Each action checks both PID and process creation time to avoid PID reuse.
     </p>
     {processList.isError && <QueryError error={processList.error} />}
     {processAction.isError && <QueryError error={processAction.error} />}
@@ -178,21 +219,14 @@ export function DeviceProcesses({ deviceId }: { deviceId: string }) {
     {requestStatus === "COMPLETE" && processList.data?.result_code === "process_list_truncated" &&
       <p className="mb-2 text-[10px] text-amber-700">{processResultMessage(processList.data.result_code)}</p>}
     {rows.length > 0 && <div className="mb-3 flex flex-wrap items-center gap-3 text-[9px]">
-      <label className="flex items-center gap-1.5 text-[var(--color-muted)]">
-        Sort by
-        <select className="rounded border border-[var(--color-border)] bg-[var(--color-surface)] p-1 text-[var(--color-foreground)]" value={sortBy} onChange={(event) => setSortBy(event.target.value as typeof sortBy)}>
-          <option value="name">Executable</option><option value="pid">PID</option><option value="cpu">CPU</option><option value="memory">Memory</option><option value="username">Username</option>
-        </select>
-      </label>
-      <button className="text-[var(--color-primary)]" onClick={() => setDescending((value) => !value)}>{descending ? "Descending ↓" : "Ascending ↑"}</button>
       <label className="flex items-center gap-1.5 text-[var(--color-muted)]"><input type="checkbox" checked={groupSimilar} onChange={(event) => setGroupSimilar(event.target.checked)} />Group similar executables</label>
       <label className="flex items-center gap-1.5 text-[var(--color-muted)]"><input type="checkbox" checked={hideSystemProcesses} onChange={(event) => setHideSystemProcesses(event.target.checked)} />Hide NT AUTHORITY processes</label>
     </div>}
     {rows.length > 0 && <div className="overflow-x-auto">
       <table className="w-full min-w-[900px] text-left text-[10px]">
         <thead><tr className="border-b border-[var(--color-border)] text-[var(--color-muted)]">
-          <th className="p-2">PID</th><th className="p-2">Name</th><th className="p-2">Username</th>
-          <th className="p-2">CPU</th><th className="p-2">Memory</th><th className="p-2">Executable path</th>
+          <th className="p-2">{sortHeading("pid", "PID")}</th><th className="p-2">{sortHeading("name", "Name")}</th><th className="p-2">{sortHeading("username", "Username")}</th>
+          <th className="p-2">{sortHeading("cpu", "CPU")}</th><th className="p-2">{sortHeading("memory", "Private memory")}</th><th className="p-2">{sortHeading("executable", "Executable path")}</th>
           <th className="p-2">Actions</th>
         </tr></thead>
         <tbody>{groups.flatMap((group) => {
@@ -220,12 +254,12 @@ export function DeviceProcesses({ deviceId }: { deviceId: string }) {
                 })}
               >
                 {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                <span className="truncate" title={group.processes[0].name}>{group.processes[0].name}</span>
+                <span className="truncate" title={displayProcessName(group.processes[0].name)}>{displayProcessName(group.processes[0].name)}</span>
               </button>
             </td>
             <td className="p-2" title={users.join(", ")}>{users.length === 0 ? "—" : users.length === 1 ? users[0] : `${users.length} users`}</td>
             <td className="p-2">{cpuValues.length ? `${totalCpu.toFixed(1)}%` : "—"}</td>
-            <td className="p-2">{memoryValues.length ? formatBytes(totalMemory) : "—"}</td>
+            <td className="p-2">{memoryValues.length ? formatProcessMemory(totalMemory) : "—"}</td>
             <td className="max-w-[320px] truncate p-2 font-mono" title={paths.length === 1 ? paths[0] : paths.length > 1 ? `${paths.length} executable paths` : ""}>
               {paths.length === 1 ? paths[0] : paths.length > 1 ? `${paths.length} executable paths` : "—"}
             </td>
@@ -233,10 +267,10 @@ export function DeviceProcesses({ deviceId }: { deviceId: string }) {
           </tr>] : []),
           ...(groupSimilar && !expandedGroups.has(group.key) ? [] : group.processes).map((process) => <tr key={`${process.pid}:${process.created_at_us ?? "unknown"}`} className="border-b border-[var(--color-border)]">
           <td className="p-2 font-mono">{process.pid}</td>
-          <td className="max-w-[180px] truncate p-2" title={process.name}>{process.name}</td>
+          <td className="max-w-[180px] truncate p-2" title={displayProcessName(process.name)}>{displayProcessName(process.name)}</td>
           <td className="max-w-[180px] truncate p-2" title={process.username ?? ""}>{process.username ?? "—"}</td>
           <td className="p-2">{process.cpu_percent === null ? "—" : `${process.cpu_percent.toFixed(1)}%`}</td>
-          <td className="p-2">{formatBytes(process.memory_bytes)}</td>
+          <td className="p-2">{formatProcessMemory(process.memory_bytes)}</td>
           <td className="max-w-[320px] truncate p-2 font-mono" title={process.executable_path ?? ""}>{process.executable_path ?? "—"}</td>
           <td className="p-2"><div className="flex gap-1">
             <Button disabled={actionBusy || process.created_at_us === null || process.pid === 0 || process.pid === 4} onClick={() => runAction("TERMINATE", process)}>Terminate</Button>
