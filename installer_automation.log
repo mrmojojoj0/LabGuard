@@ -1,0 +1,1621 @@
+21:42:44 | INFO | Starting installer automation | mode=RUN
+21:42:44 | INFO | Selected: PID=2532 | VSCodeUserSetup-x64-1.145.2.tmp | Setup - Microsoft Visual Studio Code (User)
+21:42:44 | INFO | ========== STEP 1 ==========
+21:42:44 | INFO | Window: Setup - Microsoft Visual Studio Code (User) | PID 2532 | VSCodeUserSetup-x64-1.145.2.tmp
+21:42:45 | INFO |   Text         license agreement
+21:42:45 | INFO |   Text         please read the following important information before continuing.
+21:42:45 | INFO |   Text         please read the following license agreement. you must accept the terms of this agreement before continuing with the installation.
+21:42:45 | INFO |   Button       line up
+21:42:45 | INFO |   Button       page down
+21:42:45 | INFO |   Button       line down
+21:42:45 | INFO |   Hyperlink    https://github.com/microsoft/vscode
+21:42:45 | INFO |   Hyperlink    https://github.com/microsoft/vscode/blob/main/license.txt
+21:42:45 | INFO |   Hyperlink    https://code.visualstudio.com/docs/supporting/faq
+21:42:45 | INFO |   Hyperlink    https://aka.ms/vsmarketplace-tou
+21:42:45 | INFO |   Hyperlink    https://code.visualstudio.com/docs/supporting/faq#_how-to-disable-telemetry-reporting
+21:42:45 | INFO |   Hyperlink    https://go.microsoft.com/fwlink/?linkid=824704
+21:42:45 | INFO |   Hyperlink    https://docs.microsoft.com/en-us/legal/gdpr
+21:42:45 | INFO |   Hyperlink    https://go.microsoft.com/fwlink/?linkid=616397
+21:42:45 | INFO |   Hyperlink    https://github.com/microsoft/vscode
+21:42:45 | INFO |   Hyperlink    hyperlink "http://because" because
+21:42:45 | INFO |   Hyperlink    https://www.microsoft.com/exporting
+21:42:45 | INFO |   RadioButton  i accept the agreement
+21:42:45 | INFO |   RadioButton  i do not accept the agreement
+21:42:45 | INFO |   Button       next
+21:42:45 | INFO |   Button       cancel
+21:42:45 | INFO |   Button       minimize
+21:42:45 | INFO |   Button       maximize
+21:42:45 | INFO |   Button       close
+21:42:45 | ERROR | License was explicitly NOT accepted (i do not accept the agreement). Stopping.
+21:42:45 | INFO | Session finished. Log: C:\Users\sakin\Downloads\LabGuard\installer_automation.log
+21:45:20 | INFO | Starting installer automation | mode=RUN
+21:45:21 | INFO | Selected: PID=2532 | VSCodeUserSetup-x64-1.145.2.tmp | Setup - Microsoft Visual Studio Code (User)
+21:45:21 | INFO | ========== STEP 1 ==========
+21:45:21 | INFO | Window: Setup - Microsoft Visual Studio Code (User) | PID 2532 | VSCodeUserSetup-x64-1.145.2.tmp
+21:45:21 | INFO |   Text         license agreement
+21:45:21 | INFO |   Text         please read the following important information before continuing.
+21:45:21 | INFO |   Text         please read the following license agreement. you must accept the terms of this agreement before continuing with the installation.
+21:45:21 | INFO |   Button       line up
+21:45:21 | INFO |   Button       page down
+21:45:21 | INFO |   Button       line down
+21:45:21 | INFO |   Hyperlink    https://github.com/microsoft/vscode
+21:45:21 | INFO |   Hyperlink    https://github.com/microsoft/vscode/blob/main/license.txt
+21:45:21 | INFO |   Hyperlink    https://code.visualstudio.com/docs/supporting/faq
+21:45:21 | INFO |   Hyperlink    https://aka.ms/vsmarketplace-tou
+21:45:21 | INFO |   Hyperlink    https://code.visualstudio.com/docs/supporting/faq#_how-to-disable-telemetry-reporting
+21:45:21 | INFO |   Hyperlink    https://go.microsoft.com/fwlink/?linkid=824704
+21:45:21 | INFO |   Hyperlink    https://docs.microsoft.com/en-us/legal/gdpr
+21:45:21 | INFO |   Hyperlink    https://go.microsoft.com/fwlink/?linkid=616397
+21:45:21 | INFO |   Hyperlink    https://github.com/microsoft/vscode
+21:45:21 | INFO |   Hyperlink    hyperlink "http://because" because
+21:45:21 | INFO |   Hyperlink    https://www.microsoft.com/exporting
+21:45:21 | INFO |   RadioButton  i accept the agreement
+21:45:21 | INFO |   RadioButton  i do not accept the agreement
+21:45:21 | INFO |   Button       next
+21:45:21 | INFO |   Button       cancel
+21:45:21 | INFO |   Button       minimize
+21:45:21 | INFO |   Button       maximize
+21:45:21 | INFO |   Button       close
+21:45:22 | ERROR | A negative license choice is selected (i do not accept the agreement). Stopping.
+21:45:22 | INFO | Session finished. Log: C:\Users\sakin\Downloads\LabGuard\installer_automation.log
+21:47:14 | INFO | Starting installer automation | mode=RUN
+21:47:14 | INFO | License acceptance is manual: select the affirmative option yourself, then rerun.
+21:47:14 | INFO | Selected: PID=2532 | VSCodeUserSetup-x64-1.145.2.tmp | Setup - Microsoft Visual Studio Code (User)
+21:47:14 | INFO | ========== STEP 1 ==========
+21:47:14 | INFO | Window: Setup - Microsoft Visual Studio Code (User) | PID 2532 | VSCodeUserSetup-x64-1.145.2.tmp
+21:47:15 | INFO |   Text         license agreement
+21:47:15 | INFO |   Text         please read the following important information before continuing.
+21:47:15 | INFO |   Text         please read the following license agreement. you must accept the terms of this agreement before continuing with the installation.
+21:47:15 | INFO |   Button       line up
+21:47:15 | INFO |   Button       page down
+21:47:15 | INFO |   Button       line down
+21:47:15 | INFO |   Hyperlink    https://github.com/microsoft/vscode
+21:47:15 | INFO |   Hyperlink    https://github.com/microsoft/vscode/blob/main/license.txt
+21:47:15 | INFO |   Hyperlink    https://code.visualstudio.com/docs/supporting/faq
+21:47:15 | INFO |   Hyperlink    https://aka.ms/vsmarketplace-tou
+21:47:15 | INFO |   Hyperlink    https://code.visualstudio.com/docs/supporting/faq#_how-to-disable-telemetry-reporting
+21:47:15 | INFO |   Hyperlink    https://go.microsoft.com/fwlink/?linkid=824704
+21:47:15 | INFO |   Hyperlink    https://docs.microsoft.com/en-us/legal/gdpr
+21:47:15 | INFO |   Hyperlink    https://go.microsoft.com/fwlink/?linkid=616397
+21:47:15 | INFO |   Hyperlink    https://github.com/microsoft/vscode
+21:47:15 | INFO |   Hyperlink    hyperlink "http://because" because
+21:47:15 | INFO |   Hyperlink    https://www.microsoft.com/exporting
+21:47:15 | INFO |   RadioButton  i accept the agreement
+21:47:15 | INFO |   RadioButton  i do not accept the agreement
+21:47:15 | INFO |   Button       next
+21:47:15 | INFO |   Button       cancel
+21:47:15 | INFO |   Button       minimize
+21:47:15 | INFO |   Button       maximize
+21:47:15 | INFO |   Button       close
+21:47:15 | ERROR | A negative license choice is selected (i do not accept the agreement). Stopping; the engine will not change your choice.
+21:47:15 | INFO | Session finished. Log: C:\Users\sakin\Downloads\LabGuard\installer_automation.log
+21:49:35 | INFO | Starting installer automation | mode=RUN
+21:49:35 | INFO | License policy: select the affirmative option only; never click rejection options.
+21:49:36 | INFO | Selected: PID=2532 | VSCodeUserSetup-x64-1.145.2.tmp | Setup - Microsoft Visual Studio Code (User)
+21:49:36 | INFO | ========== STEP 1 ==========
+21:49:36 | INFO | Window: Setup - Microsoft Visual Studio Code (User) | PID 2532 | VSCodeUserSetup-x64-1.145.2.tmp
+21:49:36 | INFO |   Text         license agreement
+21:49:36 | INFO |   Text         please read the following important information before continuing.
+21:49:36 | INFO |   Text         please read the following license agreement. you must accept the terms of this agreement before continuing with the installation.
+21:49:36 | INFO |   Button       line up
+21:49:36 | INFO |   Button       page down
+21:49:36 | INFO |   Button       line down
+21:49:36 | INFO |   Hyperlink    https://github.com/microsoft/vscode
+21:49:36 | INFO |   Hyperlink    https://github.com/microsoft/vscode/blob/main/license.txt
+21:49:36 | INFO |   Hyperlink    https://code.visualstudio.com/docs/supporting/faq
+21:49:36 | INFO |   Hyperlink    https://aka.ms/vsmarketplace-tou
+21:49:36 | INFO |   Hyperlink    https://code.visualstudio.com/docs/supporting/faq#_how-to-disable-telemetry-reporting
+21:49:36 | INFO |   Hyperlink    https://go.microsoft.com/fwlink/?linkid=824704
+21:49:36 | INFO |   Hyperlink    https://docs.microsoft.com/en-us/legal/gdpr
+21:49:36 | INFO |   Hyperlink    https://go.microsoft.com/fwlink/?linkid=616397
+21:49:36 | INFO |   Hyperlink    https://github.com/microsoft/vscode
+21:49:36 | INFO |   Hyperlink    hyperlink "http://because" because
+21:49:36 | INFO |   Hyperlink    https://www.microsoft.com/exporting
+21:49:36 | INFO |   RadioButton  i accept the agreement
+21:49:36 | INFO |   RadioButton  i do not accept the agreement
+21:49:36 | INFO |   Button       next
+21:49:36 | INFO |   Button       cancel
+21:49:36 | INFO |   Button       minimize
+21:49:36 | INFO |   Button       maximize
+21:49:36 | INFO |   Button       close
+21:49:37 | INFO | Selecting affirmative license option: i accept the agreement
+21:49:38 | ERROR | Could not verify affirmative license selection: i accept the agreement
+21:49:38 | INFO | Session finished. Log: C:\Users\sakin\Downloads\LabGuard\installer_automation.log
+21:50:00 | INFO | Starting installer automation | mode=RUN
+21:50:00 | INFO | License policy: select the affirmative option only; never click rejection options.
+21:50:00 | INFO | Selected: PID=2532 | VSCodeUserSetup-x64-1.145.2.tmp | Setup - Microsoft Visual Studio Code (User)
+21:50:00 | INFO | ========== STEP 1 ==========
+21:50:00 | INFO | Window: Setup - Microsoft Visual Studio Code (User) | PID 2532 | VSCodeUserSetup-x64-1.145.2.tmp
+21:50:00 | INFO |   Text         license agreement
+21:50:00 | INFO |   Text         please read the following important information before continuing.
+21:50:00 | INFO |   Text         please read the following license agreement. you must accept the terms of this agreement before continuing with the installation.
+21:50:00 | INFO |   Button       line up
+21:50:00 | INFO |   Button       page down
+21:50:00 | INFO |   Button       line down
+21:50:00 | INFO |   Hyperlink    https://github.com/microsoft/vscode
+21:50:00 | INFO |   Hyperlink    https://github.com/microsoft/vscode/blob/main/license.txt
+21:50:00 | INFO |   Hyperlink    https://code.visualstudio.com/docs/supporting/faq
+21:50:00 | INFO |   Hyperlink    https://aka.ms/vsmarketplace-tou
+21:50:00 | INFO |   Hyperlink    https://code.visualstudio.com/docs/supporting/faq#_how-to-disable-telemetry-reporting
+21:50:00 | INFO |   Hyperlink    https://go.microsoft.com/fwlink/?linkid=824704
+21:50:00 | INFO |   Hyperlink    https://docs.microsoft.com/en-us/legal/gdpr
+21:50:00 | INFO |   Hyperlink    https://go.microsoft.com/fwlink/?linkid=616397
+21:50:00 | INFO |   Hyperlink    https://github.com/microsoft/vscode
+21:50:00 | INFO |   Hyperlink    hyperlink "http://because" because
+21:50:00 | INFO |   Hyperlink    https://www.microsoft.com/exporting
+21:50:00 | INFO |   RadioButton  i accept the agreement
+21:50:00 | INFO |   RadioButton  i do not accept the agreement
+21:50:00 | INFO |   Button       next
+21:50:00 | INFO |   Button       cancel
+21:50:00 | INFO |   Button       minimize
+21:50:00 | INFO |   Button       maximize
+21:50:00 | INFO |   Button       close
+21:50:01 | INFO | Negative license choice detected; will NOT select it: i do not accept the agreement
+21:50:02 | INFO | Affirmative license choice already selected: i accept the agreement
+21:50:02 | INFO | Already enabled: i accept the agreement
+21:50:02 | INFO | Will enable: i do not accept the agreement
+21:50:03 | INFO | Clicking button: close
+21:50:03 | INFO | Finish/Close clicked. Verify installation success.
+21:50:03 | INFO | Session finished. Log: C:\Users\sakin\Downloads\LabGuard\installer_automation.log
+21:51:50 | INFO | Starting installer automation | mode=RUN
+21:51:50 | INFO | License policy: select the affirmative option only; never click rejection options.
+21:51:52 | INFO | Selected: PID=2532 | VSCodeUserSetup-x64-1.145.2.tmp | Setup - Microsoft Visual Studio Code (User)
+21:51:53 | INFO | ========== STEP 1 ==========
+21:51:53 | INFO | Window: Setup - Microsoft Visual Studio Code (User) | PID 2532 | VSCodeUserSetup-x64-1.145.2.tmp
+21:51:53 | INFO |   Text         license agreement
+21:51:53 | INFO |   Text         please read the following important information before continuing.
+21:51:53 | INFO |   Text         please read the following license agreement. you must accept the terms of this agreement before continuing with the installation.
+21:51:53 | INFO |   Button       line up
+21:51:53 | INFO |   Button       page down
+21:51:53 | INFO |   Button       line down
+21:51:53 | INFO |   Hyperlink    https://github.com/microsoft/vscode
+21:51:53 | INFO |   Hyperlink    https://github.com/microsoft/vscode/blob/main/license.txt
+21:51:53 | INFO |   Hyperlink    https://code.visualstudio.com/docs/supporting/faq
+21:51:53 | INFO |   Hyperlink    https://aka.ms/vsmarketplace-tou
+21:51:53 | INFO |   Hyperlink    https://code.visualstudio.com/docs/supporting/faq#_how-to-disable-telemetry-reporting
+21:51:53 | INFO |   Hyperlink    https://go.microsoft.com/fwlink/?linkid=824704
+21:51:53 | INFO |   Hyperlink    https://docs.microsoft.com/en-us/legal/gdpr
+21:51:53 | INFO |   Hyperlink    https://go.microsoft.com/fwlink/?linkid=616397
+21:51:53 | INFO |   Hyperlink    https://github.com/microsoft/vscode
+21:51:53 | INFO |   Hyperlink    hyperlink "http://because" because
+21:51:53 | INFO |   Hyperlink    https://www.microsoft.com/exporting
+21:51:53 | INFO |   RadioButton  i accept the agreement
+21:51:53 | INFO |   RadioButton  i do not accept the agreement
+21:51:53 | INFO |   Button       next
+21:51:53 | INFO |   Button       cancel
+21:51:53 | INFO |   Button       minimize
+21:51:53 | INFO |   Button       maximize
+21:51:53 | INFO |   Button       close
+21:51:54 | INFO | Negative license choice detected; will NOT select it: i do not accept the agreement
+21:51:54 | INFO | Affirmative license choice already selected: i accept the agreement
+21:51:54 | INFO | Negative license option protected; skipping: i do not accept the agreement
+21:51:55 | INFO | Clicking button: next
+21:51:57 | INFO | ========== STEP 2 ==========
+21:51:57 | INFO | Window: Setup - Microsoft Visual Studio Code (User) | PID 2532 | VSCodeUserSetup-x64-1.145.2.tmp
+21:51:57 | INFO |   Text         select additional tasks
+21:51:57 | INFO |   Text         which additional tasks should be performed?
+21:51:57 | INFO |   Text         select the additional tasks you would like setup to perform while installing visual studio code, then click next.
+21:51:57 | INFO |   Text         additional icons:
+21:51:57 | INFO |   CheckBox     create a desktop icon
+21:51:57 | INFO |   Text         other:
+21:51:57 | INFO |   CheckBox     add "open with code" action to windows explorer file context menu
+21:51:57 | INFO |   CheckBox     add "open with code" action to windows explorer directory context menu
+21:51:57 | INFO |   CheckBox     register code as an editor for supported file types
+21:51:57 | INFO |   CheckBox     add to path (requires shell restart)
+21:51:57 | INFO |   Button       back
+21:51:57 | INFO |   Button       next
+21:51:57 | INFO |   Button       cancel
+21:51:57 | INFO |   Button       minimize
+21:51:57 | INFO |   Button       maximize
+21:51:57 | INFO |   Button       close
+21:51:59 | INFO | Already enabled: register code as an editor for supported file types
+21:51:59 | INFO | Already enabled: add to path (requires shell restart)
+21:52:00 | INFO | Clicking button: next
+21:52:01 | INFO | ========== STEP 3 ==========
+21:52:01 | INFO | Window: Setup - Microsoft Visual Studio Code (User) | PID 2532 | VSCodeUserSetup-x64-1.145.2.tmp
+21:52:02 | INFO |   Text         github copilot cli
+21:52:02 | INFO |   Text         use github copilot from any terminal with the copilot command.
+21:52:02 | INFO |   Text         github copilot cli isn't installed on this computer. how would you like to set up the copilot command?
+21:52:02 | INFO |   RadioButton  install github copilot cli now
+21:52:02 | INFO |   Text         adds copilot to path and downloads about 124 mb from github after visual studio code is installed.
+21:52:02 | INFO |   RadioButton  install github copilot cli when i first run copilot
+21:52:02 | INFO |   Text         adds copilot to path. nothing is downloaded until you run it and confirm.
+21:52:02 | INFO |   RadioButton  don't add the copilot command
+21:52:02 | INFO |   Text         copilot isn't added to path. you can still run it in the visual studio code terminal.
+21:52:02 | INFO |   Hyperlink    learn more
+21:52:02 | INFO |   Button       back
+21:52:02 | INFO |   Button       next
+21:52:02 | INFO |   Button       cancel
+21:52:02 | INFO |   Button       minimize
+21:52:02 | INFO |   Button       maximize
+21:52:02 | INFO |   Button       close
+21:52:04 | INFO | Clicking button: next
+21:52:06 | INFO | ========== STEP 4 ==========
+21:52:06 | INFO | Window: Setup - Microsoft Visual Studio Code (User) | PID 2532 | VSCodeUserSetup-x64-1.145.2.tmp
+21:52:06 | INFO |   Text         ready to install
+21:52:06 | INFO |   Text         setup is now ready to begin installing visual studio code on your computer.
+21:52:06 | INFO |   Text         click install to continue with the installation, or click back if you want to review or change any settings.
+21:52:06 | INFO |   Button       line up
+21:52:06 | INFO |   Button       line down
+21:52:06 | INFO |   Button       column left
+21:52:06 | INFO |   Button       column right
+21:52:06 | INFO |   Button       back
+21:52:06 | INFO |   Button       install
+21:52:06 | INFO |   Button       cancel
+21:52:06 | INFO |   Button       minimize
+21:52:06 | INFO |   Button       maximize
+21:52:06 | INFO |   Button       close
+21:52:08 | INFO | Clicking button: install
+21:52:08 | INFO | Starting installation.
+21:52:10 | INFO | ========== STEP 5 ==========
+21:52:10 | INFO | Window: Setup - Microsoft Visual Studio Code (User) | PID 2532 | VSCodeUserSetup-x64-1.145.2.tmp
+21:52:10 | INFO |   Text         preparing to install
+21:52:10 | INFO |   Text         setup is preparing to install visual studio code on your computer.
+21:52:10 | INFO |   Button       cancel
+21:52:10 | INFO |   Button       minimize
+21:52:10 | INFO |   Button       maximize
+21:52:10 | INFO |   Button       close
+21:52:12 | WARNING | No safe button detected; stopping.
+21:52:12 | INFO | Session finished. Log: C:\Users\sakin\Downloads\LabGuard\installer_automation.log
+21:53:31 | INFO | Starting installer automation | mode=DRY RUN
+21:53:31 | INFO | License policy: select the affirmative option only; never click rejection options.
+21:53:31 | INFO | Selected: PID=2532 | VSCodeUserSetup-x64-1.145.2.tmp | Setup - Microsoft Visual Studio Code (User)
+21:53:31 | INFO | ========== STEP 1 ==========
+21:53:31 | INFO | Window: Setup - Microsoft Visual Studio Code (User) | PID 2532 | VSCodeUserSetup-x64-1.145.2.tmp
+21:53:32 | INFO |   Text         license agreement
+21:53:32 | INFO |   Text         please read the following important information before continuing.
+21:53:32 | INFO |   Text         please read the following license agreement. you must accept the terms of this agreement before continuing with the installation.
+21:53:32 | INFO |   Button       line up
+21:53:32 | INFO |   Button       page down
+21:53:32 | INFO |   Button       line down
+21:53:32 | INFO |   Hyperlink    https://github.com/microsoft/vscode
+21:53:32 | INFO |   Hyperlink    https://github.com/microsoft/vscode/blob/main/license.txt
+21:53:32 | INFO |   Hyperlink    https://code.visualstudio.com/docs/supporting/faq
+21:53:32 | INFO |   Hyperlink    https://aka.ms/vsmarketplace-tou
+21:53:32 | INFO |   Hyperlink    https://code.visualstudio.com/docs/supporting/faq#_how-to-disable-telemetry-reporting
+21:53:32 | INFO |   Hyperlink    https://go.microsoft.com/fwlink/?linkid=824704
+21:53:32 | INFO |   Hyperlink    https://docs.microsoft.com/en-us/legal/gdpr
+21:53:32 | INFO |   Hyperlink    https://go.microsoft.com/fwlink/?linkid=616397
+21:53:32 | INFO |   Hyperlink    https://github.com/microsoft/vscode
+21:53:32 | INFO |   Hyperlink    hyperlink "http://because" because
+21:53:32 | INFO |   Hyperlink    https://www.microsoft.com/exporting
+21:53:32 | INFO |   RadioButton  i accept the agreement
+21:53:32 | INFO |   RadioButton  i do not accept the agreement
+21:53:32 | INFO |   Button       next
+21:53:32 | INFO |   Button       cancel
+21:53:32 | INFO |   Button       minimize
+21:53:32 | INFO |   Button       maximize
+21:53:32 | INFO |   Button       close
+21:53:32 | ERROR | A negative license choice is selected (i do not accept the agreement). Stopping.
+21:53:32 | INFO | Session finished. Log: C:\Users\sakin\Downloads\LabGuard\installer_automation.log
+21:53:43 | INFO | Starting installer automation | mode=RUN
+21:53:43 | INFO | License policy: select the affirmative option only; never click rejection options.
+21:53:43 | INFO | Selected: PID=2532 | VSCodeUserSetup-x64-1.145.2.tmp | Setup - Microsoft Visual Studio Code (User)
+21:53:43 | INFO | ========== STEP 1 ==========
+21:53:43 | INFO | Window: Setup - Microsoft Visual Studio Code (User) | PID 2532 | VSCodeUserSetup-x64-1.145.2.tmp
+21:53:43 | INFO |   Text         license agreement
+21:53:43 | INFO |   Text         please read the following important information before continuing.
+21:53:43 | INFO |   Text         please read the following license agreement. you must accept the terms of this agreement before continuing with the installation.
+21:53:43 | INFO |   Button       line up
+21:53:43 | INFO |   Button       page down
+21:53:43 | INFO |   Button       line down
+21:53:43 | INFO |   Hyperlink    https://github.com/microsoft/vscode
+21:53:43 | INFO |   Hyperlink    https://github.com/microsoft/vscode/blob/main/license.txt
+21:53:43 | INFO |   Hyperlink    https://code.visualstudio.com/docs/supporting/faq
+21:53:43 | INFO |   Hyperlink    https://aka.ms/vsmarketplace-tou
+21:53:43 | INFO |   Hyperlink    https://code.visualstudio.com/docs/supporting/faq#_how-to-disable-telemetry-reporting
+21:53:43 | INFO |   Hyperlink    https://go.microsoft.com/fwlink/?linkid=824704
+21:53:43 | INFO |   Hyperlink    https://docs.microsoft.com/en-us/legal/gdpr
+21:53:43 | INFO |   Hyperlink    https://go.microsoft.com/fwlink/?linkid=616397
+21:53:43 | INFO |   Hyperlink    https://github.com/microsoft/vscode
+21:53:43 | INFO |   Hyperlink    hyperlink "http://because" because
+21:53:43 | INFO |   Hyperlink    https://www.microsoft.com/exporting
+21:53:43 | INFO |   RadioButton  i accept the agreement
+21:53:43 | INFO |   RadioButton  i do not accept the agreement
+21:53:43 | INFO |   Button       next
+21:53:43 | INFO |   Button       cancel
+21:53:43 | INFO |   Button       minimize
+21:53:44 | INFO |   Button       maximize
+21:53:44 | INFO |   Button       close
+21:53:44 | INFO | Negative license choice detected; will NOT select it: i do not accept the agreement
+21:53:44 | INFO | Affirmative license choice already selected: i accept the agreement
+21:53:45 | INFO | Negative license option protected; skipping: i do not accept the agreement
+21:53:46 | INFO | Clicking button: next
+21:54:04 | INFO | ========== STEP 2 ==========
+21:54:04 | INFO | Window: Setup - Microsoft Visual Studio Code (User) | PID 2532 | VSCodeUserSetup-x64-1.145.2.tmp
+21:54:05 | INFO |   Text         select additional tasks
+21:54:05 | INFO |   Text         which additional tasks should be performed?
+21:54:05 | INFO |   Text         select the additional tasks you would like setup to perform while installing visual studio code, then click next.
+21:54:05 | INFO |   Text         additional icons:
+21:54:05 | INFO |   CheckBox     create a desktop icon
+21:54:05 | INFO |   Text         other:
+21:54:05 | INFO |   CheckBox     add "open with code" action to windows explorer file context menu
+21:54:05 | INFO |   CheckBox     add "open with code" action to windows explorer directory context menu
+21:54:05 | INFO |   CheckBox     register code as an editor for supported file types
+21:54:05 | INFO |   CheckBox     add to path (requires shell restart)
+21:54:05 | INFO |   Button       back
+21:54:05 | INFO |   Button       next
+21:54:05 | INFO |   Button       cancel
+21:54:05 | INFO |   Button       minimize
+21:54:05 | INFO |   Button       maximize
+21:54:05 | INFO |   Button       close
+21:54:06 | INFO | Already enabled: register code as an editor for supported file types
+21:54:06 | INFO | Already enabled: add to path (requires shell restart)
+21:54:07 | INFO | Clicking button: next
+21:54:10 | INFO | ========== STEP 3 ==========
+21:54:10 | INFO | Window: Setup - Microsoft Visual Studio Code (User) | PID 2532 | VSCodeUserSetup-x64-1.145.2.tmp
+21:54:11 | INFO |   Button       close
+21:54:11 | WARNING | No safe button detected; stopping.
+21:54:11 | INFO | Session finished. Log: C:\Users\sakin\Downloads\LabGuard\installer_automation.log
+21:54:15 | INFO | Starting installer automation | mode=DRY RUN
+21:54:15 | INFO | License policy: select the affirmative option only; never click rejection options.
+21:54:15 | ERROR | No installer found. Try --list, then --pid <PID>.
+21:54:39 | INFO | Starting installer automation | mode=RUN
+21:54:39 | INFO | License policy: select the affirmative option only; never click rejection options.
+21:54:39 | INFO | Selected: PID=7460 | VSCodeUserSetup-x64-1.145.2.tmp | Setup - Microsoft Visual Studio Code (User)
+21:54:39 | INFO | ========== STEP 1 ==========
+21:54:39 | INFO | Window: Setup - Microsoft Visual Studio Code (User) | PID 7460 | VSCodeUserSetup-x64-1.145.2.tmp
+21:54:39 | INFO |   Text         license agreement
+21:54:39 | INFO |   Text         please read the following important information before continuing.
+21:54:39 | INFO |   Text         please read the following license agreement. you must accept the terms of this agreement before continuing with the installation.
+21:54:39 | INFO |   Button       line up
+21:54:39 | INFO |   Button       page down
+21:54:39 | INFO |   Button       line down
+21:54:39 | INFO |   Hyperlink    https://github.com/microsoft/vscode
+21:54:39 | INFO |   Hyperlink    https://github.com/microsoft/vscode/blob/main/license.txt
+21:54:39 | INFO |   Hyperlink    https://code.visualstudio.com/docs/supporting/faq
+21:54:39 | INFO |   Hyperlink    https://aka.ms/vsmarketplace-tou
+21:54:39 | INFO |   Hyperlink    https://code.visualstudio.com/docs/supporting/faq#_how-to-disable-telemetry-reporting
+21:54:39 | INFO |   Hyperlink    https://go.microsoft.com/fwlink/?linkid=824704
+21:54:39 | INFO |   Hyperlink    https://docs.microsoft.com/en-us/legal/gdpr
+21:54:39 | INFO |   Hyperlink    https://go.microsoft.com/fwlink/?linkid=616397
+21:54:39 | INFO |   Hyperlink    https://github.com/microsoft/vscode
+21:54:39 | INFO |   Hyperlink    hyperlink "http://because" because
+21:54:39 | INFO |   Hyperlink    https://www.microsoft.com/exporting
+21:54:39 | INFO |   RadioButton  i accept the agreement
+21:54:39 | INFO |   RadioButton  i do not accept the agreement
+21:54:39 | INFO |   Button       next
+21:54:39 | INFO |   Button       cancel
+21:54:39 | INFO |   Button       minimize
+21:54:39 | INFO |   Button       maximize
+21:54:39 | INFO |   Button       close
+21:54:40 | ERROR | A negative license choice is selected (i do not accept the agreement). Stopping.
+21:54:40 | INFO | Session finished. Log: C:\Users\sakin\Downloads\LabGuard\installer_automation.log
+21:54:46 | INFO | Starting installer automation | mode=RUN
+21:54:46 | INFO | License policy: select the affirmative option only; never click rejection options.
+21:54:46 | INFO | Selected: PID=7460 | VSCodeUserSetup-x64-1.145.2.tmp | Setup - Microsoft Visual Studio Code (User)
+21:54:46 | INFO | ========== STEP 1 ==========
+21:54:46 | INFO | Window: Setup - Microsoft Visual Studio Code (User) | PID 7460 | VSCodeUserSetup-x64-1.145.2.tmp
+21:54:46 | INFO |   Text         license agreement
+21:54:46 | INFO |   Text         please read the following important information before continuing.
+21:54:46 | INFO |   Text         please read the following license agreement. you must accept the terms of this agreement before continuing with the installation.
+21:54:46 | INFO |   Button       line up
+21:54:46 | INFO |   Button       page down
+21:54:46 | INFO |   Button       line down
+21:54:46 | INFO |   Hyperlink    https://github.com/microsoft/vscode
+21:54:46 | INFO |   Hyperlink    https://github.com/microsoft/vscode/blob/main/license.txt
+21:54:46 | INFO |   Hyperlink    https://code.visualstudio.com/docs/supporting/faq
+21:54:46 | INFO |   Hyperlink    https://aka.ms/vsmarketplace-tou
+21:54:46 | INFO |   Hyperlink    https://code.visualstudio.com/docs/supporting/faq#_how-to-disable-telemetry-reporting
+21:54:46 | INFO |   Hyperlink    https://go.microsoft.com/fwlink/?linkid=824704
+21:54:46 | INFO |   Hyperlink    https://docs.microsoft.com/en-us/legal/gdpr
+21:54:46 | INFO |   Hyperlink    https://go.microsoft.com/fwlink/?linkid=616397
+21:54:46 | INFO |   Hyperlink    https://github.com/microsoft/vscode
+21:54:46 | INFO |   Hyperlink    hyperlink "http://because" because
+21:54:46 | INFO |   Hyperlink    https://www.microsoft.com/exporting
+21:54:46 | INFO |   RadioButton  i accept the agreement
+21:54:46 | INFO |   RadioButton  i do not accept the agreement
+21:54:46 | INFO |   Button       next
+21:54:46 | INFO |   Button       cancel
+21:54:46 | INFO |   Button       minimize
+21:54:46 | INFO |   Button       maximize
+21:54:46 | INFO |   Button       close
+21:54:47 | INFO | Negative license choice detected; will NOT select it: i do not accept the agreement
+21:54:47 | INFO | Affirmative license choice already selected: i accept the agreement
+21:54:48 | INFO | Negative license option protected; skipping: i do not accept the agreement
+21:54:49 | INFO | Clicking button: next
+21:55:15 | WARNING | Page did not change within timeout. Stopping.
+21:55:15 | INFO | Session finished. Log: C:\Users\sakin\Downloads\LabGuard\installer_automation.log
+21:55:30 | INFO | Starting installer automation | mode=RUN
+21:55:30 | INFO | License policy: select the affirmative option only; never click rejection options.
+21:55:30 | INFO | Selected: PID=7460 | VSCodeUserSetup-x64-1.145.2.tmp | Setup - Microsoft Visual Studio Code (User)
+21:55:30 | INFO | ========== STEP 1 ==========
+21:55:30 | INFO | Window: Setup - Microsoft Visual Studio Code (User) | PID 7460 | VSCodeUserSetup-x64-1.145.2.tmp
+21:55:31 | INFO |   Text         license agreement
+21:55:31 | INFO |   Text         please read the following important information before continuing.
+21:55:31 | INFO |   Text         please read the following license agreement. you must accept the terms of this agreement before continuing with the installation.
+21:55:31 | INFO |   Button       line up
+21:55:31 | INFO |   Button       page down
+21:55:31 | INFO |   Button       line down
+21:55:31 | INFO |   Hyperlink    https://github.com/microsoft/vscode
+21:55:31 | INFO |   Hyperlink    https://github.com/microsoft/vscode/blob/main/license.txt
+21:55:31 | INFO |   Hyperlink    https://code.visualstudio.com/docs/supporting/faq
+21:55:31 | INFO |   Hyperlink    https://aka.ms/vsmarketplace-tou
+21:55:31 | INFO |   Hyperlink    https://code.visualstudio.com/docs/supporting/faq#_how-to-disable-telemetry-reporting
+21:55:31 | INFO |   Hyperlink    https://go.microsoft.com/fwlink/?linkid=824704
+21:55:31 | INFO |   Hyperlink    https://docs.microsoft.com/en-us/legal/gdpr
+21:55:31 | INFO |   Hyperlink    https://go.microsoft.com/fwlink/?linkid=616397
+21:55:31 | INFO |   Hyperlink    https://github.com/microsoft/vscode
+21:55:31 | INFO |   Hyperlink    hyperlink "http://because" because
+21:55:31 | INFO |   Hyperlink    https://www.microsoft.com/exporting
+21:55:31 | INFO |   RadioButton  i accept the agreement
+21:55:31 | INFO |   RadioButton  i do not accept the agreement
+21:55:31 | INFO |   Button       next
+21:55:31 | INFO |   Button       cancel
+21:55:31 | INFO |   Button       minimize
+21:55:31 | INFO |   Button       maximize
+21:55:31 | INFO |   Button       close
+21:55:31 | INFO | Negative license choice detected; will NOT select it: i do not accept the agreement
+21:55:31 | INFO | Affirmative license choice already selected: i accept the agreement
+21:55:32 | INFO | Negative license option protected; skipping: i do not accept the agreement
+21:55:33 | INFO | Clicking button: next
+21:55:34 | INFO | ========== STEP 2 ==========
+21:55:34 | INFO | Window: Setup - Microsoft Visual Studio Code (User) | PID 7460 | VSCodeUserSetup-x64-1.145.2.tmp
+21:55:35 | INFO |   Text         select additional tasks
+21:55:35 | INFO |   Text         which additional tasks should be performed?
+21:55:35 | INFO |   Text         select the additional tasks you would like setup to perform while installing visual studio code, then click next.
+21:55:35 | INFO |   Text         additional icons:
+21:55:35 | INFO |   CheckBox     create a desktop icon
+21:55:35 | INFO |   Text         other:
+21:55:35 | INFO |   CheckBox     add "open with code" action to windows explorer file context menu
+21:55:35 | INFO |   CheckBox     add "open with code" action to windows explorer directory context menu
+21:55:35 | INFO |   CheckBox     register code as an editor for supported file types
+21:55:35 | INFO |   CheckBox     add to path (requires shell restart)
+21:55:35 | INFO |   Button       back
+21:55:35 | INFO |   Button       next
+21:55:35 | INFO |   Button       cancel
+21:55:35 | INFO |   Button       minimize
+21:55:35 | INFO |   Button       maximize
+21:55:35 | INFO |   Button       close
+21:55:36 | INFO | Already enabled: register code as an editor for supported file types
+21:55:36 | INFO | Already enabled: add to path (requires shell restart)
+21:55:37 | INFO | Clicking button: next
+21:55:38 | INFO | ========== STEP 3 ==========
+21:55:38 | INFO | Window: Setup - Microsoft Visual Studio Code (User) | PID 7460 | VSCodeUserSetup-x64-1.145.2.tmp
+21:55:39 | INFO |   Text         github copilot cli
+21:55:39 | INFO |   Text         use github copilot from any terminal with the copilot command.
+21:55:39 | INFO |   Text         github copilot cli isn't installed on this computer. how would you like to set up the copilot command?
+21:55:39 | INFO |   RadioButton  install github copilot cli now
+21:55:39 | INFO |   Text         adds copilot to path and downloads about 124 mb from github after visual studio code is installed.
+21:55:39 | INFO |   RadioButton  install github copilot cli when i first run copilot
+21:55:39 | INFO |   Text         adds copilot to path. nothing is downloaded until you run it and confirm.
+21:55:39 | INFO |   RadioButton  don't add the copilot command
+21:55:39 | INFO |   Text         copilot isn't added to path. you can still run it in the visual studio code terminal.
+21:55:39 | INFO |   Hyperlink    learn more
+21:55:39 | INFO |   Button       back
+21:55:39 | INFO |   Button       next
+21:55:39 | INFO |   Button       cancel
+21:55:39 | INFO |   Button       minimize
+21:55:39 | INFO |   Button       maximize
+21:55:39 | INFO |   Button       close
+21:55:41 | INFO | Clicking button: next
+21:55:43 | INFO | ========== STEP 4 ==========
+21:55:43 | INFO | Window: Setup - Microsoft Visual Studio Code (User) | PID 7460 | VSCodeUserSetup-x64-1.145.2.tmp
+21:55:43 | INFO |   Text         ready to install
+21:55:43 | INFO |   Text         setup is now ready to begin installing visual studio code on your computer.
+21:55:43 | INFO |   Text         click install to continue with the installation, or click back if you want to review or change any settings.
+21:55:43 | INFO |   Button       line up
+21:55:43 | INFO |   Button       line down
+21:55:43 | INFO |   Button       column left
+21:55:43 | INFO |   Button       column right
+21:55:43 | INFO |   Button       back
+21:55:43 | INFO |   Button       install
+21:55:43 | INFO |   Button       cancel
+21:55:43 | INFO |   Button       minimize
+21:55:43 | INFO |   Button       maximize
+21:55:43 | INFO |   Button       close
+21:55:45 | INFO | Clicking button: install
+21:55:45 | INFO | Starting installation.
+21:55:46 | INFO | ========== STEP 5 ==========
+21:55:47 | INFO | Window: Setup - Microsoft Visual Studio Code (User) | PID 7460 | VSCodeUserSetup-x64-1.145.2.tmp
+21:55:47 | INFO |   Text         preparing to install
+21:55:47 | INFO |   Text         setup is preparing to install visual studio code on your computer.
+21:55:47 | INFO |   Button       cancel
+21:55:47 | INFO |   Button       minimize
+21:55:47 | INFO |   Button       maximize
+21:55:47 | INFO |   Button       close
+21:55:49 | WARNING | No safe button detected; stopping.
+21:55:49 | INFO | Session finished. Log: C:\Users\sakin\Downloads\LabGuard\installer_automation.log
+21:56:53 | INFO | Starting installer automation | mode=RUN
+21:56:53 | INFO | License policy: select the affirmative option only; never click rejection options.
+21:56:54 | INFO | Selected: PID=7460 | VSCodeUserSetup-x64-1.145.2.tmp | Setup - Microsoft Visual Studio Code (User)
+21:56:54 | INFO | ========== STEP 1 ==========
+21:56:54 | INFO | Window: Setup - Microsoft Visual Studio Code (User) | PID 7460 | VSCodeUserSetup-x64-1.145.2.tmp
+21:56:56 | INFO |   Text         installing
+21:56:56 | INFO |   Text         please wait while setup installs visual studio code on your computer.
+21:56:56 | INFO |   Text         extracting files...
+21:56:56 | INFO |   Text         c:\users\sakin\appdata\local\programs\microsoft vs code\code.exe
+21:56:56 | INFO |   Button       cancel
+21:56:56 | INFO |   Button       minimize
+21:56:56 | INFO |   Button       maximize
+21:56:56 | INFO |   Button       close
+21:57:04 | WARNING | No safe button detected; stopping.
+21:57:04 | INFO | Session finished. Log: C:\Users\sakin\Downloads\LabGuard\installer_automation.log
+21:57:46 | INFO | Starting installer automation | mode=RUN
+21:57:46 | INFO | License policy: select the affirmative option only; never click rejection options.
+21:57:46 | ERROR | No installer found. Try --list, then --pid <PID>.
+21:57:53 | INFO | Starting installer automation | mode=RUN
+21:57:53 | INFO | License policy: select the affirmative option only; never click rejection options.
+21:57:53 | ERROR | No installer found. Try --list, then --pid <PID>.
+21:57:56 | INFO | Starting installer automation | mode=RUN
+21:57:56 | INFO | License policy: select the affirmative option only; never click rejection options.
+21:57:56 | ERROR | No installer found. Try --list, then --pid <PID>.
+21:58:00 | INFO | Starting installer automation | mode=DRY RUN
+21:58:00 | INFO | License policy: select the affirmative option only; never click rejection options.
+21:58:00 | WARNING | No installer windows found. Open a setup wizard first.
+21:58:08 | INFO | Starting installer automation | mode=DRY RUN
+21:58:08 | INFO | License policy: select the affirmative option only; never click rejection options.
+21:58:08 | WARNING | No installer windows found. Open a setup wizard first.
+21:58:59 | INFO | Starting installer automation | mode=DRY RUN
+21:58:59 | INFO | License policy: select the affirmative option only; never click rejection options.
+21:58:59 | ERROR | No installer found. Try --list, then --pid <PID>.
+21:59:14 | INFO | Starting installer automation | mode=RUN
+21:59:14 | INFO | License policy: select the affirmative option only; never click rejection options.
+21:59:14 | ERROR | No installer found. Try --list, then --pid <PID>.
+22:00:07 | INFO | Starting installer automation | mode=RUN
+22:00:07 | INFO | License policy: select the affirmative option only; never click rejection options.
+22:00:07 | ERROR | No installer found. Try --list, then --pid <PID>.
+22:03:32 | INFO | Starting installer automation | mode=RUN
+22:03:32 | INFO | License policy: select the affirmative option only; never click rejection options.
+22:03:33 | ERROR | No installer found. Try --list, then --pid <PID>.
+22:03:37 | INFO | Starting installer automation | mode=DRY RUN
+22:03:37 | INFO | License policy: select the affirmative option only; never click rejection options.
+22:03:44 | WARNING | No installer windows found. Open a setup wizard first.
+22:04:10 | INFO | Starting installer automation | mode=RUN
+22:04:10 | INFO | License policy: select the affirmative option only; never click rejection options.
+22:04:11 | ERROR | No installer found. Try --list, then --pid <PID>.
+22:04:36 | INFO | Starting installer automation | mode=RUN
+22:04:36 | INFO | License policy: select the affirmative option only; never click rejection options.
+22:04:36 | ERROR | No installer found. Try --list, then --pid <PID>.
+22:16:27 | INFO | Starting installer automation | mode=RUN
+22:16:27 | INFO | License policy: select the affirmative option only; never click rejection options.
+22:16:27 | ERROR | No installer found. Try --list, then --pid <PID>.
+22:19:14 | INFO | Starting installer automation | mode=DRY RUN
+22:19:14 | INFO | License policy: select the affirmative option only; never click rejection options.
+22:19:14 | WARNING | No installer windows found. Open a setup wizard first.
+22:19:16 | INFO | Starting installer automation | mode=RUN
+22:19:16 | INFO | License policy: select the affirmative option only; never click rejection options.
+22:19:16 | ERROR | No installer found. Try --list, then --pid <PID>.
+22:19:24 | INFO | Starting installer automation | mode=RUN
+22:19:24 | INFO | License policy: select the affirmative option only; never click rejection options.
+22:19:28 | INFO | Selected: PID=7580 | Code.exe | test.py - LabGuard - Visual Studio Code
+22:19:29 | INFO | ========== STEP 1 ==========
+22:19:29 | INFO | Window: test.py - LabGuard - Visual Studio Code | PID 7580 | Code.exe
+22:19:29 | INFO |   Button       minimize
+22:19:29 | INFO |   Button       restore
+22:19:29 | INFO |   Button       close
+22:19:32 | INFO | Clicking button: next
+22:19:34 | INFO | ========== STEP 2 ==========
+22:19:34 | INFO | Window: test.py - LabGuard - Visual Studio Code | PID 7580 | Code.exe
+22:19:35 | INFO |   Button       minimize
+22:19:35 | INFO |   Button       restore
+22:19:35 | INFO |   Button       close
+22:19:35 | INFO |   Button       go back (alt+leftarrow)
+22:19:35 | INFO |   Button       go forward (alt+rightarrow)
+22:19:35 | INFO |   Button       open quick access
+22:19:35 | INFO |   Button        1
+22:19:35 | INFO |   Button       toggle chat
+22:19:35 | INFO |   Button       toggle chat
+22:19:35 | INFO |   Button       more actions
+22:19:35 | INFO |   Button       open in agents window (ctrl+shift+alt+a)
+22:19:35 | INFO |   Button       update
+22:19:35 | INFO |   Button       customize layout...
+22:19:35 | INFO |   Button       toggle primary side bar (ctrl+b)
+22:19:35 | INFO |   Text         
+22:19:35 | INFO |   Button       toggle panel (ctrl+j)
+22:19:35 | INFO |   Text         
+22:19:35 | INFO |   Button       toggle secondary side bar (ctrl+alt+b)
+22:19:35 | INFO |   Text         
+22:19:35 | INFO |   Button       accounts
+22:19:35 | INFO |   Button       manage - new code update available.
+22:19:35 | INFO |   Text         
+22:19:35 | INFO |   Text         1
+22:19:35 | INFO |   Text         explorer
+22:19:35 | INFO |   Button       views and more actions...
+22:19:35 | INFO |   Button       explorer section: labguard
+22:19:35 | INFO |   Text         explorer section: labguard
+22:19:35 | INFO |   Button       outline section
+22:19:35 | INFO |   Text         outline
+22:19:35 | INFO |   Button       timeline section
+22:19:35 | INFO |   Text         timeline
+22:19:35 | INFO |   Button       close (ctrl+f4)
+22:19:35 | INFO |   Button       close (ctrl+f4)
+22:19:35 | INFO |   Button       close (ctrl+f4)
+22:19:35 | INFO |   Button       close (ctrl+f4)
+22:19:35 | INFO |   Button       close (ctrl+f4)
+22:19:35 | INFO |   Button       run python file
+22:19:35 | INFO |   Button       run or debug...
+22:19:35 | INFO |   Button       open codex sidebar
+22:19:35 | INFO |   Button       open changes
+22:19:35 | INFO |   Button       split editor right (ctrl+\) [alt] split editor down
+22:19:35 | INFO |   Button       more actions...
+22:19:35 | INFO |   Text         
+22:19:35 | INFO |   Text         
+22:19:35 | INFO |   Text         test.py
+22:19:35 | INFO |   Text         
+22:19:35 | INFO |   Text         
+22:19:35 | INFO |   Text         license_gate
+22:19:35 | INFO |   Button       toggle replace
+22:19:35 | INFO |   CheckBox     match case (alt+c)
+22:19:35 | INFO |   CheckBox     match whole word (alt+w)
+22:19:35 | INFO |   CheckBox     use regular expression (alt+r)
+22:19:35 | INFO |   Text         6 of 6
+22:19:35 | INFO |   Button       previous match (shift+enter)
+22:19:35 | INFO |   Button       next match (enter)
+22:19:35 | INFO |   CheckBox     find in selection (alt+l)
+22:19:35 | INFO |   Button       close (escape)
+22:19:35 | INFO |   Text         300
+22:19:35 | INFO |   Text         
+22:19:35 | INFO |   Button       keep chat edits in this file (ctrl+shift+y)
+22:19:35 | INFO |   Button       undo chat edits in this file (ctrl+shift+n)
+22:19:35 | INFO |   Button       toggle diff editor for chat edits (shift+alt+f7)
+22:19:35 | INFO |   Text         
+22:19:35 | INFO |   Button       8 changes in 1 file
+22:19:35 | INFO |   Button       go to previous chat edit (shift+alt+f5)
+22:19:35 | INFO |   Button       go to next chat edit (alt+f5)
+22:19:35 | INFO |   Button       new terminal (ctrl+shift+`) [alt] split terminal (ctrl+shift+5)
+22:19:35 | INFO |   Button       new terminal (ctrl+shift+`) [alt] split terminal (ctrl+shift+5)
+22:19:35 | INFO |   Button       launch profile...
+22:19:35 | INFO |   Button       views and more actions...
+22:19:35 | INFO |   Button       maximize panel
+22:19:35 | INFO |   Text         
+22:19:35 | INFO |   Button       hide panel (ctrl+j)
+22:19:35 | INFO |   Text         93 x 16
+22:19:35 | INFO |   Text         
+22:19:35 | INFO |   Text         powershell
+22:19:35 | INFO |   Text         
+22:19:35 | INFO |   Text         
+22:19:35 | INFO |   Text         powershell
+22:19:35 | INFO |   Text         
+22:19:35 | INFO |   Text         
+22:19:35 | INFO |   Text         powershell
+22:19:35 | INFO |   Text         
+22:19:35 | INFO |   Text         
+22:19:35 | INFO |   Text         py
+22:19:35 | INFO |   Text         
+22:19:35 | INFO |   Button       new chat (ctrl+n)
+22:19:35 | INFO |   Button       new chat
+22:19:35 | INFO |   Button       open customizations
+22:19:35 | INFO |   Button       views and more actions...
+22:19:35 | INFO |   Button       maximize secondary side bar
+22:19:35 | INFO |   Text         
+22:19:35 | INFO |   Button       hide secondary side bar (ctrl+alt+b)
+22:19:35 | INFO |   Button       go back (ctrl+n)
+22:19:35 | INFO |   Button       pick agent session
+22:19:35 | INFO |   Button       show agent sessions sidebar
+22:19:35 | INFO |   Text         the current code confirms both behaviors are hard-coded: installer discovery only recognizes a narrow vs code process/title pattern, and
+22:19:35 | INFO |   Text         license_gate()
+22:19:35 | INFO |   Text         intentionally stops when rejection is selected. i’ll inspect the remaining control flow and then adjust those two decisions together.
+22:19:35 | INFO |   Button       read test.py, searched for 1 phrase
+22:19:35 | INFO |   Button       thought for 5s
+22:19:35 | INFO |   Text         edited
+22:19:35 | INFO |   Button       test.py+22-9
+22:19:35 | INFO |   Button       evaluating installation logic
+22:19:35 | INFO |   Text         the first patch broadens discovery to recognize vs code setup surfaces from either setup naming or installer-specific controls, and changes 
+22:19:35 | INFO |   Button       edited test.py, 1 insertion, 1 deletion
+22:19:35 | INFO |   Button       view file changes, 1 lines added, 1 lines deleted
+22:19:35 | INFO |   Text         2 confirmations pending
+22:19:35 | INFO |   Text         dont read readme or other it is sandalone file
+22:19:35 | INFO |   Text         run in terminal: run focused license-selection check
+22:19:35 | INFO |   Text         2/2
+22:19:35 | INFO |   Button       previous
+22:19:35 | INFO |   Button       next
+22:19:35 | INFO |   Button       allow all
+22:19:35 | INFO |   Button       expand confirmation up
+22:19:35 | INFO |   Button       skip all
+22:19:35 | INFO |   Button       allow once
+22:19:35 | INFO |   Button       skip
+22:19:35 | INFO |   Button       explain this command in a side chat
+22:19:35 | INFO |   Button       session changes, 1 file changed, 23 lines added, 10 lines removed
+22:19:35 | INFO |   Button       keep all edits
+22:19:35 | INFO |   Button       undo all edits
+22:19:35 | INFO |   Button       view all edits
+22:19:35 | INFO |   Text         
+22:19:36 | INFO |   Button       add file:test.py to context
+22:19:36 | INFO |   Text         
+22:19:36 | INFO |   Text         test.py
+22:19:36 | INFO |   Text         chat with copilot
+22:19:36 | INFO |   Button       add context... (ctrl+/)
+22:19:36 | INFO |   Button       models, copilot fusion
+22:19:36 | INFO |   Text         
+22:19:36 | INFO |   Text         copilot fusion
+22:19:36 | INFO |   Button       copilot fusion details, effort level: standard
+22:19:36 | INFO |   Button       dictate (speech to text) (ctrl+i)
+22:19:36 | INFO |   Text         
+22:19:36 | INFO |   Button       cancel (alt+backspace)
+22:19:36 | INFO |   Button       pick mode, interactive
+22:19:36 | INFO |   Button       pick permissions, manual permissions
+22:19:36 | INFO |   Button       remote connections: off
+22:19:36 | INFO |   Button       remote
+22:19:36 | INFO |   Button       labguard (git) - main*, checkout branch/tag...
+22:19:36 | INFO |   Button       labguard (git) - synchronize changes
+22:19:36 | INFO |   Button       warnings: 3
+22:19:36 | INFO |   Button       notifications
+22:19:36 | INFO |   Button       python 3.12 (64-bit), c:\users\sakin\appdata\local\programs\python\python312\python.exe
+22:19:36 | INFO |   Button       copilot status
+22:19:36 | INFO |   Button       python
+22:19:36 | INFO |   Button       editor language status: inline suggestions, next: auto-import completions: false, next: diagnostics source: pylance, next: language server m
+22:19:36 | INFO |   Button       utf-8
+22:19:36 | INFO |   Button       spaces: 4
+22:19:36 | INFO |   Button       ln 351, col 1
+22:19:36 | INFO |   Text         2 confirmations pending
+22:19:36 | INFO |   Text         edit test.py
+22:19:40 | INFO | Clicking button: next
+22:19:40 | ERROR | Click failed: There is no active desktop required for moving mouse cursor!
+
+22:19:40 | INFO | Session finished. Log: C:\Users\sakin\Downloads\LabGuard\installer_automation.log
+22:19:59 | INFO | Starting installer automation | mode=RUN
+22:19:59 | INFO | License policy: select the affirmative option only; never click rejection options.
+22:20:01 | INFO | Selected: PID=7580 | Code.exe | test.py - LabGuard - Visual Studio Code
+22:20:02 | INFO | ========== STEP 1 ==========
+22:20:02 | INFO | Window: test.py - LabGuard - Visual Studio Code | PID 7580 | Code.exe
+22:20:03 | INFO |   Button       minimize
+22:20:03 | INFO |   Button       restore
+22:20:03 | INFO |   Button       close
+22:20:03 | INFO |   Button       go back (alt+leftarrow)
+22:20:03 | INFO |   Button       go forward (alt+rightarrow)
+22:20:03 | INFO |   Button       open quick access
+22:20:03 | INFO |   Button        1
+22:20:03 | INFO |   Button       toggle chat
+22:20:03 | INFO |   Button       toggle chat
+22:20:03 | INFO |   Button       more actions
+22:20:03 | INFO |   Button       open in agents window (ctrl+shift+alt+a)
+22:20:03 | INFO |   Button       update
+22:20:03 | INFO |   Button       customize layout...
+22:20:03 | INFO |   Button       toggle primary side bar (ctrl+b)
+22:20:03 | INFO |   Text         
+22:20:03 | INFO |   Button       toggle panel (ctrl+j)
+22:20:03 | INFO |   Text         
+22:20:03 | INFO |   Button       toggle secondary side bar (ctrl+alt+b)
+22:20:03 | INFO |   Text         
+22:20:03 | INFO |   Button       accounts
+22:20:03 | INFO |   Button       manage - new code update available.
+22:20:03 | INFO |   Text         
+22:20:03 | INFO |   Text         1
+22:20:03 | INFO |   Text         explorer
+22:20:03 | INFO |   Button       views and more actions...
+22:20:03 | INFO |   Button       explorer section: labguard
+22:20:03 | INFO |   Text         explorer section: labguard
+22:20:03 | INFO |   Button       outline section
+22:20:03 | INFO |   Text         outline
+22:20:03 | INFO |   Button       timeline section
+22:20:03 | INFO |   Text         timeline
+22:20:03 | INFO |   Button       close (ctrl+f4)
+22:20:03 | INFO |   Button       close (ctrl+f4)
+22:20:03 | INFO |   Button       close (ctrl+f4)
+22:20:03 | INFO |   Button       close (ctrl+f4)
+22:20:03 | INFO |   Button       close (ctrl+f4)
+22:20:03 | INFO |   Button       run python file
+22:20:03 | INFO |   Button       run or debug...
+22:20:03 | INFO |   Button       open codex sidebar
+22:20:03 | INFO |   Button       open changes
+22:20:03 | INFO |   Button       split editor right (ctrl+\) [alt] split editor down
+22:20:03 | INFO |   Button       more actions...
+22:20:03 | INFO |   Text         
+22:20:03 | INFO |   Text         
+22:20:03 | INFO |   Text         test.py
+22:20:03 | INFO |   Text         
+22:20:03 | INFO |   Text         
+22:20:03 | INFO |   Text         license_gate
+22:20:03 | INFO |   Button       toggle replace
+22:20:03 | INFO |   CheckBox     match case (alt+c)
+22:20:03 | INFO |   CheckBox     match whole word (alt+w)
+22:20:03 | INFO |   CheckBox     use regular expression (alt+r)
+22:20:03 | INFO |   Text         6 of 6
+22:20:03 | INFO |   Button       previous match (shift+enter)
+22:20:03 | INFO |   Button       next match (enter)
+22:20:03 | INFO |   CheckBox     find in selection (alt+l)
+22:20:03 | INFO |   Button       close (escape)
+22:20:03 | INFO |   Text         300
+22:20:03 | INFO |   Text         
+22:20:03 | INFO |   Button       keep chat edits in this file (ctrl+shift+y)
+22:20:03 | INFO |   Button       undo chat edits in this file (ctrl+shift+n)
+22:20:03 | INFO |   Button       toggle diff editor for chat edits (shift+alt+f7)
+22:20:03 | INFO |   Text         
+22:20:03 | INFO |   Button       8 changes in 1 file
+22:20:03 | INFO |   Button       go to previous chat edit (shift+alt+f5)
+22:20:03 | INFO |   Button       go to next chat edit (alt+f5)
+22:20:03 | INFO |   Button       new terminal (ctrl+shift+`) [alt] split terminal (ctrl+shift+5)
+22:20:03 | INFO |   Button       new terminal (ctrl+shift+`) [alt] split terminal (ctrl+shift+5)
+22:20:03 | INFO |   Button       launch profile...
+22:20:03 | INFO |   Button       views and more actions...
+22:20:03 | INFO |   Button       maximize panel
+22:20:03 | INFO |   Text         
+22:20:03 | INFO |   Button       hide panel (ctrl+j)
+22:20:03 | INFO |   Text         93 x 16
+22:20:03 | INFO |   Text         
+22:20:03 | INFO |   Text         powershell
+22:20:03 | INFO |   Text         
+22:20:03 | INFO |   Text         
+22:20:03 | INFO |   Text         powershell
+22:20:03 | INFO |   Text         
+22:20:03 | INFO |   Text         
+22:20:03 | INFO |   Text         powershell
+22:20:03 | INFO |   Text         
+22:20:03 | INFO |   Text         
+22:20:03 | INFO |   Text         py
+22:20:03 | INFO |   Text         
+22:20:03 | INFO |   Button       new chat (ctrl+n)
+22:20:03 | INFO |   Button       new chat
+22:20:03 | INFO |   Button       open customizations
+22:20:03 | INFO |   Button       views and more actions...
+22:20:03 | INFO |   Button       maximize secondary side bar
+22:20:03 | INFO |   Text         
+22:20:03 | INFO |   Button       hide secondary side bar (ctrl+alt+b)
+22:20:03 | INFO |   Button       go back (ctrl+n)
+22:20:03 | INFO |   Button       pick agent session
+22:20:03 | INFO |   Button       show agent sessions sidebar
+22:20:03 | INFO |   Text         the current code confirms both behaviors are hard-coded: installer discovery only recognizes a narrow vs code process/title pattern, and
+22:20:03 | INFO |   Text         license_gate()
+22:20:03 | INFO |   Text         intentionally stops when rejection is selected. i’ll inspect the remaining control flow and then adjust those two decisions together.
+22:20:03 | INFO |   Button       read test.py, searched for 1 phrase
+22:20:03 | INFO |   Button       thought for 5s
+22:20:03 | INFO |   Text         edited
+22:20:03 | INFO |   Button       test.py+22-9
+22:20:03 | INFO |   Button       evaluating installation logic
+22:20:03 | INFO |   Text         the first patch broadens discovery to recognize vs code setup surfaces from either setup naming or installer-specific controls, and changes 
+22:20:03 | INFO |   Button       edited test.py, 1 insertion, 1 deletion
+22:20:03 | INFO |   Button       view file changes, 1 lines added, 1 lines deleted
+22:20:03 | INFO |   Button       validate test.py syntax python -m py_compile test.py
+22:20:03 | INFO |   Text         python
+22:20:03 | INFO |   Text         -m
+22:20:03 | INFO |   Text         py_compile
+22:20:03 | INFO |   Text         test.py
+22:20:03 | INFO |   Button       run focused license-selection check @' import importlib.util from pathlib import path ...
+22:20:03 | INFO |   Text         @
+22:20:03 | INFO |   Text         '
+22:20:03 | INFO |   Text         import importlib.util
+22:20:03 | INFO |   Text         from pathlib import path
+22:20:03 | INFO |   Text         spec = importlib.util.spec_from_file_location('
+22:20:03 | INFO |   Text         test_module
+22:20:03 | INFO |   Text         ', path('
+22:20:03 | INFO |   Text         test
+22:20:03 | INFO |   Text         .py
+22:20:03 | INFO |   Text         '))
+22:20:03 | INFO |   Text         mod = importlib.util.module_from_spec(spec)
+22:20:03 | INFO |   Text         spec.loader.exec_module(mod)
+22:20:03 | INFO |   Text         class fakeinfo:
+22:20:03 | INFO |   Text         def __init__(self, kind, name):
+22:20:03 | INFO |   Text         self.control_type = kind
+22:20:03 | INFO |   Text         self.name = name
+22:20:03 | INFO |   Text         class fakecontrol:
+22:20:03 | INFO |   Text         def __init__(self, kind, label, state):
+22:20:03 | INFO |   Text         self.element_info = fakeinfo(kind, label)
+22:20:03 | INFO |   Text         self._state = state
+22:20:03 | INFO |   Text         def window_text(self):
+22:20:03 | INFO |   Text         return self.element_info.name
+22:20:03 | INFO |   Text         def is_selected(self):
+22:20:03 | INFO |   Text         return bool(self._state)
+22:20:03 | INFO |   Text         def get_toggle_state(self):
+22:20:03 | INFO |   Text         return self._state
+22:20:03 | INFO |   Text         def click_input(self):
+22:20:03 | INFO |   Text         self._state = 1
+22:20:03 | INFO |   Text         negative = fakecontrol('
+22:20:03 | INFO |   Text         radiobutton
+22:20:03 | INFO |   Text         ', '
+22:20:03 | INFO |   Text         i
+22:20:03 | INFO |   Text         reject
+22:20:03 | INFO |   Text         the
+22:20:03 | INFO |   Text         license', 1)
+22:20:03 | INFO |   Text         positive = fakecontrol('radiobutton', 'i
+22:20:03 | INFO |   Text         accept
+22:20:03 | INFO |   Text         the
+22:20:03 | INFO |   Text         license', 0)
+22:20:03 | INFO |   Text         class fakewindow:
+22:20:03 | INFO |   Text         def descendants(self):
+22:20:03 | INFO |   Text         return [negative, positive]
+22:20:03 | INFO |   Text         assert mod.license_gate(fakewindow()) is true
+22:20:03 | INFO |   Text         assert positive._state == 1
+22:20:03 | INFO |   Text         assert mod.license_gate(fakewindow()) is true
+22:20:03 | INFO |   Text         print('license
+22:20:03 | INFO |   Text         replacement
+22:20:03 | INFO |   Text         check
+22:20:03 | INFO |   Text         passed')
+22:20:03 | INFO |   Text         '@
+22:20:03 | INFO |   Text         |
+22:20:03 | INFO |   Text         python
+22:20:03 | INFO |   Text         -
+22:20:03 | INFO |   Button       considering technical needs
+22:20:03 | INFO |   Button       ran 1 command
+22:20:03 | INFO |   Text         2 confirmations pending
+22:20:03 | INFO |   Text         dont read readme or other it is sandalone file
+22:20:03 | INFO |   Text         run in terminal: validate test.py syntax with py launcher
+22:20:03 | INFO |   Text         1/2
+22:20:03 | INFO |   Button       previous
+22:20:03 | INFO |   Button       next
+22:20:03 | INFO |   Button       allow all
+22:20:03 | INFO |   Button       skip all
+22:20:03 | INFO |   Button       allow once
+22:20:03 | INFO |   Button       more actions...
+22:20:03 | INFO |   Text         
+22:20:03 | INFO |   Button       skip
+22:20:03 | INFO |   Button       explain this command in a side chat
+22:20:03 | INFO |   Button       session changes, 1 file changed, 23 lines added, 10 lines removed
+22:20:03 | INFO |   Button       keep all edits
+22:20:03 | INFO |   Button       undo all edits
+22:20:03 | INFO |   Button       view all edits
+22:20:03 | INFO |   Text         
+22:20:03 | INFO |   Button       add file:test.py to context
+22:20:03 | INFO |   Text         
+22:20:03 | INFO |   Text         test.py
+22:20:03 | INFO |   Text         chat with copilot
+22:20:03 | INFO |   Button       add context... (ctrl+/)
+22:20:03 | INFO |   Button       models, copilot fusion
+22:20:03 | INFO |   Text         
+22:20:03 | INFO |   Text         copilot fusion
+22:20:03 | INFO |   Button       copilot fusion details, effort level: standard
+22:20:03 | INFO |   Button       dictate (speech to text) (ctrl+i)
+22:20:03 | INFO |   Text         
+22:20:03 | INFO |   Button       cancel (alt+backspace)
+22:20:03 | INFO |   Button       pick mode, interactive
+22:20:03 | INFO |   Button       pick permissions, manual permissions
+22:20:03 | INFO |   Button       remote connections: off
+22:20:03 | INFO |   Button       remote
+22:20:03 | INFO |   Button       labguard (git) - main*, checkout branch/tag...
+22:20:03 | INFO |   Button       labguard (git) - synchronize changes
+22:20:03 | INFO |   Button       warnings: 3
+22:20:03 | INFO |   Button       notifications
+22:20:03 | INFO |   Button       python 3.12 (64-bit), c:\users\sakin\appdata\local\programs\python\python312\python.exe
+22:20:03 | INFO |   Button       copilot status
+22:20:03 | INFO |   Button       python
+22:20:03 | INFO |   Button       editor language status: inline suggestions, next: auto-import completions: false, next: diagnostics source: pylance, next: language server m
+22:20:03 | INFO |   Button       utf-8
+22:20:03 | INFO |   Button       spaces: 4
+22:20:03 | INFO |   Button       ln 351, col 1
+22:20:03 | INFO |   Text         2 confirmations pending
+22:20:03 | INFO |   Text         edit test.py
+22:20:12 | WARNING | No safe button detected; stopping.
+22:20:12 | INFO | Session finished. Log: C:\Users\sakin\Downloads\LabGuard\installer_automation.log
+22:20:15 | INFO | Starting installer automation | mode=RUN
+22:20:15 | INFO | License policy: select the affirmative option only; never click rejection options.
+22:20:18 | INFO | Selected: PID=7580 | Code.exe | test.py - LabGuard - Visual Studio Code
+22:20:21 | INFO | ========== STEP 1 ==========
+22:20:21 | INFO | Window: test.py - LabGuard - Visual Studio Code | PID 7580 | Code.exe
+22:20:22 | INFO |   Button       minimize
+22:20:22 | INFO |   Button       restore
+22:20:22 | INFO |   Button       close
+22:20:22 | INFO |   Button       go back (alt+leftarrow)
+22:20:22 | INFO |   Button       go forward (alt+rightarrow)
+22:20:22 | INFO |   Button       open quick access
+22:20:22 | INFO |   Button        1
+22:20:22 | INFO |   Button       toggle chat
+22:20:22 | INFO |   Button       toggle chat
+22:20:22 | INFO |   Button       more actions
+22:20:22 | INFO |   Button       open in agents window (ctrl+shift+alt+a)
+22:20:22 | INFO |   Button       customize layout...
+22:20:22 | INFO |   Button       toggle primary side bar (ctrl+b)
+22:20:22 | INFO |   Button       toggle panel (ctrl+j)
+22:20:22 | INFO |   Button       toggle secondary side bar (ctrl+alt+b)
+22:20:22 | INFO |   Button       accounts
+22:20:22 | INFO |   Button       manage - new code update available.
+22:20:22 | INFO |   Text         1
+22:20:22 | INFO |   Text         explorer
+22:20:22 | INFO |   Button       views and more actions...
+22:20:22 | INFO |   Button       explorer section: labguard
+22:20:22 | INFO |   Text         explorer section: labguard
+22:20:22 | INFO |   Button       outline section
+22:20:22 | INFO |   Text         outline
+22:20:22 | INFO |   Button       timeline section
+22:20:22 | INFO |   Text         timeline
+22:20:22 | INFO |   Button       close (ctrl+f4)
+22:20:22 | INFO |   Button       close (ctrl+f4)
+22:20:22 | INFO |   Button       close (ctrl+f4)
+22:20:22 | INFO |   Button       close (ctrl+f4)
+22:20:22 | INFO |   Button       close (ctrl+f4)
+22:20:22 | INFO |   Button       run python file
+22:20:22 | INFO |   Button       run or debug...
+22:20:22 | INFO |   Button       open codex sidebar
+22:20:22 | INFO |   Button       open changes
+22:20:22 | INFO |   Button       split editor right (ctrl+\) [alt] split editor down
+22:20:22 | INFO |   Button       more actions...
+22:20:22 | INFO |   Text         test.py
+22:20:22 | INFO |   Text         license_gate
+22:20:23 | INFO |   Button       toggle replace
+22:20:23 | INFO |   CheckBox     match case (alt+c)
+22:20:23 | INFO |   CheckBox     match whole word (alt+w)
+22:20:23 | INFO |   CheckBox     use regular expression (alt+r)
+22:20:23 | INFO |   Text         6 of 6
+22:20:23 | INFO |   Button       previous match (shift+enter)
+22:20:23 | INFO |   Button       next match (enter)
+22:20:23 | INFO |   CheckBox     find in selection (alt+l)
+22:20:23 | INFO |   Button       close (escape)
+22:20:23 | INFO |   Text         300
+22:20:23 | INFO |   Button       keep chat edits in this file (ctrl+shift+y)
+22:20:23 | INFO |   Button       undo chat edits in this file (ctrl+shift+n)
+22:20:23 | INFO |   Button       toggle diff editor for chat edits (shift+alt+f7)
+22:20:23 | INFO |   Button       8 changes in 1 file
+22:20:23 | INFO |   Button       go to previous chat edit (shift+alt+f5)
+22:20:23 | INFO |   Button       go to next chat edit (alt+f5)
+22:20:23 | INFO |   Button       new terminal (ctrl+shift+`) [alt] split terminal (ctrl+shift+5)
+22:20:23 | INFO |   Button       new terminal (ctrl+shift+`) [alt] split terminal (ctrl+shift+5)
+22:20:23 | INFO |   Button       launch profile...
+22:20:23 | INFO |   Button       views and more actions...
+22:20:23 | INFO |   Button       maximize panel
+22:20:23 | INFO |   Button       hide panel (ctrl+j)
+22:20:23 | INFO |   Text         93 x 16
+22:20:23 | INFO |   Text         powershell
+22:20:23 | INFO |   Text         powershell
+22:20:23 | INFO |   Text         powershell
+22:20:23 | INFO |   Text         py
+22:20:23 | INFO |   Button       new chat (ctrl+n)
+22:20:23 | INFO |   Button       new chat
+22:20:23 | INFO |   Button       open customizations
+22:20:23 | INFO |   Button       views and more actions...
+22:20:23 | INFO |   Button       maximize secondary side bar
+22:20:23 | INFO |   Button       hide secondary side bar (ctrl+alt+b)
+22:20:23 | INFO |   Button       go back (ctrl+n)
+22:20:23 | INFO |   Button       pick agent session
+22:20:23 | INFO |   Button       show agent sessions sidebar
+22:20:23 | INFO |   Text         the current code confirms both behaviors are hard-coded: installer discovery only recognizes a narrow vs code process/title pattern, and
+22:20:23 | INFO |   Text         license_gate()
+22:20:23 | INFO |   Text         intentionally stops when rejection is selected. i’ll inspect the remaining control flow and then adjust those two decisions together.
+22:20:23 | INFO |   Button       read test.py, searched for 1 phrase
+22:20:23 | INFO |   Button       thought for 5s
+22:20:23 | INFO |   Text         edited
+22:20:23 | INFO |   Button       test.py+22-9
+22:20:23 | INFO |   Button       evaluating installation logic
+22:20:23 | INFO |   Text         the first patch broadens discovery to recognize vs code setup surfaces from either setup naming or installer-specific controls, and changes 
+22:20:23 | INFO |   Button       edited test.py, 1 insertion, 1 deletion
+22:20:23 | INFO |   Button       view file changes, 1 lines added, 1 lines deleted
+22:20:23 | INFO |   Button       validate test.py syntax python -m py_compile test.py
+22:20:23 | INFO |   Text         python
+22:20:23 | INFO |   Text         -m
+22:20:23 | INFO |   Text         py_compile
+22:20:23 | INFO |   Text         test.py
+22:20:23 | INFO |   Button       run focused license-selection check @' import importlib.util from pathlib import path ...
+22:20:23 | INFO |   Text         @
+22:20:23 | INFO |   Text         '
+22:20:23 | INFO |   Text         import importlib.util
+22:20:23 | INFO |   Text         from pathlib import path
+22:20:23 | INFO |   Text         spec = importlib.util.spec_from_file_location('
+22:20:23 | INFO |   Text         test_module
+22:20:23 | INFO |   Text         ', path('
+22:20:23 | INFO |   Text         test
+22:20:23 | INFO |   Text         .py
+22:20:23 | INFO |   Text         '))
+22:20:23 | INFO |   Text         mod = importlib.util.module_from_spec(spec)
+22:20:23 | INFO |   Text         spec.loader.exec_module(mod)
+22:20:23 | INFO |   Text         class fakeinfo:
+22:20:23 | INFO |   Text         def __init__(self, kind, name):
+22:20:23 | INFO |   Text         self.control_type = kind
+22:20:23 | INFO |   Text         self.name = name
+22:20:23 | INFO |   Text         class fakecontrol:
+22:20:23 | INFO |   Text         def __init__(self, kind, label, state):
+22:20:23 | INFO |   Text         self.element_info = fakeinfo(kind, label)
+22:20:23 | INFO |   Text         self._state = state
+22:20:23 | INFO |   Text         def window_text(self):
+22:20:23 | INFO |   Text         return self.element_info.name
+22:20:23 | INFO |   Text         def is_selected(self):
+22:20:23 | INFO |   Text         return bool(self._state)
+22:20:23 | INFO |   Text         def get_toggle_state(self):
+22:20:23 | INFO |   Text         return self._state
+22:20:23 | INFO |   Text         def click_input(self):
+22:20:23 | INFO |   Text         self._state = 1
+22:20:23 | INFO |   Text         negative = fakecontrol('
+22:20:23 | INFO |   Text         radiobutton
+22:20:23 | INFO |   Text         ', '
+22:20:23 | INFO |   Text         i
+22:20:23 | INFO |   Text         reject
+22:20:23 | INFO |   Text         the
+22:20:23 | INFO |   Text         license', 1)
+22:20:23 | INFO |   Text         positive = fakecontrol('radiobutton', 'i
+22:20:23 | INFO |   Text         accept
+22:20:23 | INFO |   Text         the
+22:20:23 | INFO |   Text         license', 0)
+22:20:23 | INFO |   Text         class fakewindow:
+22:20:23 | INFO |   Text         def descendants(self):
+22:20:23 | INFO |   Text         return [negative, positive]
+22:20:23 | INFO |   Text         assert mod.license_gate(fakewindow()) is true
+22:20:23 | INFO |   Text         assert positive._state == 1
+22:20:23 | INFO |   Text         assert mod.license_gate(fakewindow()) is true
+22:20:23 | INFO |   Text         print('license
+22:20:23 | INFO |   Text         replacement
+22:20:23 | INFO |   Text         check
+22:20:23 | INFO |   Text         passed')
+22:20:23 | INFO |   Text         '@
+22:20:23 | INFO |   Text         |
+22:20:23 | INFO |   Text         python
+22:20:23 | INFO |   Text         -
+22:20:23 | INFO |   Button       considering technical needs
+22:20:23 | INFO |   Button       ran 1 command
+22:20:23 | INFO |   Button       validate test.py syntax with py launcher py -m py_compile test.py
+22:20:23 | INFO |   Button       run focused license-selection check with py launcher @' import importlib.util from pathlib import path ...
+22:20:23 | INFO |   Text         syntax and the rejection-to-acceptance behavior now pass. one additional check is needed for the reported vs code case: i’ll verify that a w
+22:20:23 | INFO |   Button       check final worktree changes git status --short; git diff --stat
+22:20:23 | INFO |   Text         git
+22:20:23 | INFO |   Text         status
+22:20:23 | INFO |   Text         --short
+22:20:23 | INFO |   Text         ;
+22:20:23 | INFO |   Text         git
+22:20:23 | INFO |   Text         diff
+22:20:23 | INFO |   Text         --stat
+22:20:23 | INFO |   Button       run focused vs code discovery check @' import importlib.util from pathlib import path ...
+22:20:23 | INFO |   Text         reasoning
+22:20:23 | INFO |   Text         dont read readme or other it is sandalone file
+22:20:23 | INFO |   Button       session changes, 1 file changed, 23 lines added, 10 lines removed
+22:20:23 | INFO |   Button       keep all edits
+22:20:23 | INFO |   Button       undo all edits
+22:20:23 | INFO |   Button       view all edits
+22:20:23 | INFO |   Button       add file:test.py to context
+22:20:23 | INFO |   Text         test.py
+22:20:23 | INFO |   Text         chat with copilot
+22:20:23 | INFO |   Button       add context... (ctrl+/)
+22:20:23 | INFO |   Button       models, copilot fusion
+22:20:23 | INFO |   Text         copilot fusion
+22:20:23 | INFO |   Button       copilot fusion details, effort level: standard
+22:20:23 | INFO |   Button       dictate (speech to text) (ctrl+i)
+22:20:23 | INFO |   Button       cancel (alt+backspace)
+22:20:23 | INFO |   Button       pick mode, interactive
+22:20:23 | INFO |   Button       pick permissions, manual permissions
+22:20:23 | INFO |   Button       remote connections: off
+22:20:23 | INFO |   Button       remote
+22:20:23 | INFO |   Button       labguard (git) - main*, checkout branch/tag...
+22:20:23 | INFO |   Button       labguard (git) - synchronize changes
+22:20:23 | INFO |   Button       warnings: 3
+22:20:23 | INFO |   Button       notifications
+22:20:23 | INFO |   Button       python 3.12 (64-bit), c:\users\sakin\appdata\local\programs\python\python312\python.exe
+22:20:23 | INFO |   Button       copilot status
+22:20:23 | INFO |   Button       python
+22:20:23 | INFO |   Button       editor language status: inline suggestions, next: auto-import completions: false, next: diagnostics source: pylance, next: language server m
+22:20:23 | INFO |   Button       utf-8
+22:20:23 | INFO |   Button       spaces: 4
+22:20:23 | INFO |   Button       ln 351, col 1
+22:20:23 | INFO |   Text         1 confirmation pending
+22:20:23 | INFO |   Text         edit test.py
+22:20:32 | WARNING | No safe button detected; stopping.
+22:20:32 | INFO | Session finished. Log: C:\Users\sakin\Downloads\LabGuard\installer_automation.log
+22:25:58 | INFO | Starting installer automation | mode=RUN
+22:25:58 | INFO | License policy: select the affirmative option only; never click rejection options.
+22:26:00 | INFO | Selected: PID=7580 | Code.exe | test.py - LabGuard - Visual Studio Code
+22:26:01 | INFO | ========== STEP 1 ==========
+22:26:01 | INFO | Window: test.py - LabGuard - Visual Studio Code | PID 7580 | Code.exe
+22:26:02 | INFO |   Button       minimize
+22:26:02 | INFO |   Button       restore
+22:26:02 | INFO |   Button       close
+22:26:02 | INFO |   Button       go back (alt+leftarrow)
+22:26:02 | INFO |   Button       go forward (alt+rightarrow)
+22:26:02 | INFO |   Button       open quick access
+22:26:02 | INFO |   Button       toggle chat
+22:26:02 | INFO |   Button       toggle chat
+22:26:02 | INFO |   Button       more actions
+22:26:02 | INFO |   Button       open in agents window (ctrl+shift+alt+a)
+22:26:02 | INFO |   Button       update
+22:26:02 | INFO |   Button       customize layout...
+22:26:02 | INFO |   Button       toggle primary side bar (ctrl+b)
+22:26:02 | INFO |   Text         
+22:26:02 | INFO |   Button       toggle panel (ctrl+j)
+22:26:02 | INFO |   Text         
+22:26:02 | INFO |   Button       toggle secondary side bar (ctrl+alt+b)
+22:26:02 | INFO |   Text         
+22:26:02 | INFO |   Button       accounts
+22:26:02 | INFO |   Button       manage - new code update available.
+22:26:02 | INFO |   Text         
+22:26:02 | INFO |   Text         1
+22:26:02 | INFO |   Text         explorer
+22:26:02 | INFO |   Button       views and more actions...
+22:26:02 | INFO |   Button       explorer section: labguard
+22:26:02 | INFO |   Text         explorer section: labguard
+22:26:02 | INFO |   Button       outline section
+22:26:02 | INFO |   Text         outline
+22:26:02 | INFO |   Button       timeline section
+22:26:02 | INFO |   Text         timeline
+22:26:02 | INFO |   Button       close (ctrl+f4)
+22:26:02 | INFO |   Button       close (ctrl+f4)
+22:26:02 | INFO |   Button       close (ctrl+f4)
+22:26:02 | INFO |   Button       close (ctrl+f4)
+22:26:02 | INFO |   Button       close (ctrl+f4)
+22:26:02 | INFO |   Button       run python file
+22:26:02 | INFO |   Button       run or debug...
+22:26:02 | INFO |   Button       open codex sidebar
+22:26:02 | INFO |   Button       open changes
+22:26:02 | INFO |   Button       split editor right (ctrl+\) [alt] split editor down
+22:26:02 | INFO |   Button       more actions...
+22:26:02 | INFO |   Text         
+22:26:02 | INFO |   Text         
+22:26:02 | INFO |   Text         test.py
+22:26:02 | INFO |   Text         
+22:26:02 | INFO |   Text         
+22:26:02 | INFO |   Text         license_gate
+22:26:02 | INFO |   Button       toggle replace
+22:26:02 | INFO |   CheckBox     match case (alt+c)
+22:26:02 | INFO |   CheckBox     match whole word (alt+w)
+22:26:02 | INFO |   CheckBox     use regular expression (alt+r)
+22:26:02 | INFO |   Text         6 of 6
+22:26:02 | INFO |   Button       previous match (shift+enter)
+22:26:02 | INFO |   Button       next match (enter)
+22:26:02 | INFO |   CheckBox     find in selection (alt+l)
+22:26:02 | INFO |   Button       close (escape)
+22:26:02 | INFO |   Text         300
+22:26:02 | INFO |   Text         
+22:26:02 | INFO |   Button       keep chat edits in this file (ctrl+shift+y)
+22:26:02 | INFO |   Button       undo chat edits in this file (ctrl+shift+n)
+22:26:02 | INFO |   Button       toggle diff editor for chat edits (shift+alt+f7)
+22:26:02 | INFO |   Text         
+22:26:02 | INFO |   Button       8 changes in 1 file
+22:26:02 | INFO |   Button       go to previous chat edit (shift+alt+f5)
+22:26:02 | INFO |   Button       go to next chat edit (alt+f5)
+22:26:02 | INFO |   Button       new terminal (ctrl+shift+`) [alt] split terminal (ctrl+shift+5)
+22:26:02 | INFO |   Button       new terminal (ctrl+shift+`) [alt] split terminal (ctrl+shift+5)
+22:26:02 | INFO |   Button       launch profile...
+22:26:02 | INFO |   Button       views and more actions...
+22:26:02 | INFO |   Button       maximize panel
+22:26:02 | INFO |   Text         
+22:26:02 | INFO |   Button       hide panel (ctrl+j)
+22:26:02 | INFO |   Text         93 x 16
+22:26:02 | INFO |   Text         
+22:26:02 | INFO |   Text         powershell
+22:26:02 | INFO |   Text         
+22:26:02 | INFO |   Text         
+22:26:02 | INFO |   Text         powershell
+22:26:02 | INFO |   Text         
+22:26:02 | INFO |   Text         
+22:26:02 | INFO |   Text         powershell
+22:26:02 | INFO |   Text         
+22:26:02 | INFO |   Text         
+22:26:02 | INFO |   Text         py
+22:26:02 | INFO |   Text         
+22:26:02 | INFO |   Button       new chat (ctrl+n)
+22:26:02 | INFO |   Button       new chat
+22:26:02 | INFO |   Button       open customizations
+22:26:02 | INFO |   Button       views and more actions...
+22:26:02 | INFO |   Button       maximize secondary side bar
+22:26:02 | INFO |   Text         
+22:26:02 | INFO |   Button       hide secondary side bar (ctrl+alt+b)
+22:26:02 | INFO |   Button       go back (ctrl+n)
+22:26:02 | INFO |   Button       pick agent session
+22:26:02 | INFO |   Button       show agent sessions sidebar
+22:26:02 | INFO |   Button       restores workspace and chat to this point
+22:26:02 | INFO |   Text         ·
+22:26:02 | INFO |   Button       fork conversation from this point
+22:26:02 | INFO |   Text         dont read readme or other it is sandalone file
+22:26:02 | INFO |   Text         sent 11/17/2026, 10:19 pm
+22:26:02 | INFO |   Text         10:19 pm
+22:26:02 | INFO |   Button       completed 17 steps in 49s, 23 lines added, 10 lines deleted
+22:26:02 | INFO |   Text         completed 17 steps in 49s
+22:26:02 | INFO |   Button       view file changes, 23 lines added, 10 lines deleted
+22:26:02 | INFO |   Text         updated standalone
+22:26:02 | INFO |   Hyperlink    test.py
+22:26:02 | INFO |   Text         :
+22:26:02 | INFO |   Text         visual studio code
+22:26:02 | INFO |   Text         code.exe
+22:26:02 | INFO |   Text         validated with
+22:26:02 | INFO |   Text         py -m py_compile test.py
+22:26:02 | INFO |   Text         and focused behavior checks.
+22:26:02 | INFO |   Button       1 file changed, 23 lines added, 10 lines deleted
+22:26:02 | INFO |   Text         1 file changed
+22:26:02 | INFO |   Button       view turn changes: 1 file changed, 23 lines added, 10 lines deleted
+22:26:02 | INFO |   Text         10:20 pm
+22:26:02 | INFO |   Text         49s
+22:26:02 | INFO |   Text         copilot fusion (gpt-5.6-luna) • 1 credit
+22:26:02 | INFO |   Text         dont read readme or other it is sandalone file
+22:26:02 | INFO |   Button       session changes, 1 file changed, 23 lines added, 10 lines removed
+22:26:02 | INFO |   Button       keep all edits
+22:26:02 | INFO |   Button       undo all edits
+22:26:02 | INFO |   Button       view all edits
+22:26:02 | INFO |   Text         
+22:26:02 | INFO |   Button       add file:test.py to context
+22:26:02 | INFO |   Text         
+22:26:02 | INFO |   Text         test.py
+22:26:02 | INFO |   Text         chat with copilot
+22:26:02 | INFO |   Button       add context... (ctrl+/)
+22:26:02 | INFO |   Button       models, copilot fusion
+22:26:02 | INFO |   Text         
+22:26:02 | INFO |   Text         copilot fusion
+22:26:02 | INFO |   Button       copilot fusion details, effort level: standard
+22:26:02 | INFO |   Button       dictate (speech to text) (ctrl+i)
+22:26:02 | INFO |   Text         
+22:26:02 | INFO |   Button       send [alt] send to new chat (ctrl+shift+enter)
+22:26:02 | INFO |   Button       pick mode, interactive
+22:26:02 | INFO |   Button       pick permissions, manual permissions
+22:26:02 | INFO |   Button       remote connections: off
+22:26:02 | INFO |   Button       remote
+22:26:02 | INFO |   Button       labguard (git) - main*, checkout branch/tag...
+22:26:02 | INFO |   Button       labguard (git) - synchronize changes
+22:26:02 | INFO |   Button       warnings: 3
+22:26:02 | INFO |   Button       pending package refresh
+22:26:02 | INFO |   Button       notifications
+22:26:02 | INFO |   Button       python 3.12 (64-bit), c:\users\sakin\appdata\local\programs\python\python312\python.exe
+22:26:02 | INFO |   Button       copilot status
+22:26:02 | INFO |   Button       python
+22:26:02 | INFO |   Button       editor language status: inline suggestions, next: auto-import completions: false, next: diagnostics source: pylance, next: language server m
+22:26:02 | INFO |   Button       utf-8
+22:26:02 | INFO |   Button       spaces: 4
+22:26:02 | INFO |   Button       ln 351, col 1
+22:26:02 | INFO |   Text         thinking
+22:26:02 | INFO |   Text         the current code confirms both behaviors are hard-coded: installer discovery only recognizes a narrow vs code process/title pattern, and lic
+22:26:07 | WARNING | No safe button detected; stopping.
+22:26:07 | INFO | Session finished. Log: C:\Users\sakin\Downloads\LabGuard\installer_automation.log
+22:26:30 | INFO | Starting installer automation | mode=RUN
+22:26:30 | INFO | License policy: select the affirmative option only; never click rejection options.
+22:26:30 | INFO | Selected: PID=11592 | python-3.15.2-amd64.exe | Python 3.15.2 (64-bit) Setup
+22:26:30 | INFO | ========== STEP 1 ==========
+22:26:30 | INFO | Window: Python 3.15.2 (64-bit) Setup | PID 11592 | python-3.15.2-amd64.exe
+22:26:30 | INFO |   Text         install python 3.15.2 (64-bit)
+22:26:30 | INFO |   Text         select install now to install python with default settings, or choose customize to enable or disable features.
+22:26:30 | INFO |   Hyperlink    more info
+22:26:30 | INFO |   Button       install now
+22:26:30 | INFO |   Button       customize installation
+22:26:30 | INFO |   CheckBox     use admin privileges when installing py.exe
+22:26:30 | INFO |   CheckBox     add python.exe to path
+22:26:30 | INFO |   Button       cancel
+22:26:30 | INFO |   Button       minimize
+22:26:30 | INFO |   Button       maximize
+22:26:30 | INFO |   Button       close
+22:26:31 | INFO | Will enable: add python.exe to path
+22:26:31 | WARNING | Could not verify selection: add python.exe to path
+22:26:31 | INFO | Clicking button: install now
+22:26:31 | INFO | Starting installation.
+22:26:48 | INFO | Starting installer automation | mode=RUN
+22:26:48 | INFO | License policy: select the affirmative option only; never click rejection options.
+22:26:48 | INFO | Selected: PID=11592 | python-3.15.2-amd64.exe | Python 3.15.2 (64-bit) Setup
+22:26:48 | INFO | ========== STEP 1 ==========
+22:26:48 | INFO | Window: Python 3.15.2 (64-bit) Setup | PID 11592 | python-3.15.2-amd64.exe
+22:26:48 | INFO |   Text         install python 3.15.2 (64-bit)
+22:26:48 | INFO |   Text         select install now to install python with default settings, or choose customize to enable or disable features.
+22:26:48 | INFO |   Hyperlink    more info
+22:26:48 | INFO |   Button       install now
+22:26:48 | INFO |   Button       customize installation
+22:26:48 | INFO |   CheckBox     use admin privileges when installing py.exe
+22:26:48 | INFO |   CheckBox     add python.exe to path
+22:26:48 | INFO |   Button       cancel
+22:26:48 | INFO |   Button       minimize
+22:26:48 | INFO |   Button       maximize
+22:26:48 | INFO |   Button       close
+22:26:49 | INFO | Will enable: add python.exe to path
+22:26:51 | INFO | Clicking button: install now
+22:26:51 | INFO | Starting installation.
+22:26:53 | INFO | ========== STEP 2 ==========
+22:26:53 | INFO | Window: Python 3.15.2 (64-bit) Setup | PID 11592 | python-3.15.2-amd64.exe
+22:26:54 | INFO |   Text         setup progress
+22:26:54 | INFO |   Text         installing:
+22:26:54 | INFO |   Text         python 3.15.2 core interpreter (64-bit)
+22:26:54 | INFO |   Button       cancel
+22:26:54 | INFO |   Button       minimize
+22:26:54 | INFO |   Button       maximize
+22:26:54 | INFO |   Button       close
+22:26:55 | WARNING | No safe button detected; stopping.
+22:26:55 | INFO | Session finished. Log: C:\Users\sakin\Downloads\LabGuard\installer_automation.log
+22:29:19 | INFO | Starting installer automation | mode=RUN
+22:29:19 | INFO | License policy: select the affirmative option only; never click rejection options.
+22:29:19 | INFO | Selected: PID=11592 | python-3.15.2-amd64.exe | Python 3.15.2 (64-bit) Setup
+22:29:20 | INFO | ========== STEP 1 ==========
+22:29:20 | INFO | Window: Python 3.15.2 (64-bit) Setup | PID 11592 | python-3.15.2-amd64.exe
+22:29:20 | INFO |   Text         setup was successful
+22:29:20 | INFO |   Hyperlink    online tutorial
+22:29:20 | INFO |   Hyperlink    documentation
+22:29:20 | INFO |   Hyperlink    what's new
+22:29:20 | INFO |   Hyperlink    using python on windows
+22:29:20 | INFO |   Button       disable path length limit
+22:29:20 | INFO |   Button       close
+22:29:20 | INFO |   Button       minimize
+22:29:20 | INFO |   Button       maximize
+22:29:20 | INFO |   Button       close
+22:29:21 | WARNING | No safe button detected; stopping.
+22:29:21 | INFO | Session finished. Log: C:\Users\sakin\Downloads\LabGuard\installer_automation.log
+22:29:29 | INFO | Starting installer automation | mode=RUN
+22:29:29 | INFO | License policy: select the affirmative option only; never click rejection options.
+22:29:29 | INFO | Selected: PID=11592 | python-3.15.2-amd64.exe | Python 3.15.2 (64-bit) Setup
+22:29:29 | INFO | ========== STEP 1 ==========
+22:29:29 | INFO | Window: Python 3.15.2 (64-bit) Setup | PID 11592 | python-3.15.2-amd64.exe
+22:29:29 | INFO |   Text         setup was successful
+22:29:29 | INFO |   Hyperlink    online tutorial
+22:29:29 | INFO |   Hyperlink    documentation
+22:29:29 | INFO |   Hyperlink    what's new
+22:29:29 | INFO |   Hyperlink    using python on windows
+22:29:29 | INFO |   Button       disable path length limit
+22:29:29 | INFO |   Button       close
+22:29:29 | INFO |   Button       minimize
+22:29:29 | INFO |   Button       maximize
+22:29:29 | INFO |   Button       close
+22:29:30 | WARNING | No safe button detected; stopping.
+22:29:30 | INFO | Session finished. Log: C:\Users\sakin\Downloads\LabGuard\installer_automation.log
+22:29:43 | INFO | Starting installer automation | mode=RUN
+22:29:43 | INFO | License policy: select the affirmative option only; never click rejection options.
+22:29:43 | ERROR | No installer found. Try --list, then --pid <PID>.
+22:29:55 | INFO | Starting installer automation | mode=RUN
+22:29:55 | INFO | License policy: select the affirmative option only; never click rejection options.
+22:29:56 | ERROR | No installer found. Try --list, then --pid <PID>.
+22:30:00 | INFO | Starting installer automation | mode=RUN
+22:30:00 | INFO | License policy: select the affirmative option only; never click rejection options.
+22:30:01 | ERROR | No installer found. Try --list, then --pid <PID>.
+22:34:03 | INFO | Starting installer automation | mode=DRY RUN
+22:34:03 | INFO | License policy: select the affirmative option only; never click rejection options.
+22:34:03 | ERROR | No installer found. Try --list, --pid <PID>, or --exe-name <filename>.
+22:34:29 | INFO | Starting installer automation | mode=DRY RUN
+22:34:29 | INFO | License policy: select the affirmative option only; never click rejection options.
+22:34:29 | ERROR | No installer found. Try --list, --pid <PID>, or --exe-name <filename>.
+22:34:34 | INFO | Starting installer automation | mode=DRY RUN
+22:34:34 | INFO | License policy: select the affirmative option only; never click rejection options.
+22:34:34 | ERROR | No installer found. Try --list, --pid <PID>, or --exe-name <filename>.
+22:36:05 | INFO | Starting installer automation | mode=DRY RUN
+22:36:05 | INFO | License policy: select the affirmative option only; never click rejection options.
+22:36:05 | INFO | Selected: PID=2712 | FreeCAD_1.1.4-Windows-x86_64-py311-installer.exe | FreeCAD 1.1.4 Setup
+22:36:05 | INFO | ========== STEP 1 ==========
+22:36:05 | INFO | Window: FreeCAD 1.1.4 Setup | PID 2712 | FreeCAD_1.1.4-Windows-x86_64-py311-installer.exe
+22:36:05 | INFO |   Button       next >
+22:36:05 | INFO |   Button       cancel
+22:36:05 | INFO |   Text         welcome to freecad 1.1.4 setup
+22:36:05 | INFO |   Text         this wizard will guide you through the installation of freecad 1.1.4. click next to continue.
+22:36:05 | INFO |   Button       minimize
+22:36:05 | INFO |   Button       maximize
+22:36:05 | INFO |   Button       close
+22:36:06 | INFO | [DRY RUN] Would click button: next >
+22:36:06 | INFO | Dry run inspects only the current page; cannot preview later pages without clicking.
+22:36:06 | INFO | Session finished. Log: C:\Users\sakin\Downloads\LabGuard\installer_automation.log
+22:36:17 | INFO | Starting installer automation | mode=RUN
+22:36:17 | INFO | License policy: select the affirmative option only; never click rejection options.
+22:36:17 | INFO | Selected: PID=2712 | FreeCAD_1.1.4-Windows-x86_64-py311-installer.exe | FreeCAD 1.1.4 Setup
+22:36:17 | INFO | ========== STEP 1 ==========
+22:36:17 | INFO | Window: FreeCAD 1.1.4 Setup | PID 2712 | FreeCAD_1.1.4-Windows-x86_64-py311-installer.exe
+22:36:17 | INFO |   Button       next >
+22:36:17 | INFO |   Button       cancel
+22:36:17 | INFO |   Text         welcome to freecad 1.1.4 setup
+22:36:17 | INFO |   Text         this wizard will guide you through the installation of freecad 1.1.4. click next to continue.
+22:36:17 | INFO |   Button       minimize
+22:36:17 | INFO |   Button       maximize
+22:36:17 | INFO |   Button       close
+22:36:18 | INFO | Clicking button: next >
+22:36:19 | INFO | ========== STEP 2 ==========
+22:36:19 | INFO | Window: FreeCAD 1.1.4 Setup  | PID 2712 | FreeCAD_1.1.4-Windows-x86_64-py311-installer.exe
+22:36:20 | INFO |   Button       < back
+22:36:20 | INFO |   Button       next >
+22:36:20 | INFO |   Button       cancel
+22:36:20 | INFO |   Text         license agreement
+22:36:20 | INFO |   Text         please review the license terms before installing freecad 1.1.4.
+22:36:20 | INFO |   Text         press page down to see the rest of the agreement.
+22:36:20 | INFO |   Button       line up
+22:36:20 | INFO |   Button       page down
+22:36:20 | INFO |   Button       line down
+22:36:20 | INFO |   Hyperlink    https://www.freecad.org/wiki/third_party_libraries
+22:36:20 | INFO |   Button       minimize
+22:36:20 | INFO |   Button       maximize
+22:36:20 | INFO |   Button       close
+22:36:20 | INFO | Clicking button: next >
+22:36:22 | INFO | ========== STEP 3 ==========
+22:36:22 | INFO | Window: FreeCAD 1.1.4 Setup  | PID 2712 | FreeCAD_1.1.4-Windows-x86_64-py311-installer.exe
+22:36:22 | INFO |   Button       < back
+22:36:22 | INFO |   Button       next >
+22:36:22 | INFO |   Button       cancel
+22:36:22 | INFO |   Text         choose users
+22:36:22 | INFO |   Text         choose for which users you want to install freecad 1.1.4.
+22:36:22 | INFO |   Text         select whether you want to install freecad 1.1.4 only for yourself or for all users of this computer. click next to continue.
+22:36:22 | INFO |   RadioButton  install for anyone using this computer
+22:36:22 | INFO |   RadioButton  install just for me
+22:36:22 | INFO |   Button       minimize
+22:36:22 | INFO |   Button       maximize
+22:36:22 | INFO |   Button       close
+22:36:22 | INFO | Clicking button: next >
+22:36:24 | INFO | ========== STEP 4 ==========
+22:36:24 | INFO | Window: FreeCAD 1.1.4 Setup  | PID 2712 | FreeCAD_1.1.4-Windows-x86_64-py311-installer.exe
+22:36:24 | INFO |   Button       yes
+22:36:24 | INFO |   Button       no
+22:36:24 | INFO |   Button       cancel
+22:36:24 | INFO |   Text         freecad 1.1.4 is already installed! do you nevertheless want to install freecad over the existing version?
+22:36:24 | INFO |   Button       close
+22:36:24 | INFO |   Button       < back
+22:36:24 | INFO |   Button       next >
+22:36:24 | INFO |   Button       cancel
+22:36:24 | INFO |   Text         choose users
+22:36:24 | INFO |   Text         choose for which users you want to install freecad 1.1.4.
+22:36:24 | INFO |   Text         select whether you want to install freecad 1.1.4 only for yourself or for all users of this computer. click next to continue.
+22:36:24 | INFO |   RadioButton  install for anyone using this computer
+22:36:24 | INFO |   RadioButton  install just for me
+22:36:24 | INFO |   Button       minimize
+22:36:24 | INFO |   Button       maximize
+22:36:24 | INFO |   Button       close
+22:36:25 | INFO | Clicking button: next >
+22:36:32 | INFO | ========== STEP 5 ==========
+22:36:32 | INFO | Window: FreeCAD 1.1.4 Setup  | PID 2712 | FreeCAD_1.1.4-Windows-x86_64-py311-installer.exe
+22:36:32 | INFO |   Button       < back
+22:36:32 | INFO |   Button       next >
+22:36:32 | INFO |   Button       cancel
+22:36:32 | INFO |   Text         choose install location
+22:36:32 | INFO |   Text         choose the folder in which to install freecad 1.1.4.
+22:36:32 | INFO |   Button       browse...
+22:36:32 | INFO |   Text         space available: 17.9 gb
+22:36:32 | INFO |   Text         space required: 2.1 gb
+22:36:32 | INFO |   Text         setup will install freecad 1.1.4 in the following folder. to install in a different folder, click browse and select another folder. click ne
+22:36:32 | INFO |   Button       minimize
+22:36:32 | INFO |   Button       maximize
+22:36:32 | INFO |   Button       close
+22:36:33 | INFO | Clicking button: next >
+22:36:34 | INFO | ========== STEP 6 ==========
+22:36:34 | INFO | Window: FreeCAD 1.1.4 Setup  | PID 2712 | FreeCAD_1.1.4-Windows-x86_64-py311-installer.exe
+22:36:35 | INFO |   Button       yes
+22:36:35 | INFO |   Button       no
+22:36:35 | INFO |   Text         the selected folder 'c:\users\sakin\appdata\local\programs\freecad 1.1' is not empty. the installer will remove all its content before insta
+22:36:35 | INFO |   Button       close
+22:36:35 | INFO |   Button       < back
+22:36:35 | INFO |   Button       next >
+22:36:35 | INFO |   Button       cancel
+22:36:35 | INFO |   Text         choose install location
+22:36:35 | INFO |   Text         choose the folder in which to install freecad 1.1.4.
+22:36:35 | INFO |   Button       browse...
+22:36:35 | INFO |   Text         space available: 17.9 gb
+22:36:35 | INFO |   Text         space required: 2.1 gb
+22:36:35 | INFO |   Text         setup will install freecad 1.1.4 in the following folder. to install in a different folder, click browse and select another folder. click ne
+22:36:35 | INFO |   Button       minimize
+22:36:35 | INFO |   Button       maximize
+22:36:35 | INFO |   Button       close
+22:36:36 | INFO | Clicking button: next >
+22:36:40 | INFO | ========== STEP 7 ==========
+22:36:40 | INFO | Window: FreeCAD 1.1.4 Setup  | PID 2712 | FreeCAD_1.1.4-Windows-x86_64-py311-installer.exe
+22:36:40 | INFO |   Button       < back
+22:36:40 | INFO |   Button       next >
+22:36:40 | INFO |   Button       cancel
+22:36:40 | INFO |   Text         choose install location
+22:36:40 | INFO |   Text         choose the folder in which to install freecad 1.1.4.
+22:36:40 | INFO |   Button       browse...
+22:36:40 | INFO |   Text         space available: 17.9 gb
+22:36:40 | INFO |   Text         space required: 2.1 gb
+22:36:40 | INFO |   Text         setup will install freecad 1.1.4 in the following folder. to install in a different folder, click browse and select another folder. click ne
+22:36:40 | INFO |   Button       minimize
+22:36:40 | INFO |   Button       maximize
+22:36:40 | INFO |   Button       close
+22:36:42 | WARNING | No safe button detected; stopping.
+22:36:42 | INFO | Session finished. Log: C:\Users\sakin\Downloads\LabGuard\installer_automation.log
+22:40:58 | INFO | Starting installer automation | mode=DRY RUN
+22:40:58 | INFO | License policy: select the affirmative option only; never click rejection options.
+22:40:58 | ERROR | No installer found. Try --list, --pid <PID>, or --exe-name <filename>.
+22:41:39 | INFO | Starting installer automation | mode=DRY RUN
+22:41:39 | INFO | License policy: select the affirmative option only; never click rejection options.
+22:41:39 | ERROR | No installer found. Try --list, --pid <PID>, or --exe-name <filename>.
+22:41:44 | INFO | Starting installer automation | mode=DRY RUN
+22:41:44 | INFO | License policy: select the affirmative option only; never click rejection options.
+22:41:44 | INFO | Selected: PID=3764 | 7z2606-x64.exe | 7-Zip 26.06 (x64) Setup
+22:41:44 | INFO | ========== STEP 1 ==========
+22:41:44 | INFO | Window: 7-Zip 26.06 (x64) Setup | PID 3764 | 7z2606-x64.exe
+22:41:44 | INFO |   Text         destination folder:
+22:41:44 | INFO |   Button       ...
+22:41:44 | INFO |   Button       install
+22:41:44 | INFO |   Button       cancel
+22:41:44 | INFO |   Button       close
+22:41:44 | INFO | [DRY RUN] Would click button: install
+22:41:44 | INFO | Dry run inspects only the current page; cannot preview later pages without clicking.
+22:41:44 | INFO | Session finished. Log: C:\Users\sakin\Downloads\LabGuard\installer_automation.log
+22:41:55 | INFO | Starting installer automation | mode=RUN
+22:41:55 | INFO | License policy: select the affirmative option only; never click rejection options.
+22:41:55 | INFO | Selected: PID=3764 | 7z2606-x64.exe | 7-Zip 26.06 (x64) Setup
+22:41:55 | INFO | ========== STEP 1 ==========
+22:41:55 | INFO | Window: 7-Zip 26.06 (x64) Setup | PID 3764 | 7z2606-x64.exe
+22:41:55 | INFO |   Text         destination folder:
+22:41:55 | INFO |   Button       ...
+22:41:55 | INFO |   Button       install
+22:41:55 | INFO |   Button       cancel
+22:41:55 | INFO |   Button       close
+22:41:55 | INFO | Clicking button: install
+22:41:55 | INFO | Starting installation.
+22:42:07 | INFO | Starting installer automation | mode=RUN
+22:42:07 | INFO | License policy: select the affirmative option only; never click rejection options.
+22:42:08 | INFO | Selected: PID=3764 | 7z2606-x64.exe | 7-Zip 26.06 (x64) Setup
+22:42:08 | INFO | ========== STEP 1 ==========
+22:42:08 | INFO | Window: 7-Zip 26.06 (x64) Setup | PID 3764 | 7z2606-x64.exe
+22:42:08 | INFO |   Text         destination folder:
+22:42:08 | INFO |   Button       ...
+22:42:08 | INFO |   Button       install
+22:42:08 | INFO |   Button       cancel
+22:42:08 | INFO |   Button       close
+22:42:08 | INFO | Clicking button: install
+22:42:08 | INFO | Starting installation.
+22:42:22 | INFO | Starting installer automation | mode=RUN
+22:42:22 | INFO | License policy: select the affirmative option only; never click rejection options.
+22:42:22 | INFO | Selected: PID=3764 | 7z2606-x64.exe | 7-Zip 26.06 (x64) Setup
+22:42:22 | INFO | ========== STEP 1 ==========
+22:42:22 | INFO | Window: 7-Zip 26.06 (x64) Setup | PID 3764 | 7z2606-x64.exe
+22:42:22 | INFO |   Text         destination folder:
+22:42:22 | INFO |   Button       ...
+22:42:22 | INFO |   Button       install
+22:42:22 | INFO |   Button       cancel
+22:42:22 | INFO |   Button       close
+22:42:22 | INFO | Clicking button: install
+22:42:22 | INFO | Starting installation.
+22:42:23 | INFO | ========== STEP 2 ==========
+22:42:23 | INFO | Window: 7-Zip 26.06 (x64) Setup | PID 3764 | 7z2606-x64.exe
+22:42:23 | INFO |   Text         destination folder:
+22:42:23 | INFO |   Button       ...
+22:42:23 | INFO |   Text         7-zip 26.06 (x64) is installed
+22:42:23 | INFO |   Button       close
+22:42:23 | INFO |   Button       cancel
+22:42:23 | INFO |   Button       close
+22:42:23 | WARNING | No safe button detected; stopping.
+22:42:23 | INFO | Session finished. Log: C:\Users\sakin\Downloads\LabGuard\installer_automation.log

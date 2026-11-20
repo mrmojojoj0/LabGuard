@@ -1,0 +1,70 @@
+2026-11-17 21:38:59,264 | INFO | Starting installer automation | mode=DRY RUN
+2026-11-17 21:38:59,498 | INFO | Candidate: PID=2532 | VSCodeUserSetup-x64-1.145.2.tmp | Setup - Microsoft Visual Studio Code (User)
+2026-11-17 21:38:59,498 | INFO | Target: PID=2532 | VSCodeUserSetup-x64-1.145.2.tmp | Setup - Microsoft Visual Studio Code (User)
+2026-11-17 21:38:59,498 | INFO | DRY RUN: inspecting only the CURRENT page; no navigation will occur.
+2026-11-17 21:38:59,590 | INFO | --- Step 1 | Setup - Microsoft Visual Studio Code (User) ---
+2026-11-17 21:39:00,255 | INFO |   Text         License Agreement
+2026-11-17 21:39:00,255 | INFO |   Text         Please read the following important information before continuing.
+2026-11-17 21:39:00,256 | INFO |   Text         Please read the following License Agreement. You must accept the terms of this agreement before continuing with the installation.
+2026-11-17 21:39:00,256 | INFO |   Button       Line up
+2026-11-17 21:39:00,257 | INFO |   Button       Page down
+2026-11-17 21:39:00,257 | INFO |   Button       Line down
+2026-11-17 21:39:00,257 | INFO |   Hyperlink    https://github.com/Microsoft/vscode
+2026-11-17 21:39:00,258 | INFO |   Hyperlink    https://github.com/microsoft/vscode/blob/main/LICENSE.txt
+2026-11-17 21:39:00,258 | INFO |   Hyperlink    https://code.visualstudio.com/docs/supporting/faq
+2026-11-17 21:39:00,258 | INFO |   Hyperlink    https://aka.ms/VSMarketplace-ToU
+2026-11-17 21:39:00,259 | INFO |   Hyperlink    https://code.visualstudio.com/docs/supporting/faq#_how-to-disable-telemetry-reporting
+2026-11-17 21:39:00,259 | INFO |   Hyperlink    https://go.microsoft.com/fwlink/?LinkID=824704
+2026-11-17 21:39:00,259 | INFO |   Hyperlink    https://docs.microsoft.com/en-us/legal/gdpr
+2026-11-17 21:39:00,260 | INFO |   Hyperlink    https://go.microsoft.com/fwlink/?LinkID=616397
+2026-11-17 21:39:00,260 | INFO |   Hyperlink    https://github.com/microsoft/vscode
+2026-11-17 21:39:00,260 | INFO |   Hyperlink    HYPERLINK "http://Because" Because
+2026-11-17 21:39:00,260 | INFO |   Hyperlink    https://www.microsoft.com/exporting
+2026-11-17 21:39:00,260 | INFO |   RadioButton  I accept the agreement
+2026-11-17 21:39:00,261 | INFO |   RadioButton  I do not accept the agreement
+2026-11-17 21:39:00,261 | INFO |   Button       Next
+2026-11-17 21:39:00,262 | INFO |   Button       Cancel
+2026-11-17 21:39:00,262 | INFO |   Button       Minimize
+2026-11-17 21:39:00,262 | INFO |   Button       Maximize
+2026-11-17 21:39:00,263 | INFO |   Button       Close
+2026-11-17 21:39:00,806 | INFO | Matched license: I accept the agreement
+2026-11-17 21:39:00,809 | WARNING | Cannot safely determine selection state: I accept the agreement (None)
+2026-11-17 21:39:00,809 | INFO | Matched license: I do not accept the agreement
+2026-11-17 21:39:00,811 | WARNING | Cannot safely determine selection state: I do not accept the agreement (None)
+2026-11-17 21:39:01,293 | INFO | Proposed action: finish (Close)
+2026-11-17 21:39:01,293 | INFO | [DRY RUN] Would click 'Close'; stopping before navigation.
+2026-11-17 21:40:14,453 | INFO | Starting installer automation | mode=EXECUTE
+2026-11-17 21:40:14,640 | INFO | Candidate: PID=2532 | VSCodeUserSetup-x64-1.145.2.tmp | Setup - Microsoft Visual Studio Code (User)
+2026-11-17 21:40:14,641 | INFO | Target: PID=2532 | VSCodeUserSetup-x64-1.145.2.tmp | Setup - Microsoft Visual Studio Code (User)
+2026-11-17 21:40:14,734 | INFO | --- Step 1 | Setup - Microsoft Visual Studio Code (User) ---
+2026-11-17 21:40:15,242 | INFO |   Text         License Agreement
+2026-11-17 21:40:15,242 | INFO |   Text         Please read the following important information before continuing.
+2026-11-17 21:40:15,243 | INFO |   Text         Please read the following License Agreement. You must accept the terms of this agreement before continuing with the installation.
+2026-11-17 21:40:15,243 | INFO |   Button       Line up
+2026-11-17 21:40:15,243 | INFO |   Button       Page down
+2026-11-17 21:40:15,244 | INFO |   Button       Line down
+2026-11-17 21:40:15,244 | INFO |   Hyperlink    https://github.com/Microsoft/vscode
+2026-11-17 21:40:15,245 | INFO |   Hyperlink    https://github.com/microsoft/vscode/blob/main/LICENSE.txt
+2026-11-17 21:40:15,245 | INFO |   Hyperlink    https://code.visualstudio.com/docs/supporting/faq
+2026-11-17 21:40:15,245 | INFO |   Hyperlink    https://aka.ms/VSMarketplace-ToU
+2026-11-17 21:40:15,246 | INFO |   Hyperlink    https://code.visualstudio.com/docs/supporting/faq#_how-to-disable-telemetry-reporting
+2026-11-17 21:40:15,246 | INFO |   Hyperlink    https://go.microsoft.com/fwlink/?LinkID=824704
+2026-11-17 21:40:15,247 | INFO |   Hyperlink    https://docs.microsoft.com/en-us/legal/gdpr
+2026-11-17 21:40:15,247 | INFO |   Hyperlink    https://go.microsoft.com/fwlink/?LinkID=616397
+2026-11-17 21:40:15,247 | INFO |   Hyperlink    https://github.com/microsoft/vscode
+2026-11-17 21:40:15,247 | INFO |   Hyperlink    HYPERLINK "http://Because" Because
+2026-11-17 21:40:15,248 | INFO |   Hyperlink    https://www.microsoft.com/exporting
+2026-11-17 21:40:15,248 | INFO |   RadioButton  I accept the agreement
+2026-11-17 21:40:15,248 | INFO |   RadioButton  I do not accept the agreement
+2026-11-17 21:40:15,249 | INFO |   Button       Next
+2026-11-17 21:40:15,249 | INFO |   Button       Cancel
+2026-11-17 21:40:15,249 | INFO |   Button       Minimize
+2026-11-17 21:40:15,249 | INFO |   Button       Maximize
+2026-11-17 21:40:15,251 | INFO |   Button       Close
+2026-11-17 21:40:15,820 | INFO | Matched license: I accept the agreement
+2026-11-17 21:40:15,823 | WARNING | Cannot safely determine selection state: I accept the agreement (None)
+2026-11-17 21:40:15,823 | INFO | Matched license: I do not accept the agreement
+2026-11-17 21:40:15,825 | WARNING | Cannot safely determine selection state: I do not accept the agreement (None)
+2026-11-17 21:40:16,315 | INFO | Proposed action: finish (Close)
+2026-11-17 21:40:16,316 | INFO | Finish/Close button detected; clicking, but installation success is not independently verified.
+2026-11-17 21:40:16,345 | INFO | Clicked: Close
