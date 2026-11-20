@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 
 from labguard_server.models import DeviceProcessRequest, now_utc
 from labguard_server.services import claim_device_ticket, record_agent_event
-from labguard_server.schemas import TelemetrySnapshotIn
+from labguard_server.schemas import (TelemetrySnapshotIn, LiveNetworkInterfacesResultIn,
+                                     DeviceShutdownResultIn)
 from labguard_server.telemetry import consume_rejected_telemetry_sequence, purge_expired_telemetry, record_telemetry
 from labguard_server.schemas import SoftwareInventoryBatchIn
 from labguard_server.software_inventory import record_software_inventory_batch
@@ -197,6 +198,64 @@ async def send_process_request(application, device_id: UUID, payload: dict) -> b
         return False
 
 
+async def send_live_network_interfaces_request(application, device_id: UUID, request_id: UUID) -> bool:
+    websocket = application.state.active_devices.get(device_id)
+    if websocket is None:
+        return False
+    try:
+        await _send(websocket, device_id, "server.network.interfaces.request", {"request_id": str(request_id)})
+        return True
+    except (RuntimeError, WebSocketDisconnect):
+        return False
+
+
+async def send_device_shutdown_request(application, device_id: UUID, request_id: UUID) -> bool:
+    websocket = application.state.active_devices.get(device_id)
+    if websocket is None:
+        return False
+    try:
+        await _send(websocket, device_id, "server.device.shutdown.request", {
+            "request_id": str(request_id), "delay_seconds": 60,
+        })
+        return True
+    except (RuntimeError, WebSocketDisconnect):
+        return False
+
+
+def resolve_device_shutdown_request(application, device_id: UUID,
+                                    result: DeviceShutdownResultIn) -> bool:
+    pending = application.state.device_shutdown_requests.get(str(result.request_id))
+    if pending is None or pending["device_id"] != str(device_id):
+        return False
+    future = pending["future"]
+    if not future.done():
+        future.set_result({
+            "request_id": str(result.request_id),
+            "device_id": str(device_id),
+            "status": result.status,
+            "scheduled_for": (pending["scheduled_for"].isoformat()
+                              if result.status == "ACCEPTED" else None),
+            "error_code": result.error_code,
+        })
+    return True
+
+
+def resolve_live_network_interfaces_request(application, device_id: UUID,
+                                            result: LiveNetworkInterfacesResultIn) -> bool:
+    pending = application.state.live_network_interface_requests.get(str(result.request_id))
+    if pending is None or pending["device_id"] != str(device_id):
+        return False
+    future = pending["future"]
+    if not future.done():
+        future.set_result({
+            "device_id": str(device_id),
+            "collected_at": result.collected_at.isoformat(),
+            "interfaces": [item.model_dump(mode="json") for item in result.interfaces],
+            "error_code": result.error_code,
+        })
+    return True
+
+
 async def send_exam_browser_scan(application, device_id: UUID, payload: dict) -> bool:
     websocket = application.state.active_devices.get(device_id)
     if websocket is None:
@@ -298,7 +357,8 @@ async def agent_session(websocket: WebSocket):
             if event.type not in {"client.heartbeat", "client.telemetry", "client.software_inventory",
                                   "client.job.accepted", "client.job.started", "client.job.progress",
                                   "client.job.completed", "client.job.failed", "client.rdp.access.result",
-                                  "client.process.result", "client.peripheral.snapshot",
+                                  "client.process.result", "client.network.interfaces.result", "client.peripheral.snapshot",
+                                  "client.device.shutdown.result",
                                   "client.exam.browser_scan",
                                   "client.network.wfp", "client.screenshot.chunk", "client.screenshot.failed"}:
                 await websocket.close(code=4400, reason="unsupported_event")
@@ -518,6 +578,69 @@ async def agent_session(websocket: WebSocket):
                         "request_id": str(process_result.request_id), "status": result.get("status")})
                 await _send(websocket, device_id, "server.ack", {
                     "event_id": str(event.event_id), **result})
+                continue
+            if event.type == "client.network.interfaces.result":
+                try:
+                    interface_result = LiveNetworkInterfacesResultIn.model_validate(event.payload)
+                except ValidationError:
+                    try:
+                        await asyncio.to_thread(_consume_invalid_telemetry, websocket.app.state.session_factory,
+                                                device_id, event.sequence)
+                    except HTTPException:
+                        await websocket.close(code=4401, reason="device_not_authorized_or_replayed")
+                        return
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id), "accepted": False,
+                        "reason": "invalid_live_network_interfaces"})
+                    continue
+                try:
+                    await asyncio.to_thread(_record, device_id, event.sequence, event.type, websocket)
+                except HTTPException:
+                    await websocket.close(code=4401, reason="device_not_authorized_or_replayed")
+                    return
+                except Exception:
+                    logging.getLogger("labguard_server.websocket").exception(
+                        "Failed recording live network interface result")
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id), "accepted": False,
+                        "reason": "live_network_interfaces_record_error"})
+                    continue
+                accepted = resolve_live_network_interfaces_request(
+                    websocket.app, device_id, interface_result)
+                await _send(websocket, device_id, "server.ack", {
+                    "event_id": str(event.event_id), "accepted": accepted,
+                    "reason": None if accepted else "live_network_interfaces_request_not_found"})
+                continue
+            if event.type == "client.device.shutdown.result":
+                try:
+                    shutdown_result = DeviceShutdownResultIn.model_validate(event.payload)
+                except ValidationError:
+                    try:
+                        await asyncio.to_thread(_consume_invalid_telemetry, websocket.app.state.session_factory,
+                                                device_id, event.sequence)
+                    except HTTPException:
+                        await websocket.close(code=4401, reason="device_not_authorized_or_replayed")
+                        return
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id), "accepted": False,
+                        "reason": "invalid_shutdown_result"})
+                    continue
+                try:
+                    await asyncio.to_thread(_record, device_id, event.sequence, event.type, websocket)
+                except HTTPException:
+                    await websocket.close(code=4401, reason="device_not_authorized_or_replayed")
+                    return
+                except Exception:
+                    logging.getLogger("labguard_server.websocket").exception(
+                        "Failed recording device shutdown result")
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id), "accepted": False,
+                        "reason": "shutdown_result_record_error"})
+                    continue
+                accepted = resolve_device_shutdown_request(websocket.app, device_id, shutdown_result)
+                await _send(websocket, device_id, "server.ack", {
+                    "event_id": str(event.event_id), "accepted": accepted,
+                    "reason": None if accepted else "shutdown_request_not_found"})
                 continue
             if event.type == "client.exam.browser_scan":
                 try:

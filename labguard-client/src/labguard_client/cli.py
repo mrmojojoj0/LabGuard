@@ -23,7 +23,7 @@ def main():
     run.add_argument("--server", required=True)
     run.add_argument("--state-dir", default=os.getenv("PROGRAMDATA", str(Path.home())) + "/LabGuard")
     run.add_argument("--telemetry-interval-seconds", type=float,
-                     default=float(os.getenv("LABGUARD_TELEMETRY_INTERVAL_SECONDS", "30")))
+                     default=float(os.getenv("LABGUARD_TELEMETRY_INTERVAL_SECONDS", "10")))
     run.add_argument("--software-inventory-interval-seconds", type=float,
                      default=float(os.getenv("LABGUARD_SOFTWARE_INVENTORY_INTERVAL_SECONDS", "21600")))
     run.add_argument("--insecure-dev", action="store_true", help="Legacy compatibility option; HTTP and HTTPS are accepted")
@@ -33,7 +33,7 @@ def main():
     service.add_argument("--server")
     service.add_argument("--state-dir", default=os.getenv("PROGRAMDATA", str(Path.home())) + "/LabGuard")
     service.add_argument("--telemetry-interval-seconds", type=float,
-                          default=float(os.getenv("LABGUARD_TELEMETRY_INTERVAL_SECONDS", "30")))
+                          default=float(os.getenv("LABGUARD_TELEMETRY_INTERVAL_SECONDS", "10")))
     service.add_argument("--software-inventory-interval-seconds", type=float,
                           default=float(os.getenv("LABGUARD_SOFTWARE_INVENTORY_INTERVAL_SECONDS", "21600")))
     service.add_argument("--insecure-dev", action="store_true",
@@ -62,7 +62,7 @@ def main():
     else:
         identity = DeviceIdentity.load_or_create(state_dir)
     client = AgentClient(args.server, identity, allow_insecure_dev=args.insecure_dev,
-                         telemetry_interval_seconds=args.telemetry_interval_seconds if args.command == "run" else 30,
+                         telemetry_interval_seconds=args.telemetry_interval_seconds if args.command == "run" else 10,
                          software_inventory_interval_seconds=args.software_inventory_interval_seconds if args.command == "run" else 6 * 60 * 60)
     if args.command == "enroll":
         result = client.enroll(args.code or getpass("One-time enrollment code: "))

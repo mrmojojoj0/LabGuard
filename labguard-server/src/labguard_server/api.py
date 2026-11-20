@@ -1,5 +1,7 @@
 from uuid import UUID, uuid4
 from time import monotonic
+from datetime import timedelta
+import asyncio
 import json
 import getpass
 from concurrent.futures import ThreadPoolExecutor
@@ -18,7 +20,9 @@ from labguard_server.models import (AuditEvent, Device, DeviceAuthChallenge, Dev
 from labguard_server.schemas import (DeviceApproval, DeviceChallengeRequest, DeviceOut, DeviceRename, DeviceTicketRequest, EnrollmentCodeOut, EnrollmentRequestIn,
                                      LayoutOut, LoginRequest, RoomCreate, RoomLayout, RoomOut, RoomPatch,
                                      RdpAccessRequestOut, SoftwareCatalogPackageCreate, SoftwareJobCreate,
-                                     ProcessRequestCreate, ProcessRequestOut, WingetCatalogImport)
+                                     ProcessRequestCreate, ProcessRequestOut, WingetCatalogImport,
+                                     LiveNetworkInterfacesOut)
+from labguard_server.schemas import DeviceShutdownOut
 from labguard_server.schemas import ExamCreate
 from labguard_server.schemas import LabCameraCreate, LabCameraPatch
 from labguard_server.security import csrf_protected, digest, require_role
@@ -41,6 +45,7 @@ from labguard_server.process_management import (create_process_request, expire_p
                                                 process_request_out)
 from labguard_server.websocket import send_process_request
 from labguard_server.websocket import send_screenshot_request
+from labguard_server.websocket import send_live_network_interfaces_request, send_device_shutdown_request
 from labguard_server.screenshot_service import (capture_out, create_capture, delete_capture,
     expired_at, list_captures, REQUEST_TTL)
 from pathlib import Path as FilePath
@@ -247,6 +252,74 @@ def device_status(device_id: UUID, request: Request, _admin=Depends(require_role
             "last_seen_at": device.last_seen_at.isoformat() if device.last_seen_at else None,
             "changed_at": status_row.changed_at.isoformat(),
             "connected": device_id in request.app.state.active_devices}
+
+
+@router.post("/devices/{device_id}/network-interfaces/live", response_model=LiveNetworkInterfacesOut)
+async def refresh_live_network_interfaces(device_id: UUID, request: Request,
+                                          _admin=Depends(require_role("LAB_ADMIN", csrf=True))):
+    if request.app.state.active_devices.get(device_id) is None:
+        raise HTTPException(status_code=409, detail={"code": "device_offline", "message": "The device must be online for a live network interface check"})
+    request_id = uuid4()
+    future = asyncio.get_running_loop().create_future()
+    request.app.state.live_network_interface_requests[str(request_id)] = {
+        "device_id": str(device_id), "future": future,
+    }
+    try:
+        if not await send_live_network_interfaces_request(request.app, device_id, request_id):
+            raise HTTPException(status_code=409, detail={"code": "device_offline", "message": "The device disconnected before the live check started"})
+        try:
+            result = await asyncio.wait_for(future, timeout=20)
+        except asyncio.TimeoutError as exc:
+            raise HTTPException(status_code=504, detail={"code": "live_status_timeout", "message": "The device did not return live network interface status in time"}) from exc
+        return result
+    finally:
+        request.app.state.live_network_interface_requests.pop(str(request_id), None)
+
+
+@router.post("/devices/{device_id}/shutdown", response_model=DeviceShutdownOut)
+async def request_device_shutdown(device_id: UUID, request: Request,
+                                  admin=Depends(require_role("LAB_ADMIN", csrf=True)),
+                                  db: Session = Depends(get_db)):
+    device = db.get(Device, device_id)
+    if device is None:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "Device not found"})
+    if not device.enabled or device.enrollment_state != "APPROVED":
+        raise HTTPException(status_code=409, detail={"code": "device_not_authorized", "message": "The device must be enabled and approved"})
+    if request.app.state.active_devices.get(device_id) is None:
+        raise HTTPException(status_code=409, detail={"code": "device_offline", "message": "The device must be online to request shutdown"})
+
+    request_id = uuid4()
+    scheduled_for = now_utc() + timedelta(seconds=60)
+    future = asyncio.get_running_loop().create_future()
+    request.app.state.device_shutdown_requests[str(request_id)] = {
+        "device_id": str(device_id), "future": future, "scheduled_for": scheduled_for,
+    }
+    audit(db, admin.id, "device.shutdown.requested", "device", str(device_id), {
+        "request_id": str(request_id), "delay_seconds": 60,
+    })
+    db.commit()
+    try:
+        if not await send_device_shutdown_request(request.app, device_id, request_id):
+            audit(db, admin.id, "device.shutdown.dispatch_failed", "device", str(device_id), {
+                "request_id": str(request_id),
+            })
+            db.commit()
+            raise HTTPException(status_code=409, detail={"code": "device_offline", "message": "The device disconnected before the shutdown request was sent"})
+        try:
+            result = await asyncio.wait_for(future, timeout=12)
+        except asyncio.TimeoutError as exc:
+            audit(db, admin.id, "device.shutdown.ack_timeout", "device", str(device_id), {
+                "request_id": str(request_id),
+            })
+            db.commit()
+            raise HTTPException(status_code=504, detail={"code": "shutdown_ack_timeout", "message": "The device did not confirm whether shutdown was scheduled"}) from exc
+        audit(db, admin.id,
+              "device.shutdown.accepted" if result["status"] == "ACCEPTED" else "device.shutdown.failed",
+              "device", str(device_id), {"request_id": str(request_id), "error_code": result["error_code"]})
+        db.commit()
+        return result
+    finally:
+        request.app.state.device_shutdown_requests.pop(str(request_id), None)
 
 
 @router.post("/devices/{device_id}/rdp/requests", response_model=RdpAccessRequestOut, status_code=202)

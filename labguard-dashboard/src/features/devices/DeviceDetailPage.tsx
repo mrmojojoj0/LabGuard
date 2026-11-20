@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, Radio, ShieldCheck, Trash2 } from "lucide-react";
+import { ChevronRight, Power, Radio, ShieldCheck, Trash2 } from "lucide-react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { devicesApi } from "./api";
 import { NetworkActivity, NetworkInterfaces, OperatingSystemUptime, SystemTelemetry } from "./SystemTelemetry";
@@ -41,6 +41,7 @@ export function DeviceDetailPage() {
   const [searchParams] = useSearchParams();
   const [tab, setTab] = useState(tabs.includes(searchParams.get("tab") ?? "") ? searchParams.get("tab")! : "Overview");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmShutdown, setConfirmShutdown] = useState(false);
   const { admin } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
@@ -54,7 +55,7 @@ export function DeviceDetailPage() {
   const telemetry = useQuery({
     queryKey: ["telemetry", id],
     queryFn: () => devicesApi.telemetry(id),
-    refetchInterval: 30_000,
+    refetchInterval: 10_000,
   });
   const device = devices.data?.find((d) => d.id === id);
   const deleteDevice = useMutation({
@@ -82,6 +83,18 @@ export function DeviceDetailPage() {
     },
     onError: (error: Error) =>
       toast(`Device was not deleted. ${error.message}`, "error"),
+  });
+  const shutdownDevice = useMutation({
+    mutationFn: () => devicesApi.shutdown(id),
+    onSuccess: (result) => {
+      setConfirmShutdown(false);
+      if (result.status === "ACCEPTED") {
+        toast("Shutdown scheduled. Windows will begin shutting down in 60 seconds.");
+      } else {
+        toast("Shutdown was not scheduled. The device agent could not start it.", "error");
+      }
+    },
+    onError: (error: Error) => toast(`Shutdown was not scheduled. ${error.message}`, "error"),
   });
   useEffect(() => {
     const onDeleted = (event: Event) => {
@@ -136,6 +149,14 @@ export function DeviceDetailPage() {
             action={
               <div className="flex items-center gap-2">
                 <StatusBadge value={statuses.data?.agent_state ?? "UNKNOWN"} />
+                {canManageLabs(admin?.role) && (
+                  <Button
+                    className="border-red-200 text-red-700 dark:border-red-900 dark:text-red-300"
+                    onClick={() => setConfirmShutdown(true)}
+                  >
+                    <Power size={15} /> Shut down
+                  </Button>
+                )}
                 {canManageLabs(admin?.role) && (
                   <Button
                     className="border-red-200 text-red-700 dark:border-red-900 dark:text-red-300"
@@ -237,7 +258,7 @@ export function DeviceDetailPage() {
             <SystemTelemetry id={id} />
           ) : tab === "Network" ? (
             <div className="grid gap-4">
-              <NetworkInterfaces data={telemetry.data?.snapshot} />
+              <NetworkInterfaces deviceId={id} canRefresh={canManageLabs(admin?.role)} />
               <DeviceNetworkEvents deviceId={id} />
               <NetworkActivity data={telemetry.data?.snapshot} deviceId={id} />
             </div>
@@ -321,6 +342,51 @@ export function DeviceDetailPage() {
                 onClick={() => deleteDevice.mutate()}
               >
                 {deleteDevice.isPending ? "Deleting…" : "Permanently delete"}
+              </Button>
+            </div>
+          </section>
+        </div>
+      )}
+      {confirmShutdown && device && (
+        <div
+          className="fixed inset-0 z-[100] grid place-items-center bg-slate-950/40 p-4"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !shutdownDevice.isPending)
+              setConfirmShutdown(false);
+          }}
+        >
+          <section
+            className="w-full max-w-[500px] rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6 shadow-2xl"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="shutdown-device-title"
+            aria-describedby="shutdown-device-description"
+          >
+            <span className="mb-3 grid h-10 w-10 place-items-center rounded-xl bg-[var(--color-danger-soft)] text-[var(--color-danger)]">
+              <Power size={18} />
+            </span>
+            <h2 id="shutdown-device-title" className="text-lg font-bold text-[var(--color-foreground)]">
+              Shut down this PC?
+            </h2>
+            <p id="shutdown-device-description" className="my-3 text-sm leading-relaxed text-[var(--color-muted)]">
+              This will schedule <strong>{device.assigned_name || device.hostname}</strong> to shut down in 60 seconds. Save any open work. Windows will not force-close applications.
+            </p>
+            {shutdownDevice.isError && (
+              <div className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-[11px] text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300" role="alert">
+                Shutdown was not scheduled. {shutdownDevice.error.message}
+              </div>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button disabled={shutdownDevice.isPending} onClick={() => setConfirmShutdown(false)}>
+                Cancel
+              </Button>
+              <Button
+                className="bg-[var(--color-danger)] text-white"
+                disabled={shutdownDevice.isPending}
+                onClick={() => shutdownDevice.mutate()}
+              >
+                {shutdownDevice.isPending ? "Requesting…" : "Shut down PC"}
               </Button>
             </div>
           </section>

@@ -11,7 +11,7 @@ class AgentConfig:
     server_url: str
     state_dir: Path
     timeout: float = 15.0
-    telemetry_interval_seconds: float = 30.0
+    telemetry_interval_seconds: float = 10.0
     software_inventory_interval_seconds: float = 6 * 60 * 60
     allow_insecure_dev: bool = False
 
@@ -37,7 +37,7 @@ class AgentConfig:
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
             return cls(data["server_url"], Path(data["state_dir"]), float(data.get("timeout", 15)),
-                       float(data.get("telemetry_interval_seconds", 30)),
+                       float(data.get("telemetry_interval_seconds", 10)),
                        float(data.get("software_inventory_interval_seconds", 21600)),
                        data.get("allow_insecure_dev", False))
         except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:

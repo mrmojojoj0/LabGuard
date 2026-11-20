@@ -1,10 +1,10 @@
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Cpu, MemoryStick, HardDrive, Activity, Network } from "lucide-react";
 import { devicesApi } from "./api";
 import { networkApi } from "../network/api";
 import { Panel, PanelTitle, QueryError, Skeleton } from "../../components/ui";
-import type { TelemetrySample, TelemetrySnapshot } from "../../lib/types";
+import type { LiveNetworkInterfacesResponse, TelemetrySample, TelemetrySnapshot } from "../../lib/types";
 
 function formatBytes(value: number) {
   const units = ["B", "KB", "MB", "GB", "TB"];
@@ -92,20 +92,41 @@ export function OperatingSystemUptime({ data }: { data: TelemetrySnapshot | null
   );
 }
 
-export function NetworkInterfaces({ data }: { data: TelemetrySnapshot | null | undefined }) {
+export function NetworkInterfaces({ deviceId, canRefresh }: { deviceId: string; canRefresh: boolean }) {
+  const [result, setResult] = useState<LiveNetworkInterfacesResponse | null>(null);
+  const initialRequestDeviceId = useRef<string | null>(null);
+  const refresh = useMutation({
+    mutationFn: () => networkApi.liveInterfaces(deviceId),
+    onMutate: () => setResult(null),
+    onSuccess: setResult,
+  });
+  const requestLiveStatus = refresh.mutate;
+  useEffect(() => {
+    if (canRefresh && initialRequestDeviceId.current !== deviceId) {
+      initialRequestDeviceId.current = deviceId;
+      requestLiveStatus();
+    }
+  }, [canRefresh, deviceId, requestLiveStatus]);
   return (
     <Panel>
-      <PanelTitle>
+      <PanelTitle aside={<div className="flex items-center gap-2">
+        {result && <span className="text-[8px] font-normal text-[var(--color-muted)]" title={new Date(result.collected_at).toLocaleString()}>Checked {new Date(result.collected_at).toLocaleTimeString()}</span>}
+        {canRefresh && <button type="button" disabled={refresh.isPending} className="rounded border border-[var(--color-border)] px-2 py-1 text-[9px] font-medium text-[var(--color-primary)] disabled:opacity-50" onClick={() => refresh.mutate()}>{refresh.isPending ? "Checking…" : "Refresh"}</button>}
+      </div>}>
         <span className="inline-flex items-center gap-2">
           <Network size={15} className="text-[var(--color-primary)]" aria-hidden="true" />
           Network interfaces
         </span>
       </PanelTitle>
-      {!data ? (
-        <p className="py-3 text-[9px] text-[var(--color-muted)]">Waiting for the first telemetry report.</p>
-      ) : data.network_interfaces.length ? (
+      {!canRefresh && <p className="py-2 text-[9px] text-[var(--color-muted)]">A lab-admin role is required to request live interface status.</p>}
+      {refresh.isError && <QueryError error={refresh.error} />}
+      {refresh.isPending ? (
+        <p className="py-3 text-[9px] text-[var(--color-muted)]">Waiting for the device to return live interface status…</p>
+      ) : result?.error_code ? (
+        <p className="py-3 text-[9px] text-[var(--color-muted)]">The device could not collect live interface status. Refresh to try again.</p>
+      ) : result?.interfaces.length ? (
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {data.network_interfaces.map((item, index) => (
+          {result.interfaces.map((item, index) => (
             <div
               className="flex flex-col gap-1.5 rounded-lg border border-[var(--color-border)] p-2.5"
               key={`${item.name}-${index}`}
@@ -135,10 +156,14 @@ export function NetworkInterfaces({ data }: { data: TelemetrySnapshot | null | u
             </div>
           ))}
         </div>
-      ) : (
+      ) : result ? (
         <div className="text-[9px] text-[var(--color-muted)]">
-          Network interface details unavailable.
+          No network interfaces were returned by the live check.
         </div>
+      ) : (
+        <p className="py-3 text-[9px] text-[var(--color-muted)]">
+          Live status will be requested when the page opens.
+        </p>
       )}
     </Panel>
   );

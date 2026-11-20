@@ -10,6 +10,7 @@ import random
 import re
 import socket
 import ssl
+import subprocess
 import threading
 import urllib.error
 import urllib.parse
@@ -22,7 +23,7 @@ from websockets.asyncio.client import ClientConnection, connect
 
 from labguard_client.identity import DeviceIdentity
 from labguard_client.instance import IdentityProcessLock
-from labguard_client.telemetry import active_windows_username, collect_system_telemetry
+from labguard_client.telemetry import active_windows_username, collect_network_interfaces, collect_system_telemetry
 from labguard_client.software_inventory import batch_entries, collect_software_inventory, inventory_digest
 from labguard_client.software_management import (PackageManagerUnavailable, SoftwareJobOffer,
                                                  UnsupportedExecutionContext, execute_package_job)
@@ -35,7 +36,7 @@ from labguard_client.network_events import WfpEventReader
 
 class AgentClient:
     def __init__(self, server_url: str, identity: DeviceIdentity, *, agent_version: str = "0.1.0",
-                 heartbeat_interval: float = 10.0, telemetry_interval_seconds: float = 30.0,
+                 heartbeat_interval: float = 10.0, telemetry_interval_seconds: float = 10.0,
                  software_inventory_interval_seconds: float = 6 * 60 * 60,
                  timeout: float = 15.0, allow_insecure_dev: bool = False):
         parsed_server_url = urlsplit(server_url)
@@ -124,7 +125,9 @@ class AgentClient:
                                  rdp_requests: asyncio.Queue | None = None,
                                  process_requests: asyncio.Queue | None = None,
                                  screenshot_requests: asyncio.Queue | None = None,
-                                 exam_browser_scans: asyncio.Queue | None = None):
+                                 exam_browser_scans: asyncio.Queue | None = None,
+                                 network_interface_requests: asyncio.Queue | None = None,
+                                 shutdown_requests: asyncio.Queue | None = None):
         while True:
             message = json.loads(await ws.recv())
             if message.get("type") == "server.software_job.offer":
@@ -167,6 +170,30 @@ class AgentClient:
                     process_requests.put_nowait(message.get("payload"))
                 except asyncio.QueueFull:
                     logging.getLogger("labguard_client").warning("Process request queue is full")
+                continue
+            if message.get("type") == "server.network.interfaces.request":
+                if (message.get("protocol") != "labguard.agent"
+                        or message.get("schema_version") != 1
+                        or message.get("device_id") != self.identity.device_id
+                        or network_interface_requests is None):
+                    logging.getLogger("labguard_client").warning("Rejected live network interface request envelope")
+                    continue
+                try:
+                    network_interface_requests.put_nowait(message.get("payload"))
+                except asyncio.QueueFull:
+                    logging.getLogger("labguard_client").warning("Live network interface request queue is full")
+                continue
+            if message.get("type") == "server.device.shutdown.request":
+                if (message.get("protocol") != "labguard.agent"
+                        or message.get("schema_version") != 1
+                        or message.get("device_id") != self.identity.device_id
+                        or shutdown_requests is None):
+                    logging.getLogger("labguard_client").warning("Rejected device shutdown request envelope")
+                    continue
+                try:
+                    shutdown_requests.put_nowait(message.get("payload"))
+                except asyncio.QueueFull:
+                    logging.getLogger("labguard_client").warning("Device shutdown request queue is full")
                 continue
             if message.get("type") == "server.screenshot.request":
                 if (message.get("protocol") != "labguard.agent"
@@ -228,6 +255,8 @@ class AgentClient:
         job_offers: asyncio.Queue[dict] = asyncio.Queue(maxsize=8)
         rdp_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=4)
         process_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=4)
+        network_interface_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=2)
+        shutdown_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=1)
         screenshot_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=8)
         exam_browser_scans: asyncio.Queue[dict] = asyncio.Queue(maxsize=1)
 
@@ -321,6 +350,71 @@ class AgentClient:
                 except Exception as exc:
                     logger.exception("Process request failed (%s)", type(exc).__name__)
 
+        async def network_interface_request_loop():
+            while not stop.is_set():
+                payload = await network_interface_requests.get()
+                try:
+                    if not isinstance(payload, dict) or set(payload) != {"request_id"}:
+                        continue
+                    request_id = str(UUID(payload["request_id"]))
+                    try:
+                        interfaces = await asyncio.to_thread(collect_network_interfaces)
+                        error_code = None
+                    except Exception as exc:
+                        logger.warning("Live interface collection failed (%s)", type(exc).__name__)
+                        interfaces = []
+                        error_code = "collection_failed"
+                    ack = await self._send_session_event(ws, "client.network.interfaces.result", {
+                        "request_id": request_id,
+                        "collected_at": datetime.now(UTC).isoformat(),
+                        "interfaces": interfaces,
+                        "error_code": error_code,
+                    }, pending, send_lock)
+                    if not ack.get("accepted"):
+                        logger.warning("Live interface result was rejected by server (%s)", ack.get("reason", "unknown"))
+                except asyncio.CancelledError:
+                    raise
+                except (TypeError, ValueError, AttributeError):
+                    logger.warning("Rejected invalid live network interface request")
+                except Exception as exc:
+                    logger.exception("Live network interface request failed (%s)", type(exc).__name__)
+
+        async def shutdown_request_loop():
+            while not stop.is_set():
+                payload = await shutdown_requests.get()
+                if not isinstance(payload, dict) or set(payload) != {"request_id", "delay_seconds"}:
+                    logger.warning("Rejected malformed device shutdown request")
+                    continue
+                try:
+                    request_id = str(UUID(payload["request_id"]))
+                    if type(payload["delay_seconds"]) is not int or payload["delay_seconds"] != 60:
+                        raise ValueError("unsupported shutdown delay")
+                    if platform.system() != "Windows":
+                        status, error_code = "FAILED", "shutdown_unavailable"
+                    else:
+                        try:
+                            result = await asyncio.to_thread(subprocess.run, [
+                                "shutdown.exe", "/s", "/t", "60", "/c",
+                                "Shutdown requested by a LabGuard administrator",
+                            ], capture_output=True, timeout=10, check=False, shell=False,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                            status, error_code = (("ACCEPTED", None) if result.returncode == 0
+                                                  else ("FAILED", "shutdown_failed"))
+                        except (OSError, subprocess.SubprocessError):
+                            status, error_code = "FAILED", "shutdown_failed"
+                    ack = await self._send_session_event(ws, "client.device.shutdown.result", {
+                        "request_id": request_id, "status": status, "error_code": error_code,
+                    }, pending, send_lock)
+                    if not ack.get("accepted"):
+                        logger.warning("Device shutdown result was rejected by server (%s)",
+                                       ack.get("reason", "unknown"))
+                except (TypeError, ValueError, AttributeError):
+                    logger.warning("Rejected invalid device shutdown request")
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    logger.exception("Device shutdown request failed (%s)", type(exc).__name__)
+
         async def screenshot_request_loop():
             capture_limit = asyncio.Semaphore(4)
             active_captures: set[asyncio.Task] = set()
@@ -404,11 +498,12 @@ class AgentClient:
                 if await self._wait_or_stop(stop, 5):
                     break
 
-        tasks = [asyncio.create_task(self._read_session_acks(ws, pending, inventory_requests, job_offers, rdp_requests, process_requests, screenshot_requests, exam_browser_scans)),
+        tasks = [asyncio.create_task(self._read_session_acks(ws, pending, inventory_requests, job_offers, rdp_requests, process_requests, screenshot_requests, exam_browser_scans, network_interface_requests, shutdown_requests)),
                  asyncio.create_task(heartbeat_loop()), asyncio.create_task(telemetry_loop()),
                  asyncio.create_task(software_inventory_loop()),
                  asyncio.create_task(software_job_loop()), asyncio.create_task(rdp_access_loop()),
-                 asyncio.create_task(process_request_loop()), asyncio.create_task(stop.wait()),
+                 asyncio.create_task(process_request_loop()), asyncio.create_task(network_interface_request_loop()),
+                 asyncio.create_task(shutdown_request_loop()), asyncio.create_task(stop.wait()),
                  asyncio.create_task(peripheral_snapshot_loop()), asyncio.create_task(wfp_event_loop())]
         tasks.append(asyncio.create_task(screenshot_request_loop()))
         tasks.append(asyncio.create_task(exam_browser_scan_loop()))

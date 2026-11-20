@@ -84,6 +84,20 @@ export interface TelemetryInterface {
   ipv6_addresses: string[];
   speed_mbps: number | null;
 }
+export interface LiveNetworkInterfacesResponse {
+  device_id: string;
+  collected_at: string;
+  interfaces: TelemetryInterface[];
+  error_code: "collection_failed" | null;
+}
+
+export interface DeviceShutdownResponse {
+  request_id: string;
+  device_id: string;
+  status: "ACCEPTED" | "FAILED";
+  scheduled_for: string | null;
+  error_code: "shutdown_unavailable" | "shutdown_failed" | null;
+}
 export interface TelemetryNetworkConnection {
   observed_at: string;
   direction: "INCOMING" | "OUTGOING" | "UNKNOWN";

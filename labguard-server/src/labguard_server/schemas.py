@@ -487,6 +487,42 @@ class TelemetryNetworkInterface(BaseModel):
     speed_mbps: FiniteFloat | None = Field(default=None, ge=0, le=10_000_000)
 
 
+class LiveNetworkInterfacesResultIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_id: UUID
+    collected_at: datetime
+    interfaces: list[TelemetryNetworkInterface] = Field(max_length=64)
+    error_code: Literal["collection_failed"] | None = None
+
+
+class LiveNetworkInterfacesOut(BaseModel):
+    device_id: UUID
+    collected_at: datetime
+    interfaces: list[TelemetryNetworkInterface]
+    error_code: Literal["collection_failed"] | None = None
+
+
+class DeviceShutdownResultIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_id: UUID
+    status: Literal["ACCEPTED", "FAILED"]
+    error_code: Literal["shutdown_unavailable", "shutdown_failed"] | None = None
+
+    @model_validator(mode="after")
+    def status_matches_error(self):
+        if (self.status == "ACCEPTED") != (self.error_code is None):
+            raise ValueError("Shutdown status and error code do not match")
+        return self
+
+
+class DeviceShutdownOut(BaseModel):
+    request_id: UUID
+    device_id: UUID
+    status: Literal["ACCEPTED", "FAILED"]
+    scheduled_for: datetime | None = None
+    error_code: Literal["shutdown_unavailable", "shutdown_failed"] | None = None
+
+
 class TelemetryNetworkConnection(BaseModel):
     model_config = ConfigDict(extra="forbid")
     observed_at: datetime

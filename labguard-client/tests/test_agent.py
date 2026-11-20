@@ -558,6 +558,7 @@ def test_telemetry_collects_disk_and_interface_details(monkeypatch):
     monkeypatch.setattr(telemetry.psutil, "disk_usage", lambda _path: SimpleNamespace(total=1000, used=400, free=600, percent=40.0))
     monkeypatch.setattr(telemetry.psutil, "net_if_addrs", lambda: {"Ethernet": addresses})
     monkeypatch.setattr(telemetry.psutil, "net_if_stats", lambda: {"Ethernet": SimpleNamespace(isup=True, speed=1000)})
+    monkeypatch.setattr(telemetry, "_windows_adapter_statuses", lambda: {"ethernet": "up"})
     monkeypatch.setattr(telemetry, "_processor_name", lambda: "Test Processor")
     monkeypatch.setattr(telemetry, "_windows_edition", lambda: "Windows Education")
     monkeypatch.setattr(telemetry.platform, "system", lambda: "Windows")

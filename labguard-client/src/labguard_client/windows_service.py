@@ -35,7 +35,7 @@ def _require_windows():
     return win32service, win32serviceutil
 
 
-def prepare_service(server_url: str, state_dir: Path, telemetry_interval_seconds: float = 30.0,
+def prepare_service(server_url: str, state_dir: Path, telemetry_interval_seconds: float = 10.0,
                     software_inventory_interval_seconds: float = 6 * 60 * 60,
                     allow_insecure_dev: bool = False) -> Path:
     """Migrate existing user-DPAPI identity to machine DPAPI; refuse missing identity."""

@@ -80,7 +80,7 @@ export function PanelTitle({
   aside?: ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 border-b border-[var(--color-border)] pb-3.5">
+    <div className="flex items-center justify-between gap-3 border-b border-[var(--color-border)] pb-3.5 mb-3">
       <h2 className="m-0 text-[13px] font-bold text-[var(--color-foreground)]">
         {children}
       </h2>

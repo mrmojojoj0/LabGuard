@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import platform
 import socket
 import subprocess
@@ -7,6 +8,32 @@ import time
 from datetime import UTC, datetime
 
 import psutil
+
+
+def _windows_adapter_statuses() -> dict[str, str] | None:
+    """Read adapter administrative/operational status from Windows NetAdapter."""
+    if platform.system() != "Windows":
+        return None
+    try:
+        result = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+             "Get-NetAdapter -IncludeHidden | Select-Object -Property Name, Status | ConvertTo-Json -Compress"],
+            capture_output=True, text=True, timeout=5, check=False, shell=False,
+        )
+        if result.returncode != 0 or not result.stdout.strip():
+            return {}
+        rows = json.loads(result.stdout)
+        if isinstance(rows, dict):
+            rows = [rows]
+        if not isinstance(rows, list):
+            return {}
+        return {
+            str(row["Name"]).strip().casefold(): str(row["Status"]).strip().casefold()
+            for row in rows
+            if isinstance(row, dict) and row.get("Name") is not None and row.get("Status") is not None
+        }
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError):
+        return {}
 
 
 def agent_account_name() -> str | None:
@@ -24,6 +51,38 @@ def agent_account_name() -> str | None:
         return value
     except (OSError, subprocess.SubprocessError, UnicodeError):
         return None
+
+
+def collect_network_interfaces() -> list[dict]:
+    try:
+        addresses = psutil.net_if_addrs()
+        stats = psutil.net_if_stats()
+    except (OSError, psutil.Error):
+        addresses, stats = {}, {}
+    adapter_statuses = _windows_adapter_statuses()
+    interfaces = []
+    link_family = getattr(psutil, "AF_LINK", getattr(socket, "AF_PACKET", -1))
+    for name, entries in list(addresses.items())[:64]:
+        state = stats.get(name)
+        ipv4, ipv6, mac = [], [], None
+        for address in entries:
+            if address.family == socket.AF_INET and len(ipv4) < 32:
+                ipv4.append(address.address.split("%", 1)[0])
+            elif address.family == socket.AF_INET6 and len(ipv6) < 32:
+                ipv6.append(address.address.split("%", 1)[0])
+            elif address.family == link_family and address.address:
+                mac = address.address[:32]
+        if adapter_statuses is not None:
+            adapter_status = adapter_statuses.get(name.strip().casefold())
+            interface_status = "UP" if adapter_status == "up" else "DOWN" if adapter_status else "UNKNOWN"
+        else:
+            interface_status = "UP" if state and state.isup else "DOWN" if state else "UNKNOWN"
+        interfaces.append({
+            "name": str(name)[:128], "status": interface_status,
+            "mac_address": mac, "ipv4_addresses": ipv4, "ipv6_addresses": ipv6,
+            "speed_mbps": float(state.speed) if state and state.speed > 0 else None,
+        })
+    return interfaces
 
 
 def _windows_edition() -> str | None:
@@ -111,28 +170,7 @@ def collect_system_telemetry() -> dict:
     except (OSError, psutil.Error):
         pass
 
-    try:
-        addresses = psutil.net_if_addrs()
-        stats = psutil.net_if_stats()
-    except (OSError, psutil.Error):
-        addresses, stats = {}, {}
-    interfaces = []
-    link_family = getattr(psutil, "AF_LINK", getattr(socket, "AF_PACKET", -1))
-    for name, entries in list(addresses.items())[:64]:
-        state = stats.get(name)
-        ipv4, ipv6, mac = [], [], None
-        for address in entries:
-            if address.family == socket.AF_INET and len(ipv4) < 32:
-                ipv4.append(address.address.split("%", 1)[0])
-            elif address.family == socket.AF_INET6 and len(ipv6) < 32:
-                ipv6.append(address.address.split("%", 1)[0])
-            elif address.family == link_family and address.address:
-                mac = address.address[:32]
-        interfaces.append({
-            "name": str(name)[:128], "status": "UP" if state and state.isup else "DOWN" if state else "UNKNOWN",
-            "mac_address": mac, "ipv4_addresses": ipv4, "ipv6_addresses": ipv6,
-            "speed_mbps": float(state.speed) if state and state.speed > 0 else None,
-        })
+    interfaces = collect_network_interfaces()
 
     try:
         windows = platform.win32_ver()
