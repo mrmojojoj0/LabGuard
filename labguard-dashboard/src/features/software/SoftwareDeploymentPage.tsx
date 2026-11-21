@@ -12,7 +12,7 @@ import { displayJobProgressMessage } from "./jobProgress";
 import type { SoftwareCatalogPackage, WingetDiscoveryResult } from "../../lib/types";
 
 const selectClass = "h-9 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[10px] text-[var(--color-foreground)]";
-type DeploymentSelection = { kind: "WINGET"; pkg: WingetDiscoveryResult } | { kind: "CHOCO"; pkg: SoftwareCatalogPackage };
+type DeploymentSelection = { kind: "WINGET"; pkg: WingetDiscoveryResult } | { kind: "CATALOG"; pkg: SoftwareCatalogPackage };
 
 export function SoftwareDeploymentPage() {
   const jobs = useQuery({ queryKey: ["software-jobs"], queryFn: () => softwareApi.jobs(), refetchInterval: 3000 });
@@ -23,6 +23,8 @@ export function SoftwareDeploymentPage() {
   const toast = useToast();
   const qc = useQueryClient();
   const [query, setQuery] = useState("");
+  const [naturalCommand, setNaturalCommand] = useState("");
+  const [commandPreview, setCommandPreview] = useState<Awaited<ReturnType<typeof softwareApi.previewCommand>> | null>(null);
   const [targetMode, setTargetMode] = useState<"DEVICES" | "LAB">("DEVICES");
   const [selectedDeviceIds, setSelectedDeviceIds] = useState<string[]>([]);
   const [roomId, setRoomId] = useState("");
@@ -41,6 +43,8 @@ export function SoftwareDeploymentPage() {
     queryFn: () => softwareApi.catalog({ package_manager: "CHOCO", approved: true }),
     enabled: canDeploy,
   });
+  const guiPackages = useQuery({ queryKey: ["software-catalog", "approved-gui"],
+    queryFn: () => softwareApi.catalog({ package_manager: "GUI", approved: true }), enabled: canDeploy });
   const search = useMutation({
     mutationFn: (value: string) => softwareApi.searchWingetRepository(value, "winget"),
     onError: (error: Error) => toast("WinGet search failed. " + error.message, "error"),
@@ -51,6 +55,25 @@ export function SoftwareDeploymentPage() {
     enabled: selection?.kind === "WINGET",
     retry: false,
   });
+  const previewCommand = useMutation({
+    mutationFn: () => softwareApi.previewCommand(naturalCommand.trim()),
+    onSuccess: (result) => setCommandPreview(result),
+    onError: (error: Error) => toast(`Could not prepare software request. ${error.message}`, "error"),
+  });
+  const executeCommand = useMutation({
+    mutationFn: () => {
+      if (!commandPreview) throw new Error("Preview the request first.");
+      return softwareApi.executeCommand(commandPreview.command_id);
+    },
+    onSuccess: (result) => {
+      setSubmittedJobs(result.jobs.map((job) => ({ id: job.id, deviceId: job.device_id })));
+      setBatchSummary(`${result.jobs.length} ${commandPreview?.operation.toLowerCase()} job(s) queued from the reviewed command.`);
+      setCommandPreview(null);
+      setNaturalCommand("");
+      void qc.invalidateQueries({ queryKey: ["software-jobs"] });
+    },
+    onError: (error: Error) => toast(`Request was not queued. ${error.message}`, "error"),
+  });
   const createJob = useMutation({
     mutationFn: async () => {
       if (!selection) throw new Error("Select a package before installing.");
@@ -58,7 +81,7 @@ export function SoftwareDeploymentPage() {
       const failures: Array<{ deviceId: string; message: string }> = [];
       for (const targetId of targetDeviceIds) {
         try {
-          const job = selection.kind === "CHOCO"
+          const job = selection.kind === "CATALOG"
             ? await softwareApi.createJob(targetId, { action: "INSTALL", catalog_package_id: selection.pkg.id, installation_scope: "MACHINE" })
             : await softwareApi.createJob(targetId, {
               action: "INSTALL", package_manager: "WINGET", package_id: selection.pkg.package_id,
@@ -101,6 +124,21 @@ export function SoftwareDeploymentPage() {
   }, [submittedJobsReady.map((job) => job.id).join(","), qc, toast]);
   return <>
     <PageHeader eyebrow="SOFTWARE OPERATIONS" title="Software Deployment" description="Search WinGet or choose an approved Chocolatey package, then queue it for selected PCs or an entire lab." />
+    {canDeploy && <Panel className="mb-4">
+      <PanelTitle>Describe a software request</PanelTitle>
+      <p className="mt-1 text-[10px] text-[var(--color-muted)]">The server matches your request to approved software and explicitly named devices or rooms. Review targets before queueing jobs.</p>
+      <form className="my-3 flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); setCommandPreview(null); previewCommand.mutate(); }}>
+        <input className={`${selectClass} min-w-64 flex-1`} aria-label="Natural language software request" placeholder="Install Firefox on Room 101 computers" value={naturalCommand} onChange={(event) => setNaturalCommand(event.target.value)} maxLength={1000} required />
+        <Button disabled={!naturalCommand.trim() || previewCommand.isPending}>{previewCommand.isPending ? "Preparing…" : "Review request"}</Button>
+      </form>
+      {previewCommand.isError && <QueryError error={previewCommand.error} />}
+      {commandPreview && <div className="rounded-lg border border-[var(--color-border)] p-3" role="status">
+        <p className="text-[10px] text-[var(--color-foreground)]"><strong>{commandPreview.operation} {commandPreview.matched_package}</strong> · {commandPreview.package_manager} · {commandPreview.installation_scope} · {commandPreview.targets.length} target(s){commandPreview.reused ? " · reused validated interpretation" : " · new interpretation"}</p>
+        <ul className="my-2 max-h-32 overflow-auto text-[10px] text-[var(--color-muted)]">{commandPreview.targets.map((target) => <li key={target.id}>{target.name}</li>)}</ul>
+        {commandPreview.operation === "UNINSTALL" && <p className="mb-2 text-[10px] text-amber-700">Uninstalling may remove data. Check every target before proceeding.</p>}
+        <div className="flex justify-end gap-2"><Button onClick={() => setCommandPreview(null)}>Cancel</Button><Button className="bg-[var(--color-primary)] text-white" disabled={executeCommand.isPending} onClick={() => executeCommand.mutate()}>{executeCommand.isPending ? "Queueing…" : `Confirm ${commandPreview.operation.toLowerCase()}`}</Button></div>
+      </div>}
+    </Panel>}
     <Panel className="mb-4">
       <PanelTitle>Search WinGet and install</PanelTitle>
       {!canDeploy ? <p className="pt-3 text-[10px] text-[var(--color-muted)]">Software installation requires lab-admin access.</p> : <>
@@ -125,10 +163,21 @@ export function SoftwareDeploymentPage() {
         ? <p className="text-[10px] text-[var(--color-muted)]">No approved Chocolatey packages are available.</p>
         : <div className="divide-y divide-[var(--color-border)]">{chocolatey.data.map((pkg) => <div className="flex flex-wrap items-center justify-between gap-3 py-2" key={pkg.id}>
           <div><strong className="block text-[10px] text-[var(--color-foreground)]">{pkg.display_name}</strong><span className="text-[9px] text-[var(--color-muted)]">{pkg.package_id} · {pkg.publisher || "Publisher unavailable"} · machine scope</span></div>
-          <Button onClick={() => { setScope("MACHINE"); setSelection({ kind: "CHOCO", pkg }); }}>Install Chocolatey package</Button>
+          <Button onClick={() => { setScope("MACHINE"); setSelection({ kind: "CATALOG", pkg }); }}>Install Chocolatey package</Button>
         </div>)}</div>}
     </Panel>}
     <Panel>
+      {canDeploy && <div className="mb-4 border-b border-[var(--color-border)] pb-4">
+        <PanelTitle>Approved GUI installers</PanelTitle>
+        <p className="mb-2 text-[9px] text-[var(--color-muted)]">Installers run on the selected endpoint. Wizard pages that need judgment stop for manual intervention.</p>
+        {guiPackages.isError && <QueryError error={guiPackages.error} />}
+        {guiPackages.isLoading ? <Loading label="Loading approved GUI installers…" /> : !guiPackages.data?.length
+          ? <p className="text-[10px] text-[var(--color-muted)]">No approved GUI installer packages are available.</p>
+          : <div className="divide-y divide-[var(--color-border)]">{guiPackages.data.map((pkg) => <div className="flex flex-wrap items-center justify-between gap-3 py-2" key={pkg.id}>
+            <div><strong className="block text-[10px] text-[var(--color-foreground)]">{pkg.display_name}</strong><span className="text-[9px] text-[var(--color-muted)]">{pkg.package_id} · uploaded installer · {pkg.supported_scopes.join(", ")}</span></div>
+            <Button onClick={() => { setScope("MACHINE"); setSelection({ kind: "CATALOG", pkg }); }}>Install GUI package</Button>
+          </div>)}</div>}
+      </div>}
       <PanelTitle aside={admin?.role === "SUPER_ADMIN" ? <Button disabled={clearJobs.isPending || !(jobs.data?.total ?? 0)} onClick={() => { if (window.confirm("Clear finished software job history across all devices? Active jobs will remain.")) clearJobs.mutate(); }}><Trash2 size={13}/>{clearJobs.isPending ? "Clearing…" : "Clear finished jobs"}</Button> : undefined}>Deployment jobs <span className="text-[9px] font-normal text-[var(--color-muted)]">{jobs.data?.total ?? 0} recent</span></PanelTitle>
       {batchSummary && <p role="status" className="mt-2 rounded-lg bg-[var(--color-surface-subtle)] p-2 text-[10px] text-[var(--color-foreground)]">Last batch: {batchSummary}</p>}
       {jobs.isError && <QueryError error={jobs.error} />}

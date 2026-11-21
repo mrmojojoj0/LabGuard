@@ -775,12 +775,13 @@ class SoftwareCatalogPackageCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     display_name: StrictStr = Field(min_length=1, max_length=256)
     package_id: StrictStr = Field(min_length=1, max_length=256, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$")
-    package_manager: Literal["WINGET", "CHOCO"]
+    package_manager: Literal["WINGET", "CHOCO", "GUI"]
     publisher: StrictStr | None = Field(default=None, max_length=256)
     description: StrictStr | None = Field(default=None, max_length=1000)
     version_policy: Literal["LATEST", "PINNED", "SELECTABLE"] = "LATEST"
     approved_version: StrictStr | None = Field(default=None, max_length=128, pattern=r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$")
     supported_scopes: list[Literal["MACHINE", "USER"]] = Field(min_length=1, max_length=2)
+    installer_file_id: UUID | None = None
 
     @model_validator(mode="after")
     def validate_package_policy(self):
@@ -792,6 +793,10 @@ class SoftwareCatalogPackageCreate(BaseModel):
             raise ValueError("only pinned packages can set an approved version")
         if self.package_manager == "CHOCO" and self.supported_scopes != ["MACHINE"]:
             raise ValueError("Chocolatey supports machine scope only in this release")
+        if self.package_manager == "GUI" and self.installer_file_id is None:
+            raise ValueError("GUI packages must reference an uploaded installer")
+        if self.package_manager != "GUI" and self.installer_file_id is not None:
+            raise ValueError("only GUI packages can reference an uploaded installer")
         return self
 
 
@@ -840,6 +845,63 @@ class SoftwareJobCreate(BaseModel):
             if any(value is not None for value in (self.package_manager, self.package_id, self.source)):
                 raise ValueError("uninstall identity is derived from the selected inventory item")
         return self
+
+
+class SoftwareCommandPreviewIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    command: StrictStr = Field(min_length=4, max_length=1000)
+
+
+class SoftwareCommandIntent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operation: Literal["INSTALL", "UNINSTALL"]
+    software_name: StrictStr = Field(min_length=1, max_length=256)
+    target_devices: list[StrictStr] = Field(default_factory=list, max_length=50)
+    target_rooms: list[StrictStr] = Field(default_factory=list, max_length=20)
+    version: StrictStr | None = Field(default=None, max_length=128)
+    installation_scope: Literal["MACHINE", "USER"] = "MACHINE"
+
+    @model_validator(mode="after")
+    def has_targets(self):
+        if not self.target_devices and not self.target_rooms:
+            raise ValueError("at least one explicit device or room target is required")
+        return self
+
+
+class GuiControlObservation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    control_id: StrictStr = Field(min_length=1, max_length=96)
+    control_type: Literal["Button", "CheckBox", "RadioButton", "Text", "Hyperlink"]
+    label: StrictStr = Field(max_length=200)
+    enabled: StrictBool
+    selected: StrictBool | None = None
+
+
+class GuiObservationIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    job_id: UUID
+    operation: Literal["INSTALL", "UNINSTALL"]
+    package_id: StrictStr = Field(min_length=1, max_length=256)
+    installer_identity: StrictStr = Field(min_length=1, max_length=256)
+    window_title: StrictStr = Field(max_length=256)
+    page_text: StrictStr = Field(max_length=2000)
+    previous_action: StrictStr | None = Field(default=None, max_length=128)
+    controls: list[GuiControlObservation] = Field(max_length=64)
+
+    @model_validator(mode="after")
+    def controls_are_unique(self):
+        ids = [item.control_id for item in self.controls]
+        if len(ids) != len(set(ids)):
+            raise ValueError("control ids must be unique in an observation")
+        return self
+
+
+class GuiActionResultIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    job_id: UUID
+    fingerprint: StrictStr = Field(pattern=r"^[0-9a-f]{64}$")
+    success: StrictBool
+    expected_transition: StrictBool
 
 
 class SoftwareJobEventIn(BaseModel):

@@ -16,12 +16,14 @@ from labguard_server.db import get_db
 from labguard_server.models import (AuditEvent, Device, DeviceAuthChallenge, DeviceCredential, DevicePosition,
                                     DeviceProcessRequest, DeviceStatus, DeviceStatusEvent, RdpAccessRequest, Room,
                                     SoftwareCatalogPackage, SoftwareJob, ScreenshotCapture, Exam, ExamViolation,
-                                    LabCamera, LabCameraDetection, FileUpload, now_utc)
+                                    LabCamera, LabCameraDetection, FileUpload, FileDelivery, SoftwareCommandKnowledge,
+                                    TemporarySoftwareCommand, now_utc)
 from labguard_server.schemas import (DeviceApproval, DeviceChallengeRequest, DeviceOut, DeviceRename, DeviceTicketRequest, EnrollmentCodeOut, EnrollmentRequestIn,
                                      LayoutOut, LoginRequest, RoomCreate, RoomLayout, RoomOut, RoomPatch,
                                      RdpAccessRequestOut, SoftwareCatalogPackageCreate, SoftwareJobCreate,
                                      ProcessRequestCreate, ProcessRequestOut, WingetCatalogImport,
                                      LiveNetworkInterfacesOut)
+from labguard_server.schemas import SoftwareCommandPreviewIn
 from labguard_server.schemas import DeviceShutdownOut, DeviceRestartOut
 from labguard_server.schemas import FileUploadOut, FileDeliveryCreate, FileDeliveryOut
 from labguard_server.schemas import FileDeliveryResultIn
@@ -44,6 +46,7 @@ from labguard_server.websocket import send_rdp_access_request
 from labguard_server.rdp_access import create_rdp_access_request, expire_rdp_request, rdp_request_out
 from labguard_server.software_jobs import (catalog_out, create_software_job, dispatch_software_job,
                                            job_out, clear_terminal_software_jobs)
+from labguard_server.software_knowledge import preview_software_command, knowledge_stats
 from labguard_server.process_management import (create_process_request, expire_process_request,
                                                 process_request_out)
 from labguard_server.websocket import send_process_request
@@ -732,9 +735,81 @@ def software_inventory_overview(request: Request, _admin=Depends(require_role("V
     return software_summary(db, request.app.state.settings.software_inventory_stale_after_seconds)
 
 
+@router.post("/software/commands/preview")
+def preview_software_command_route(body: SoftwareCommandPreviewIn, request: Request,
+                                   admin=Depends(require_role("LAB_ADMIN", csrf=True)),
+                                   db: Session = Depends(get_db)):
+    result = preview_software_command(db, admin.id, request.app.state.settings, body.command,
+                                      request.app.state.live_software_inventory)
+    return result
+
+
+@router.post("/software/commands/{command_id}/execute", status_code=202)
+async def execute_software_command(command_id: UUID, request: Request,
+                                   admin=Depends(require_role("LAB_ADMIN", csrf=True)),
+                                   db: Session = Depends(get_db)):
+    temporary = db.scalar(select(TemporarySoftwareCommand).where(
+        TemporarySoftwareCommand.id == command_id).with_for_update())
+    if temporary is None:
+        raise HTTPException(status_code=404, detail={"code": "command_not_found", "message": "Command preview not found."})
+    if temporary.requested_by != admin.id and admin.role != "SUPER_ADMIN":
+        raise HTTPException(status_code=403, detail={"code": "command_owner_mismatch", "message": "Only the administrator who previewed this command can execute it."})
+    expires_at = temporary.expires_at if temporary.expires_at.tzinfo else temporary.expires_at.replace(tzinfo=now_utc().tzinfo)
+    if expires_at <= now_utc():
+        db.delete(temporary)
+        db.commit()
+        raise HTTPException(status_code=410, detail={"code": "command_preview_expired", "message": "Create a new command preview before deployment."})
+    try:
+        structured = json.loads(temporary.result_json)
+        package_id = UUID(structured["catalog_package_id"])
+        target_ids = [UUID(value) for value in structured["target_device_ids"]]
+    except (ValueError, KeyError, TypeError) as exc:
+        raise HTTPException(status_code=409, detail={"code": "command_preview_invalid", "message": "The saved command preview is invalid."}) from exc
+    package = db.scalar(select(SoftwareCatalogPackage).where(
+        SoftwareCatalogPackage.id == package_id).with_for_update())
+    if package is None or not package.approved:
+        raise HTTPException(status_code=409, detail={"code": "package_not_approved", "message": "The selected package is no longer approved."})
+    jobs = []
+    for device_id in target_ids:
+        device = db.get(Device, device_id)
+        if device is None or not device.enabled or device.enrollment_state != "APPROVED":
+            raise HTTPException(status_code=409, detail={"code": "device_unavailable", "message": "A selected target is no longer approved and enabled."})
+        if structured["operation"] == "INSTALL":
+            job_body = SoftwareJobCreate(action="INSTALL", catalog_package_id=package.id,
+                version=structured.get("version"), installation_scope=structured["installation_scope"])
+        else:
+            item_id = UUID(structured["inventory_item_ids"][str(device_id)])
+            job_body = SoftwareJobCreate(action="UNINSTALL", inventory_item_id=item_id)
+        job = create_software_job(db, device_id, admin.id, job_body,
+            choco_source_configured=bool(request.app.state.settings.chocolatey_source_url))
+        jobs.append(job)
+        audit(db, admin.id, "software.job_requested", "software_job", str(job.id), {
+            "device_id": str(device_id), "action": job.action,
+            "package_id": job.package_id, "package_manager": job.package_manager,
+            "command_preview_id": str(command_id),
+        })
+    db.delete(temporary)
+    db.commit()
+    if any(job.package_manager == "GUI" and job.action == "INSTALL" for job in jobs):
+        delivery_ids = db.scalars(select(FileDelivery.id).where(
+            FileDelivery.software_job_id.in_([job.id for job in jobs]))).all()
+        await dispatch_deliveries(request.app, delivery_ids)
+    for job in jobs:
+        await dispatch_software_job(request.app, job.id)
+        refreshed = db.get(SoftwareJob, job.id)
+        request.app.state.admin_events.publish({"type": "software.job", "job_id": str(job.id),
+            "device_id": str(job.device_id), "status": refreshed.status})
+    return {"command_id": str(command_id), "jobs": [job_out(db.get(SoftwareJob, job.id)) for job in jobs]}
+
+
+@router.get("/software/knowledge/stats")
+def software_knowledge_statistics(_admin=Depends(require_role("VIEWER")), db: Session = Depends(get_db)):
+    return knowledge_stats(db)
+
+
 @router.get("/software/catalog")
 def list_software_catalog(search: str | None = Query(default=None, max_length=128),
-                          package_manager: str | None = Query(default=None, pattern=r"^(WINGET|CHOCO)$"),
+                          package_manager: str | None = Query(default=None, pattern=r"^(WINGET|CHOCO|GUI)$"),
                           approved: bool | None = None, admin=Depends(require_role("VIEWER")),
                           db: Session = Depends(get_db)):
     query = select(SoftwareCatalogPackage)
@@ -838,13 +913,21 @@ def create_software_catalog_package(body: SoftwareCatalogPackageCreate,
                                     db: Session = Depends(get_db)):
     if body.package_manager == "CHOCO" and not request.app.state.settings.chocolatey_source_url:
         raise HTTPException(status_code=503, detail={"code": "chocolatey_source_unconfigured", "message": "Configure CHOCOLATEY_SOURCE_URL before adding Chocolatey packages"})
+    if body.package_manager == "GUI":
+        upload = db.get(FileUpload, body.installer_file_id)
+        expires_at = (upload.expires_at if upload and upload.expires_at.tzinfo
+                      else upload.expires_at.replace(tzinfo=now_utc().tzinfo) if upload else None)
+        if upload is None or upload.status != "UPLOADED" or expires_at <= now_utc():
+            raise HTTPException(status_code=409, detail={"code": "installer_file_unavailable",
+                "message": "Select an uploaded installer file that has not expired."})
     existing = db.scalar(select(SoftwareCatalogPackage).where(
         SoftwareCatalogPackage.package_manager == body.package_manager,
         func.lower(SoftwareCatalogPackage.package_id) == body.package_id.lower()))
     if existing is not None:
         raise HTTPException(status_code=409, detail={"code": "package_exists", "message": "This package is already in the catalog"})
     package = SoftwareCatalogPackage(**body.model_dump(), source=(
-        "WINGET_COMMUNITY" if body.package_manager == "WINGET" else "CHOCO_CONFIGURED"),
+        "WINGET_COMMUNITY" if body.package_manager == "WINGET" else
+        "CHOCO_CONFIGURED" if body.package_manager == "CHOCO" else "UPLOADED_INSTALLER"),
         approved=False, approval_status="PENDING", created_by=admin.id)
     db.add(package)
     audit(db, admin.id, "software.catalog.create", "software_package", str(package.id),
@@ -862,6 +945,11 @@ def approve_software_catalog_package(package_id: UUID, request: Request,
         SoftwareCatalogPackage.id == package_id).with_for_update())
     if package is None:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "Catalog package not found"})
+    if package.package_manager == "GUI":
+        upload = db.get(FileUpload, package.installer_file_id) if package.installer_file_id else None
+        if upload is None or upload.status != "UPLOADED" or upload.expires_at <= now_utc():
+            raise HTTPException(status_code=409, detail={"code": "installer_file_unavailable",
+                "message": "Upload the installer again before approving this package."})
     if package.package_manager == "CHOCO" and not package.approved and not request.app.state.settings.chocolatey_source_url:
         raise HTTPException(status_code=503, detail={"code": "chocolatey_source_unconfigured", "message": "Configure CHOCOLATEY_SOURCE_URL before approving Chocolatey packages"})
     if not package.approved:
@@ -940,6 +1028,9 @@ async def create_device_software_job(device_id: UUID, body: SoftwareJobCreate, r
         "package_manager": job.package_manager,
     })
     db.commit()
+    if job.package_manager == "GUI" and job.action == "INSTALL":
+        delivery_ids = db.scalars(select(FileDelivery.id).where(FileDelivery.software_job_id == job.id)).all()
+        await dispatch_deliveries(request.app, delivery_ids)
     await dispatch_software_job(request.app, job.id)
     refreshed = db.get(SoftwareJob, job.id)
     request.app.state.admin_events.publish({"type": "software.job", "job_id": str(job.id),

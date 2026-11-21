@@ -2,6 +2,7 @@ from dataclasses import dataclass
 import os
 from pathlib import Path
 from urllib.parse import urlsplit
+import ipaddress
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,10 @@ class Settings:
     camera_evidence_dir: str = str(Path(__file__).resolve().parents[2] / "data" / "camera-evidence")
     camera_sample_interval_seconds: int = 10
     camera_event_retention_days: int = 30
+    llm_base_url: str | None = None
+    llm_model: str | None = None
+    llm_api_key: str | None = None
+    llm_timeout_seconds: int = 30
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -70,6 +75,10 @@ class Settings:
                 str(Path(__file__).resolve().parents[2] / "data" / "camera-evidence")),
             camera_sample_interval_seconds=int(os.getenv("CAMERA_SAMPLE_INTERVAL_SECONDS", "10")),
             camera_event_retention_days=int(os.getenv("CAMERA_EVENT_RETENTION_DAYS", "30")),
+            llm_base_url=os.getenv("LLM_BASE_URL") or None,
+            llm_model=os.getenv("LLM_MODEL") or None,
+            llm_api_key=os.getenv("LLM_API_KEY") or None,
+            llm_timeout_seconds=int(os.getenv("LLM_TIMEOUT_SECONDS", "30")),
         )
 
     def validate(self) -> None:
@@ -104,3 +113,22 @@ class Settings:
             if (parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password
                     or parsed.query or parsed.fragment):
                 raise RuntimeError("CHOCOLATEY_SOURCE_URL must be an HTTP or HTTPS URL without credentials, query, or fragment")
+        if not 5 <= self.llm_timeout_seconds <= 120:
+            raise RuntimeError("LLM_TIMEOUT_SECONDS must be between 5 and 120")
+        if bool(self.llm_base_url) != bool(self.llm_model):
+            raise RuntimeError("LLM_BASE_URL and LLM_MODEL must be configured together")
+        if self.llm_base_url:
+            parsed = urlsplit(self.llm_base_url)
+            if (parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username
+                    or parsed.password or parsed.query or parsed.fragment):
+                raise RuntimeError("LLM_BASE_URL must be an HTTP(S) URL without credentials, query, or fragment")
+            try:
+                is_loopback = ipaddress.ip_address(parsed.hostname).is_loopback
+            except ValueError:
+                is_loopback = parsed.hostname.casefold() == "localhost"
+            if parsed.scheme != "https" and not is_loopback:
+                raise RuntimeError("Remote LLM endpoints must use HTTPS; HTTP is allowed only on loopback")
+            if not is_loopback and not self.llm_api_key:
+                raise RuntimeError("LLM_API_KEY is required for remote LLM endpoints")
+            if len(self.llm_model) > 128 or len(self.llm_base_url) > 512:
+                raise RuntimeError("LLM model and endpoint must be bounded")

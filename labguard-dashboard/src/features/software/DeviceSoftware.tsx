@@ -50,8 +50,6 @@ export function DeviceSoftware({ id }: { id: string }) {
   const items = result.data?.items ?? [];
   const total = result.data?.total ?? 0;
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
-  const firstItem = total ? page * pageSize + 1 : 0;
-  const lastItem = Math.min((page + 1) * pageSize, total);
   useEffect(() => {
     if (result.data && page >= pageCount) {
       setSelectedIds(new Set());

@@ -279,6 +279,8 @@ class SoftwareCatalogPackage(Base):
     created_by: Mapped[UUID | None] = mapped_column(ForeignKey("administrators.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    installer_file_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("file_uploads.id", ondelete="SET NULL"), index=True)
 
 
 class SoftwareJob(Base):
@@ -310,6 +312,49 @@ class SoftwareJob(Base):
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    gui_target_json: Mapped[str | None] = mapped_column(Text)
+
+
+class SoftwareCommandKnowledge(Base):
+    __tablename__ = "software_command_knowledge"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    normalized_command: Mapped[str] = mapped_column(String(512), unique=True, index=True)
+    original_command: Mapped[str] = mapped_column(String(1000))
+    operation: Mapped[str] = mapped_column(String(16))
+    structured_command_json: Mapped[str] = mapped_column(Text)
+    validation_status: Mapped[str] = mapped_column(String(16), default="VALID", index=True)
+    catalog_package_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("software_catalog_packages.id", ondelete="SET NULL"), index=True)
+    usage_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class TemporarySoftwareCommand(Base):
+    __tablename__ = "temporary_software_commands"
+    __table_args__ = (Index("ix_temporary_software_commands_expiry", "expires_at"),)
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    requested_by: Mapped[UUID | None] = mapped_column(ForeignKey("administrators.id", ondelete="SET NULL"), index=True)
+    original_command: Mapped[str] = mapped_column(String(1000))
+    normalized_command: Mapped[str] = mapped_column(String(512), index=True)
+    result_json: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class GuiActionKnowledge(Base):
+    __tablename__ = "gui_action_knowledge"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    fingerprint: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    context_json: Mapped[str] = mapped_column(Text)
+    action_json: Mapped[str] = mapped_column(Text)
+    validation_status: Mapped[str] = mapped_column(String(16), default="VALID", index=True)
+    success_count: Mapped[int] = mapped_column(Integer, default=0)
+    failure_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
 
 
 class DeviceAuthChallenge(Base):
@@ -493,6 +538,8 @@ class FileDelivery(Base):
     file_upload_id: Mapped[UUID] = mapped_column(ForeignKey("file_uploads.id", ondelete="CASCADE"), index=True)
     device_id: Mapped[UUID] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"), index=True)
     requested_by: Mapped[UUID | None] = mapped_column(ForeignKey("administrators.id", ondelete="SET NULL"))
+    software_job_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("software_jobs.id", ondelete="SET NULL"), index=True)
     capability_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
     status: Mapped[str] = mapped_column(String(20), default="PENDING")
     attempts: Mapped[int] = mapped_column(Integer, default=0)

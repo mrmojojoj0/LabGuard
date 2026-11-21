@@ -15,8 +15,10 @@ from labguard_server.telemetry import consume_rejected_telemetry_sequence, purge
 from labguard_server.schemas import SoftwareInventoryBatchIn
 from labguard_server.live_software_inventory import accept_batch
 from labguard_server.schemas import SoftwareJobEventIn
+from labguard_server.schemas import GuiObservationIn, GuiActionResultIn
 from labguard_server.software_jobs import (dispatch_pending_software_jobs, record_software_job_event,
                                            software_job_allows_inventory)
+from labguard_server.software_knowledge import decide_gui_action, record_gui_action_result
 from labguard_server.rdp_access import record_rdp_access_result
 from labguard_server.schemas import RdpAccessResultIn
 from labguard_server.process_management import record_process_result
@@ -80,6 +82,25 @@ def _software_job_allows_inventory(factory, device_id, job_id):
 def _persist_software_job_event(factory, device_id, sequence, event_type, payload):
     with factory() as db:
         return record_software_job_event(db, device_id, sequence, event_type, payload)
+
+
+def _decide_gui_action(factory, device_id, settings, observation):
+    from labguard_server.models import SoftwareJob
+    with factory() as db:
+        job = db.get(SoftwareJob, observation.job_id)
+        if job is None or job.device_id != device_id or job.status != "RUNNING" or job.package_manager != "GUI":
+            return None
+        return decide_gui_action(db, settings, observation)
+
+
+def _record_gui_action_result(factory, device_id, result):
+    from labguard_server.models import SoftwareJob
+    with factory() as db:
+        job = db.get(SoftwareJob, result.job_id)
+        if job is None or job.device_id != device_id or job.status != "RUNNING" or job.package_manager != "GUI":
+            return False
+        return record_gui_action_result(db, result.fingerprint,
+            success=result.success and result.expected_transition)
 
 
 def _persist_rdp_result(factory, device_id, sequence, payload):
@@ -387,6 +408,7 @@ async def agent_session(websocket: WebSocket):
                                   "client.device.shutdown.result",
                                   "client.device.restart.result",
                                   "client.exam.browser_scan",
+                                  "client.gui.observation", "client.gui.action_result",
                                   "client.network.wfp", "client.screenshot.chunk", "client.screenshot.failed",
                                   "client.file.delivery.result"}:
                 await websocket.close(code=4400, reason="unsupported_event")
@@ -425,6 +447,7 @@ async def agent_session(websocket: WebSocket):
                     "reason": None if accepted else "file_delivery_not_found"})
                 if accepted:
                     await dispatch_pending_deliveries(websocket.app, device_id)
+                    await dispatch_pending_software_jobs(websocket.app, device_id)
                 continue
             if event.type == "client.telemetry":
                 try:
@@ -569,6 +592,67 @@ async def agent_session(websocket: WebSocket):
                         "device_id": str(device_id), "status": result.get("status"),
                         "completed_at": now_utc().isoformat()})
                 await _send(websocket, device_id, "server.ack", {"event_id": str(event.event_id), **result})
+                continue
+            if event.type == "client.gui.observation":
+                try:
+                    observation = GuiObservationIn.model_validate(event.payload)
+                except ValidationError:
+                    try:
+                        await asyncio.to_thread(_consume_invalid_telemetry,
+                            websocket.app.state.session_factory, device_id, event.sequence)
+                    except HTTPException:
+                        await websocket.close(code=4401, reason="device_not_authorized_or_replayed")
+                        return
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id), "accepted": False,
+                        "reason": "invalid_gui_observation"})
+                    continue
+                try:
+                    await asyncio.to_thread(_record, device_id, event.sequence, event.type, websocket)
+                    decision = await asyncio.to_thread(_decide_gui_action,
+                        websocket.app.state.session_factory, device_id, websocket.app.state.settings,
+                        observation)
+                except HTTPException:
+                    await websocket.close(code=4401, reason="device_not_authorized_or_replayed")
+                    return
+                except Exception:
+                    logging.getLogger("labguard_server.websocket").exception(
+                        "Failed resolving GUI action observation")
+                    decision = None
+                if decision is None:
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id), "accepted": False,
+                        "reason": "gui_job_unavailable"})
+                else:
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id), "accepted": True,
+                        "gui_action": decision["action"], "fingerprint": decision["fingerprint"],
+                        "knowledge_reused": decision["reused"]})
+                continue
+            if event.type == "client.gui.action_result":
+                try:
+                    gui_result = GuiActionResultIn.model_validate(event.payload)
+                except ValidationError:
+                    try:
+                        await asyncio.to_thread(_consume_invalid_telemetry,
+                            websocket.app.state.session_factory, device_id, event.sequence)
+                    except HTTPException:
+                        await websocket.close(code=4401, reason="device_not_authorized_or_replayed")
+                        return
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id), "accepted": False,
+                        "reason": "invalid_gui_action_result"})
+                    continue
+                try:
+                    await asyncio.to_thread(_record, device_id, event.sequence, event.type, websocket)
+                    accepted = await asyncio.to_thread(_record_gui_action_result,
+                        websocket.app.state.session_factory, device_id, gui_result)
+                except HTTPException:
+                    await websocket.close(code=4401, reason="device_not_authorized_or_replayed")
+                    return
+                await _send(websocket, device_id, "server.ack", {
+                    "event_id": str(event.event_id), "accepted": accepted,
+                    "reason": None if accepted else "gui_job_unavailable"})
                 continue
             if event.type.startswith("client.job."):
                 try:

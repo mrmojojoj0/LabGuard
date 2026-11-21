@@ -332,7 +332,8 @@ export interface SoftwareCatalogPackage {
   id: string;
   display_name: string;
   package_id: string;
-  package_manager: "WINGET" | "CHOCO";
+  package_manager: "WINGET" | "CHOCO" | "GUI";
+  installer_file_id?: string | null;
   publisher: string | null;
   description: string | null;
   version_policy: "LATEST" | "PINNED" | "SELECTABLE";
@@ -373,7 +374,7 @@ export interface SoftwareJob {
   requested_by: string | null;
   action: "INSTALL" | "UNINSTALL";
   package_id: string;
-  package_manager: "WINGET" | "CHOCO";
+  package_manager: "WINGET" | "CHOCO" | "GUI";
   requested_version: string | null;
   installation_scope: "MACHINE" | "USER";
   source: string;
