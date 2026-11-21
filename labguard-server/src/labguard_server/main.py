@@ -37,6 +37,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         application.state.software_refresh_requests = {}
         application.state.live_network_interface_requests = {}
         application.state.device_shutdown_requests = {}
+        application.state.device_restart_requests = {}
         application.state.camera_frames = {}
         monitor = asyncio.create_task(status_monitor(application))
         telemetry_monitor = asyncio.create_task(telemetry_retention_monitor(application))

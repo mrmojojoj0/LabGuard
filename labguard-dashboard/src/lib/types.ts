@@ -98,6 +98,13 @@ export interface DeviceShutdownResponse {
   scheduled_for: string | null;
   error_code: "shutdown_unavailable" | "shutdown_failed" | null;
 }
+export interface DeviceRestartResponse {
+  request_id: string;
+  device_id: string;
+  status: "ACCEPTED" | "FAILED";
+  scheduled_for: string | null;
+  error_code: "restart_unavailable" | "restart_failed" | null;
+}
 export interface TelemetryNetworkConnection {
   observed_at: string;
   direction: "INCOMING" | "OUTGOING" | "UNKNOWN";

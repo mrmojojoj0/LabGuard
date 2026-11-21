@@ -127,7 +127,8 @@ class AgentClient:
                                  screenshot_requests: asyncio.Queue | None = None,
                                  exam_browser_scans: asyncio.Queue | None = None,
                                  network_interface_requests: asyncio.Queue | None = None,
-                                 shutdown_requests: asyncio.Queue | None = None):
+                                 shutdown_requests: asyncio.Queue | None = None,
+                                 restart_requests: asyncio.Queue | None = None):
         while True:
             message = json.loads(await ws.recv())
             if message.get("type") == "server.software_job.offer":
@@ -195,6 +196,18 @@ class AgentClient:
                 except asyncio.QueueFull:
                     logging.getLogger("labguard_client").warning("Device shutdown request queue is full")
                 continue
+            if message.get("type") == "server.device.restart.request":
+                if (message.get("protocol") != "labguard.agent"
+                        or message.get("schema_version") != 1
+                        or message.get("device_id") != self.identity.device_id
+                        or restart_requests is None):
+                    logging.getLogger("labguard_client").warning("Rejected device restart request envelope")
+                    continue
+                try:
+                    restart_requests.put_nowait(message.get("payload"))
+                except asyncio.QueueFull:
+                    logging.getLogger("labguard_client").warning("Device restart request queue is full")
+                continue
             if message.get("type") == "server.screenshot.request":
                 if (message.get("protocol") != "labguard.agent"
                         or message.get("schema_version") != 1
@@ -257,6 +270,7 @@ class AgentClient:
         process_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=4)
         network_interface_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=2)
         shutdown_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=1)
+        restart_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=1)
         screenshot_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=8)
         exam_browser_scans: asyncio.Queue[dict] = asyncio.Queue(maxsize=1)
 
@@ -379,41 +393,51 @@ class AgentClient:
                 except Exception as exc:
                     logger.exception("Live network interface request failed (%s)", type(exc).__name__)
 
-        async def shutdown_request_loop():
+        async def power_request_loop(requests: asyncio.Queue, command_switch: str,
+                                    result_event: str, unavailable_code: str,
+                                    failed_code: str):
             while not stop.is_set():
-                payload = await shutdown_requests.get()
+                payload = await requests.get()
                 if not isinstance(payload, dict) or set(payload) != {"request_id", "delay_seconds"}:
-                    logger.warning("Rejected malformed device shutdown request")
+                    logger.warning("Rejected malformed device power request")
                     continue
                 try:
                     request_id = str(UUID(payload["request_id"]))
                     if type(payload["delay_seconds"]) is not int or payload["delay_seconds"] != 60:
-                        raise ValueError("unsupported shutdown delay")
+                        raise ValueError("unsupported power action delay")
                     if platform.system() != "Windows":
-                        status, error_code = "FAILED", "shutdown_unavailable"
+                        status, error_code = "FAILED", unavailable_code
                     else:
                         try:
                             result = await asyncio.to_thread(subprocess.run, [
-                                "shutdown.exe", "/s", "/t", "60", "/c",
-                                "Shutdown requested by a LabGuard administrator",
+                                "shutdown.exe", command_switch, "/t", "60", "/c",
+                                "Power action requested by a LabGuard administrator",
                             ], capture_output=True, timeout=10, check=False, shell=False,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
                             status, error_code = (("ACCEPTED", None) if result.returncode == 0
-                                                  else ("FAILED", "shutdown_failed"))
+                                                  else ("FAILED", failed_code))
                         except (OSError, subprocess.SubprocessError):
-                            status, error_code = "FAILED", "shutdown_failed"
-                    ack = await self._send_session_event(ws, "client.device.shutdown.result", {
+                            status, error_code = "FAILED", failed_code
+                    ack = await self._send_session_event(ws, result_event, {
                         "request_id": request_id, "status": status, "error_code": error_code,
                     }, pending, send_lock)
                     if not ack.get("accepted"):
-                        logger.warning("Device shutdown result was rejected by server (%s)",
+                        logger.warning("Device power action result was rejected by server (%s)",
                                        ack.get("reason", "unknown"))
                 except (TypeError, ValueError, AttributeError):
-                    logger.warning("Rejected invalid device shutdown request")
+                    logger.warning("Rejected invalid device power request")
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
-                    logger.exception("Device shutdown request failed (%s)", type(exc).__name__)
+                    logger.exception("Device power request failed (%s)", type(exc).__name__)
+
+        async def shutdown_request_loop():
+            await power_request_loop(shutdown_requests, "/s", "client.device.shutdown.result",
+                                     "shutdown_unavailable", "shutdown_failed")
+
+        async def restart_request_loop():
+            await power_request_loop(restart_requests, "/r", "client.device.restart.result",
+                                     "restart_unavailable", "restart_failed")
 
         async def screenshot_request_loop():
             capture_limit = asyncio.Semaphore(4)
@@ -498,12 +522,13 @@ class AgentClient:
                 if await self._wait_or_stop(stop, 5):
                     break
 
-        tasks = [asyncio.create_task(self._read_session_acks(ws, pending, inventory_requests, job_offers, rdp_requests, process_requests, screenshot_requests, exam_browser_scans, network_interface_requests, shutdown_requests)),
+        tasks = [asyncio.create_task(self._read_session_acks(ws, pending, inventory_requests, job_offers, rdp_requests, process_requests, screenshot_requests, exam_browser_scans, network_interface_requests, shutdown_requests, restart_requests)),
                  asyncio.create_task(heartbeat_loop()), asyncio.create_task(telemetry_loop()),
                  asyncio.create_task(software_inventory_loop()),
                  asyncio.create_task(software_job_loop()), asyncio.create_task(rdp_access_loop()),
                  asyncio.create_task(process_request_loop()), asyncio.create_task(network_interface_request_loop()),
-                 asyncio.create_task(shutdown_request_loop()), asyncio.create_task(stop.wait()),
+                 asyncio.create_task(shutdown_request_loop()), asyncio.create_task(restart_request_loop()),
+                 asyncio.create_task(stop.wait()),
                  asyncio.create_task(peripheral_snapshot_loop()), asyncio.create_task(wfp_event_loop())]
         tasks.append(asyncio.create_task(screenshot_request_loop()))
         tasks.append(asyncio.create_task(exam_browser_scan_loop()))

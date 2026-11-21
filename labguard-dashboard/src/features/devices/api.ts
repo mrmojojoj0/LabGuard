@@ -5,6 +5,7 @@ import type {
   ProcessOperation,
   DeviceStatus,
   DeviceShutdownResponse,
+  DeviceRestartResponse,
   DeviceTelemetry,
   PeripheralActivity,
   RdpAccessRequest,
@@ -19,6 +20,9 @@ export const devicesApi = {
   status: (id: string) => api<DeviceStatus>(`/devices/${id}/status`),
   remove: (id: string) => api<void>(`/devices/${id}`, { method: "DELETE" }),
   shutdown: (id: string) => api<DeviceShutdownResponse>(`/devices/${id}/shutdown`, {
+    method: "POST", body: JSON.stringify({}),
+  }),
+  restart: (id: string) => api<DeviceRestartResponse>(`/devices/${id}/restart`, {
     method: "POST", body: JSON.stringify({}),
   }),
   statuses: async (devices: Device[]) =>

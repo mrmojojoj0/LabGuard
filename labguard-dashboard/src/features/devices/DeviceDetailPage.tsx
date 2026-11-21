@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, Power, Radio, ShieldCheck, Trash2 } from "lucide-react";
+import { ChevronRight, Power, Radio, RotateCcw, ShieldCheck, Trash2 } from "lucide-react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { devicesApi } from "./api";
 import { NetworkActivity, NetworkInterfaces, OperatingSystemUptime, SystemTelemetry } from "./SystemTelemetry";
@@ -42,6 +42,7 @@ export function DeviceDetailPage() {
   const [tab, setTab] = useState(tabs.includes(searchParams.get("tab") ?? "") ? searchParams.get("tab")! : "Overview");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmShutdown, setConfirmShutdown] = useState(false);
+  const [confirmRestart, setConfirmRestart] = useState(false);
   const { admin } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
@@ -95,6 +96,18 @@ export function DeviceDetailPage() {
       }
     },
     onError: (error: Error) => toast(`Shutdown was not scheduled. ${error.message}`, "error"),
+  });
+  const restartDevice = useMutation({
+    mutationFn: () => devicesApi.restart(id),
+    onSuccess: (result) => {
+      setConfirmRestart(false);
+      if (result.status === "ACCEPTED") {
+        toast("Restart scheduled. Windows will restart in 60 seconds.");
+      } else {
+        toast("Restart was not scheduled. The device agent could not start it.", "error");
+      }
+    },
+    onError: (error: Error) => toast(`Restart was not scheduled. ${error.message}`, "error"),
   });
   useEffect(() => {
     const onDeleted = (event: Event) => {
@@ -155,6 +168,14 @@ export function DeviceDetailPage() {
                     onClick={() => setConfirmShutdown(true)}
                   >
                     <Power size={15} /> Shut down
+                  </Button>
+                )}
+                {canManageLabs(admin?.role) && (
+                  <Button
+                    className="border-amber-200 text-amber-700 dark:border-amber-900 dark:text-amber-300"
+                    onClick={() => setConfirmRestart(true)}
+                  >
+                    <RotateCcw size={15} /> Restart
                   </Button>
                 )}
                 {canManageLabs(admin?.role) && (
@@ -387,6 +408,51 @@ export function DeviceDetailPage() {
                 onClick={() => shutdownDevice.mutate()}
               >
                 {shutdownDevice.isPending ? "Requesting…" : "Shut down PC"}
+              </Button>
+            </div>
+          </section>
+        </div>
+      )}
+      {confirmRestart && device && (
+        <div
+          className="fixed inset-0 z-[100] grid place-items-center bg-slate-950/40 p-4"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !restartDevice.isPending)
+              setConfirmRestart(false);
+          }}
+        >
+          <section
+            className="w-full max-w-[500px] rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6 shadow-2xl"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="restart-device-title"
+            aria-describedby="restart-device-description"
+          >
+            <span className="mb-3 grid h-10 w-10 place-items-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
+              <RotateCcw size={18} />
+            </span>
+            <h2 id="restart-device-title" className="text-lg font-bold text-[var(--color-foreground)]">
+              Restart this PC?
+            </h2>
+            <p id="restart-device-description" className="my-3 text-sm leading-relaxed text-[var(--color-muted)]">
+              This will restart <strong>{device.assigned_name || device.hostname}</strong> in 60 seconds. Save any open work. Windows will not force-close applications.
+            </p>
+            {restartDevice.isError && (
+              <div className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-[11px] text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300" role="alert">
+                Restart was not scheduled. {restartDevice.error.message}
+              </div>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button disabled={restartDevice.isPending} onClick={() => setConfirmRestart(false)}>
+                Cancel
+              </Button>
+              <Button
+                className="bg-amber-600 text-white hover:bg-amber-700"
+                disabled={restartDevice.isPending}
+                onClick={() => restartDevice.mutate()}
+              >
+                {restartDevice.isPending ? "Requesting…" : "Restart PC"}
               </Button>
             </div>
           </section>

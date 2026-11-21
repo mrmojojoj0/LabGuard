@@ -523,6 +523,27 @@ class DeviceShutdownOut(BaseModel):
     error_code: Literal["shutdown_unavailable", "shutdown_failed"] | None = None
 
 
+class DeviceRestartResultIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_id: UUID
+    status: Literal["ACCEPTED", "FAILED"]
+    error_code: Literal["restart_unavailable", "restart_failed"] | None = None
+
+    @model_validator(mode="after")
+    def status_matches_error(self):
+        if (self.status == "ACCEPTED") != (self.error_code is None):
+            raise ValueError("Restart status and error code do not match")
+        return self
+
+
+class DeviceRestartOut(BaseModel):
+    request_id: UUID
+    device_id: UUID
+    status: Literal["ACCEPTED", "FAILED"]
+    scheduled_for: datetime | None = None
+    error_code: Literal["restart_unavailable", "restart_failed"] | None = None
+
+
 class TelemetryNetworkConnection(BaseModel):
     model_config = ConfigDict(extra="forbid")
     observed_at: datetime
