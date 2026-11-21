@@ -189,7 +189,7 @@ export function FilesPage() {
     {deliveryFile && <Panel>
       <div className="mb-3 flex items-center justify-between gap-3">
         <div><h2 className="m-0 text-[13px] font-bold">Send {deliveryFile.original_filename} to devices</h2>
-          <p className="mb-0 mt-1 text-[9px] text-[var(--color-muted)]">Files are saved to %USERPROFILE%\Downloads\LabGuard with their uploaded filename. They are not executed.</p></div>
+          <p className="mb-0 mt-1 text-[9px] text-[var(--color-muted)]">Files are saved as uploaded to the active user's Downloads\LabGuard folder. If no user is signed in, they go to the agent service account's profile. Files are not executed.</p></div>
         <Button onClick={() => { setDeliveryFile(null); setSelectedDeviceIds([]); }}>Close</Button>
       </div>
       {devices.isError && <QueryError error={devices.error} />}

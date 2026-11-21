@@ -16,6 +16,44 @@ _CAPABILITY = re.compile(r"^[A-Za-z0-9_-]{40,100}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
+def _download_profile() -> Path:
+    """Resolve the interactive user's profile when the agent runs as LocalSystem."""
+    if os.name == "nt":
+        token = None
+        environment = None
+        try:
+            import ctypes
+            import win32api
+            import win32profile
+            import win32ts
+
+            get_console_session = ctypes.windll.kernel32.WTSGetActiveConsoleSessionId
+            get_console_session.restype = ctypes.c_ulong
+            session_id = int(get_console_session())
+            if session_id not in (0, 0xFFFFFFFF):
+                token = win32ts.WTSQueryUserToken(session_id)
+                environment = win32profile.CreateEnvironmentBlock(token, False)
+                profile = environment.get("USERPROFILE")
+                if profile and Path(profile).is_absolute():
+                    return Path(profile)
+        except Exception:
+            # If no interactive session is available, use the service account's
+            # profile, matching the existing documented fallback behavior.
+            pass
+        finally:
+            if environment is not None:
+                try:
+                    win32profile.DestroyEnvironmentBlock(environment)
+                except Exception:
+                    pass
+            if token is not None:
+                try:
+                    win32api.CloseHandle(token)
+                except Exception:
+                    pass
+    return Path(os.environ.get("USERPROFILE") or Path.home())
+
+
 def receive_file_delivery(server_url: str, ssl_context: ssl.SSLContext, payload: dict) -> dict:
     required = {"delivery_id", "filename", "file_size", "sha256", "capability", "expires_at"}
     if not isinstance(payload, dict) or set(payload) != required:
@@ -37,7 +75,7 @@ def receive_file_delivery(server_url: str, ssl_context: ssl.SSLContext, payload:
     if not isinstance(capability, str) or not _CAPABILITY.fullmatch(capability):
         raise ValueError("invalid_capability")
 
-    user_profile = Path(os.environ.get("USERPROFILE") or Path.home())
+    user_profile = _download_profile()
     target_dir = user_profile / "Downloads" / "LabGuard"
     target_dir.mkdir(parents=True, exist_ok=True)
     destination = target_dir / filename
