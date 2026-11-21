@@ -31,6 +31,7 @@ from labguard_client.rdp_access import cleanup_expired_rdp_access, prepare_rdp_a
 from labguard_client.process_control import MAX_PROCESSES, list_processes, terminate_process
 from labguard_client.peripherals import collect_peripherals
 from labguard_client.screenshot_capture import capture_screenshot
+from labguard_client.file_delivery import receive_file_delivery
 from labguard_client.network_events import WfpEventReader
 
 
@@ -128,7 +129,8 @@ class AgentClient:
                                  exam_browser_scans: asyncio.Queue | None = None,
                                  network_interface_requests: asyncio.Queue | None = None,
                                  shutdown_requests: asyncio.Queue | None = None,
-                                 restart_requests: asyncio.Queue | None = None):
+                                 restart_requests: asyncio.Queue | None = None,
+                                 file_deliveries: asyncio.Queue | None = None):
         while True:
             message = json.loads(await ws.recv())
             if message.get("type") == "server.software_job.offer":
@@ -208,6 +210,18 @@ class AgentClient:
                 except asyncio.QueueFull:
                     logging.getLogger("labguard_client").warning("Device restart request queue is full")
                 continue
+            if message.get("type") == "server.file.delivery.offer":
+                if (message.get("protocol") != "labguard.agent"
+                        or message.get("schema_version") != 1
+                        or message.get("device_id") != self.identity.device_id
+                        or file_deliveries is None):
+                    logging.getLogger("labguard_client").warning("Rejected file delivery offer envelope")
+                    continue
+                try:
+                    file_deliveries.put_nowait(message.get("payload"))
+                except asyncio.QueueFull:
+                    logging.getLogger("labguard_client").warning("File delivery queue is full")
+                continue
             if message.get("type") == "server.screenshot.request":
                 if (message.get("protocol") != "labguard.agent"
                         or message.get("schema_version") != 1
@@ -271,6 +285,7 @@ class AgentClient:
         network_interface_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=2)
         shutdown_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=1)
         restart_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=1)
+        file_deliveries: asyncio.Queue[dict] = asyncio.Queue(maxsize=4)
         screenshot_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=8)
         exam_browser_scans: asyncio.Queue[dict] = asyncio.Queue(maxsize=1)
 
@@ -439,6 +454,29 @@ class AgentClient:
             await power_request_loop(restart_requests, "/r", "client.device.restart.result",
                                      "restart_unavailable", "restart_failed")
 
+        async def file_delivery_loop():
+            while not stop.is_set():
+                payload = await file_deliveries.get()
+                try:
+                    delivery_id = str(UUID(payload.get("delivery_id", ""))) if isinstance(payload, dict) else ""
+                    try:
+                        result = await asyncio.to_thread(receive_file_delivery,
+                            self.server_url, self.ssl_context, payload)
+                        result_code = result["result_code"]
+                        target_path = result["target_path"]
+                    except (OSError, ValueError, urllib.error.URLError) as exc:
+                        result, result_code, target_path = {"status": "FAILED"}, type(exc).__name__.lower(), None
+                    ack = await self._send_session_event(ws, "client.file.delivery.result", {
+                        "delivery_id": delivery_id, "status": result["status"],
+                        "result_code": result_code, "target_path": target_path,
+                    }, pending, send_lock)
+                    if not ack.get("accepted"):
+                        logger.warning("File delivery result was rejected by server (%s)", ack.get("reason", "unknown"))
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    logger.exception("File delivery failed (%s)", type(exc).__name__)
+
         async def screenshot_request_loop():
             capture_limit = asyncio.Semaphore(4)
             active_captures: set[asyncio.Task] = set()
@@ -522,12 +560,13 @@ class AgentClient:
                 if await self._wait_or_stop(stop, 5):
                     break
 
-        tasks = [asyncio.create_task(self._read_session_acks(ws, pending, inventory_requests, job_offers, rdp_requests, process_requests, screenshot_requests, exam_browser_scans, network_interface_requests, shutdown_requests, restart_requests)),
+        tasks = [asyncio.create_task(self._read_session_acks(ws, pending, inventory_requests, job_offers, rdp_requests, process_requests, screenshot_requests, exam_browser_scans, network_interface_requests, shutdown_requests, restart_requests, file_deliveries)),
                  asyncio.create_task(heartbeat_loop()), asyncio.create_task(telemetry_loop()),
                  asyncio.create_task(software_inventory_loop()),
                  asyncio.create_task(software_job_loop()), asyncio.create_task(rdp_access_loop()),
                  asyncio.create_task(process_request_loop()), asyncio.create_task(network_interface_request_loop()),
                  asyncio.create_task(shutdown_request_loop()), asyncio.create_task(restart_request_loop()),
+                 asyncio.create_task(file_delivery_loop()),
                  asyncio.create_task(stop.wait()),
                  asyncio.create_task(peripheral_snapshot_loop()), asyncio.create_task(wfp_event_loop())]
         tasks.append(asyncio.create_task(screenshot_request_loop()))

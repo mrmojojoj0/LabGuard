@@ -544,6 +544,59 @@ class DeviceRestartOut(BaseModel):
     error_code: Literal["restart_unavailable", "restart_failed"] | None = None
 
 
+class FileUploadOut(BaseModel):
+    id: UUID | None
+    original_filename: str
+    file_size: int | None
+    uploaded_at: datetime | None
+    expires_at: datetime | None
+    uploaded_by: str | None = None
+    status: Literal["UPLOADED", "FAILED", "EXPIRED", "DELETED"]
+    error_code: str | None = None
+    message: str | None = None
+
+
+class FileDeliveryCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    device_ids: list[UUID] = Field(min_length=1, max_length=50)
+
+    @model_validator(mode="after")
+    def unique_devices(self):
+        if len(set(self.device_ids)) != len(self.device_ids):
+            raise ValueError("Device targets must be unique")
+        return self
+
+
+class FileDeliveryOut(BaseModel):
+    id: UUID
+    file_upload_id: UUID
+    device_id: UUID
+    device_name: str
+    status: Literal["PENDING", "TRANSFERRING", "DELIVERED", "FAILED", "EXPIRED"]
+    attempts: int
+    result_code: str | None
+    target_path: str | None
+    created_at: datetime
+    expires_at: datetime
+    completed_at: datetime | None
+
+
+class FileDeliveryResultIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    delivery_id: UUID
+    status: Literal["DELIVERED", "FAILED"]
+    result_code: str | None = Field(default=None, max_length=64)
+    target_path: str | None = Field(default=None, max_length=512)
+
+    @model_validator(mode="after")
+    def result_matches_status(self):
+        if self.status == "DELIVERED" and (not self.target_path or self.result_code is not None):
+            raise ValueError("Successful delivery requires a path and no error code")
+        if self.status == "FAILED" and (self.target_path is not None or not self.result_code):
+            raise ValueError("Failed delivery requires an error code and no path")
+        return self
+
+
 class TelemetryNetworkConnection(BaseModel):
     model_config = ConfigDict(extra="forbid")
     observed_at: datetime

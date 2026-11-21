@@ -13,7 +13,7 @@ from labguard_server.schemas import (TelemetrySnapshotIn, LiveNetworkInterfacesR
                                      DeviceShutdownResultIn, DeviceRestartResultIn)
 from labguard_server.telemetry import consume_rejected_telemetry_sequence, purge_expired_telemetry, record_telemetry
 from labguard_server.schemas import SoftwareInventoryBatchIn
-from labguard_server.software_inventory import record_software_inventory_batch
+from labguard_server.live_software_inventory import accept_batch
 from labguard_server.schemas import SoftwareJobEventIn
 from labguard_server.software_jobs import (dispatch_pending_software_jobs, record_software_job_event,
                                            software_job_allows_inventory)
@@ -24,6 +24,8 @@ from labguard_server.schemas import ProcessResultIn
 from labguard_server.schemas import PeripheralSnapshotIn
 from labguard_server.peripheral_activity import record_peripheral_snapshot
 from labguard_server.schemas import ScreenshotChunkIn, ScreenshotCaptureFailedIn
+from labguard_server.schemas import FileDeliveryResultIn
+from labguard_server.file_deliveries import dispatch_pending_deliveries, record_delivery_result
 from labguard_server.schemas import ExamBrowserScanIn
 from labguard_server.screenshot_service import receive_chunk, fail_capture
 from labguard_server.schemas import WfpEventBatchIn
@@ -68,14 +70,6 @@ def _record(device_id: UUID, sequence: int, event_type: str, websocket: WebSocke
 def _persist_telemetry(factory, device_id, sequence, payload, minimum_interval, retention_days):
     with factory() as db:
         return record_telemetry(db, device_id, sequence, payload, minimum_interval, retention_days)
-
-
-def _persist_software_inventory(factory, device_id, sequence, payload, cooldown, retention_days,
-                                manual_refresh_authorized=False, job_refresh_authorized=False):
-    with factory() as db:
-        return record_software_inventory_batch(db, device_id, sequence, payload, cooldown,
-                                               retention_days, manual_refresh_authorized,
-                                               job_refresh_authorized)
 
 
 def _software_job_allows_inventory(factory, device_id, job_id):
@@ -374,6 +368,7 @@ async def agent_session(websocket: WebSocket):
         await _send(websocket, device_id, "server.ack", {"event_type": "client.hello", "accepted": True, "server_time": now_utc().isoformat()})
         await dispatch_pending_software_jobs(websocket.app, device_id)
         await dispatch_pending_process_requests(websocket.app, device_id)
+        await dispatch_pending_deliveries(websocket.app, device_id)
 
         while True:
             raw = await websocket.receive_text()
@@ -392,9 +387,45 @@ async def agent_session(websocket: WebSocket):
                                   "client.device.shutdown.result",
                                   "client.device.restart.result",
                                   "client.exam.browser_scan",
-                                  "client.network.wfp", "client.screenshot.chunk", "client.screenshot.failed"}:
+                                  "client.network.wfp", "client.screenshot.chunk", "client.screenshot.failed",
+                                  "client.file.delivery.result"}:
                 await websocket.close(code=4400, reason="unsupported_event")
                 return
+            if event.type == "client.file.delivery.result":
+                try:
+                    delivery_result = FileDeliveryResultIn.model_validate(event.payload)
+                except ValidationError:
+                    try:
+                        await asyncio.to_thread(_consume_invalid_telemetry,
+                            websocket.app.state.session_factory, device_id, event.sequence)
+                    except HTTPException:
+                        await websocket.close(code=4401, reason="device_not_authorized_or_replayed")
+                        return
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id), "accepted": False,
+                        "reason": "invalid_file_delivery_result"})
+                    continue
+                try:
+                    await asyncio.to_thread(_record, device_id, event.sequence, event.type, websocket)
+                    with websocket.app.state.session_factory() as db:
+                        accepted = record_delivery_result(db, device_id,
+                                                          delivery_result.model_dump(mode="json"))
+                except HTTPException:
+                    await websocket.close(code=4401, reason="device_not_authorized_or_replayed")
+                    return
+                except Exception:
+                    logging.getLogger("labguard_server.websocket").exception(
+                        "Failed recording file delivery result")
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id), "accepted": False,
+                        "reason": "file_delivery_result_error"})
+                    continue
+                await _send(websocket, device_id, "server.ack", {
+                    "event_id": str(event.event_id), "accepted": accepted,
+                    "reason": None if accepted else "file_delivery_not_found"})
+                if accepted:
+                    await dispatch_pending_deliveries(websocket.app, device_id)
+                continue
             if event.type == "client.telemetry":
                 try:
                     payload = TelemetrySnapshotIn.model_validate(event.payload)
@@ -519,17 +550,16 @@ async def agent_session(websocket: WebSocket):
                             "reason": "invalid_job_inventory_request"})
                         continue
                 try:
-                    result, completed = await asyncio.to_thread(_persist_software_inventory,
-                        websocket.app.state.session_factory, device_id, event.sequence, inventory,
-                        websocket.app.state.settings.software_inventory_min_interval_seconds,
-                        websocket.app.state.settings.software_inventory_retention_days,
-                        manual_refresh_authorized, job_refresh_authorized)
+                    await asyncio.to_thread(_record, device_id, event.sequence,
+                                            "client.software_inventory", websocket)
+                    result, completed = await asyncio.to_thread(accept_batch,
+                        websocket.app.state.live_software_inventory, device_id, inventory)
                 except HTTPException:
                     await websocket.close(code=4401, reason="device_not_authorized_or_replayed")
                     return
                 except Exception:
-                    logging.getLogger("labguard_server.websocket").exception("Failed storing software inventory")
-                    result, completed = {"accepted": False, "reason": "inventory_storage_error"}, False
+                    logging.getLogger("labguard_server.websocket").exception("Failed processing live software inventory")
+                    result, completed = {"accepted": False, "reason": "inventory_processing_error"}, False
                 if completed:
                     if inventory.request_id is not None:
                         pending_refresh = websocket.app.state.software_refresh_requests.get(device_id)

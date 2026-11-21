@@ -17,6 +17,7 @@ from labguard_server.software_jobs import software_job_monitor
 from labguard_server.screenshot_service import screenshot_retention_monitor
 from labguard_server.exam_management import exam_monitor, exam_evidence_monitor
 from labguard_server.camera_monitoring import camera_evidence_retention_monitor, lab_camera_monitor
+from labguard_server.file_uploads import file_upload_retention_monitor
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -35,6 +36,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         application.state.active_devices = {}
         application.state.active_device_send_locks = {}
         application.state.software_refresh_requests = {}
+        application.state.live_software_inventory = {}
         application.state.live_network_interface_requests = {}
         application.state.device_shutdown_requests = {}
         application.state.device_restart_requests = {}
@@ -47,6 +49,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         exam_evidence_task = asyncio.create_task(exam_evidence_monitor(application))
         camera_monitor_task = asyncio.create_task(lab_camera_monitor(application))
         camera_evidence_retention_task = asyncio.create_task(camera_evidence_retention_monitor(application))
+        file_upload_monitor = asyncio.create_task(file_upload_retention_monitor(application))
         try:
             yield
         finally:
@@ -58,6 +61,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             exam_evidence_task.cancel()
             camera_monitor_task.cancel()
             camera_evidence_retention_task.cancel()
+            file_upload_monitor.cancel()
             try:
                 await monitor
             except asyncio.CancelledError:
@@ -84,6 +88,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 pass
             try:
                 await camera_evidence_retention_task
+            except asyncio.CancelledError:
+                pass
+            try:
+                await file_upload_monitor
             except asyncio.CancelledError:
                 pass
             try:

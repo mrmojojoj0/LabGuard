@@ -15,6 +15,7 @@ import {
   Command,
   Cpu,
   FileClock,
+  FileUp,
   Gauge,
   Grid2X2,
   Headphones,
@@ -50,6 +51,7 @@ import { FleetRemoteAccessPage, UsbMonitoringPage } from "../features/devices/Fl
 import { ScreenshotMonitoringPage } from "../features/devices/ScreenshotMonitoringPage";
 import { ExamsPage } from "../features/exams/ExamsPage";
 import { CamerasPage } from "../features/cameras/CamerasPage";
+import { FilesPage } from "../features/files/FilesPage";
 import type { Device } from "../lib/types";
 
 type Nav = {
@@ -83,6 +85,7 @@ const groups: { title: string; items: Nav[] }[] = [
       { label: "Lab Cameras", path: "/cameras", icon: Video },
       { label: "Remote Access", path: "/remote-access", icon: Headphones },
       { label: "Screenshots", path: "/screenshots", icon: Camera },
+      { label: "File uploads", path: "/files", icon: FileUp },
     ],
   },
   {
@@ -436,6 +439,7 @@ function RoutedShell() {
             element={<FleetRemoteAccessPage />}
           />
           <Route path="/screenshots" element={<ScreenshotMonitoringPage />} />
+          <Route path="/files" element={<FilesPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Shell>

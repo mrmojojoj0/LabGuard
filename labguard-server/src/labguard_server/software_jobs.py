@@ -66,7 +66,8 @@ def clear_terminal_software_jobs(db: Session, *, device_id: UUID | None = None) 
 
 
 def create_software_job(db: Session, device_id: UUID, requested_by: UUID, body: SoftwareJobCreate,
-                        *, choco_source_configured: bool, direct_winget: dict | None = None) -> SoftwareJob:
+                        *, choco_source_configured: bool, direct_winget: dict | None = None,
+                        live_inventory_item=None) -> SoftwareJob:
     status = db.scalar(select(DeviceStatus).where(DeviceStatus.device_id == device_id).with_for_update())
     device = db.get(Device, device_id)
     if device is None:
@@ -111,6 +112,8 @@ def create_software_job(db: Session, device_id: UUID, requested_by: UUID, body: 
             package_id, manager, source = body.package_id, "WINGET", "WINGET_COMMUNITY"
     else:
         inventory_item = db.get(SoftwareInventoryItem, body.inventory_item_id)
+        if inventory_item is None:
+            inventory_item = live_inventory_item
         if inventory_item is None or inventory_item.device_id != device_id or not inventory_item.is_present:
             raise HTTPException(status_code=409, detail={"code": "installation_unavailable", "message": "The selected installation is no longer present on this device"})
         if inventory_item.source not in {"WINGET", "CHOCO"} or not inventory_item.package_id or not PACKAGE_ID_RE.fullmatch(inventory_item.package_id):

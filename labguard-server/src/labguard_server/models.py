@@ -463,6 +463,46 @@ class ScreenshotCapture(Base):
     chunk_count: Mapped[int | None] = mapped_column(Integer)
 
 
+class FileUpload(Base):
+    __tablename__ = "file_uploads"
+    __table_args__ = (
+        CheckConstraint("status IN ('UPLOADED', 'EXPIRED', 'DELETED')", name="ck_file_uploads_status"),
+        Index("ix_file_uploads_status_expires", "status", "expires_at"),
+        Index("ix_file_uploads_uploaded_at", "uploaded_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    original_filename: Mapped[str] = mapped_column(String(255))
+    stored_filename: Mapped[str] = mapped_column(String(64), unique=True)
+    file_size: Mapped[int] = mapped_column(BigInteger)
+    sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    uploaded_by: Mapped[UUID | None] = mapped_column(ForeignKey("administrators.id", ondelete="SET NULL"), index=True)
+    status: Mapped[str] = mapped_column(String(20), default="UPLOADED")
+
+
+class FileDelivery(Base):
+    __tablename__ = "file_deliveries"
+    __table_args__ = (
+        Index("ix_file_deliveries_device_status", "device_id", "status"),
+        Index("ix_file_deliveries_upload_created", "file_upload_id", "created_at"),
+        CheckConstraint("status IN ('PENDING', 'TRANSFERRING', 'DELIVERED', 'FAILED', 'EXPIRED')",
+                        name="ck_file_deliveries_status"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    file_upload_id: Mapped[UUID] = mapped_column(ForeignKey("file_uploads.id", ondelete="CASCADE"), index=True)
+    device_id: Mapped[UUID] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"), index=True)
+    requested_by: Mapped[UUID | None] = mapped_column(ForeignKey("administrators.id", ondelete="SET NULL"))
+    capability_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    status: Mapped[str] = mapped_column(String(20), default="PENDING")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    result_code: Mapped[str | None] = mapped_column(String(64))
+    target_path: Mapped[str | None] = mapped_column(String(512))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class Exam(Base):
     __tablename__ = "exams"
     __table_args__ = (

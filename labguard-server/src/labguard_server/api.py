@@ -6,7 +6,7 @@ import json
 import getpass
 from concurrent.futures import ThreadPoolExecutor
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
+from fastapi import APIRouter, Depends, File, HTTPException, Path, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import delete, distinct, func, select
 from sqlalchemy.exc import IntegrityError
@@ -16,13 +16,15 @@ from labguard_server.db import get_db
 from labguard_server.models import (AuditEvent, Device, DeviceAuthChallenge, DeviceCredential, DevicePosition,
                                     DeviceProcessRequest, DeviceStatus, DeviceStatusEvent, RdpAccessRequest, Room,
                                     SoftwareCatalogPackage, SoftwareJob, ScreenshotCapture, Exam, ExamViolation,
-                                    LabCamera, LabCameraDetection, now_utc)
+                                    LabCamera, LabCameraDetection, FileUpload, now_utc)
 from labguard_server.schemas import (DeviceApproval, DeviceChallengeRequest, DeviceOut, DeviceRename, DeviceTicketRequest, EnrollmentCodeOut, EnrollmentRequestIn,
                                      LayoutOut, LoginRequest, RoomCreate, RoomLayout, RoomOut, RoomPatch,
                                      RdpAccessRequestOut, SoftwareCatalogPackageCreate, SoftwareJobCreate,
                                      ProcessRequestCreate, ProcessRequestOut, WingetCatalogImport,
                                      LiveNetworkInterfacesOut)
 from labguard_server.schemas import DeviceShutdownOut, DeviceRestartOut
+from labguard_server.schemas import FileUploadOut, FileDeliveryCreate, FileDeliveryOut
+from labguard_server.schemas import FileDeliveryResultIn
 from labguard_server.schemas import ExamCreate
 from labguard_server.schemas import LabCameraCreate, LabCameraPatch
 from labguard_server.security import csrf_protected, digest, require_role
@@ -34,8 +36,9 @@ from labguard_server.peripheral_activity import peripheral_activity as get_perip
 from labguard_server.network_activity import network_activity
 from labguard_server.wfp_activity import wfp_activity
 from labguard_server.network_activity import _is_public_ip, _lookup_ipinfo
-from labguard_server.software_inventory import (device_software_items, global_software_list, inventory_status,
+from labguard_server.software_inventory import (global_software_list,
                                                 software_installations, software_summary)
+from labguard_server.live_software_inventory import query_items as query_live_software_items, status as live_software_status
 from labguard_server.websocket import request_software_inventory_refresh
 from labguard_server.websocket import send_rdp_access_request
 from labguard_server.rdp_access import create_rdp_access_request, expire_rdp_request, rdp_request_out
@@ -56,6 +59,10 @@ from labguard_server.exam_management import cancel_exam, create_exam, exam_out, 
 from labguard_server.camera_monitoring import (camera_evidence_file, camera_out, create_camera,
     delete_camera, delete_camera_evidence, delete_unreferenced_camera_evidence,
     list_cameras, list_detections, update_camera)
+from labguard_server.file_uploads import (MAX_BULK_FILES, delete_file_upload,
+    download_file, list_file_uploads, store_upload)
+from labguard_server.file_deliveries import (create_deliveries,
+    dispatch_deliveries, download_delivery, list_deliveries, record_delivery_result)
 
 router = APIRouter(prefix="/api/v1")
 _login_failures: dict[str, list[float]] = {}
@@ -493,6 +500,65 @@ def remove_screenshot(capture_id: UUID, request: Request,
     return Response(status_code=204)
 
 
+@router.get("/files", response_model=list[FileUploadOut])
+def get_files(limit: int = Query(default=500, ge=1, le=1000),
+              _admin=Depends(require_role("LAB_ADMIN")), db: Session = Depends(get_db)):
+    return list_file_uploads(db, limit)
+
+
+@router.post("/files/upload", response_model=list[FileUploadOut])
+def upload_files(request: Request, files: list[UploadFile] = File(...),
+                 admin=Depends(require_role("LAB_ADMIN", csrf=True)), db: Session = Depends(get_db)):
+    if len(files) > MAX_BULK_FILES:
+        raise HTTPException(status_code=413, detail={"code": "too_many_files", "message": f"Upload up to {MAX_BULK_FILES} files at a time."})
+    return [store_upload(db, request.app.state.settings, upload, admin.id) for upload in files]
+
+
+@router.get("/files/{file_id}/download")
+def get_file_download(file_id: UUID, admin=Depends(require_role("LAB_ADMIN")),
+                      db: Session = Depends(get_db)):
+    path, original_filename = download_file(db, file_id)
+    audit(db, admin.id, "file.downloaded", "file_upload", str(file_id))
+    db.commit()
+    return FileResponse(path, media_type="application/octet-stream", filename=original_filename,
+                        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
+@router.delete("/files/{file_id}", status_code=204)
+def remove_file(file_id: UUID, admin=Depends(require_role("LAB_ADMIN", csrf=True)),
+                db: Session = Depends(get_db)):
+    delete_file_upload(db, file_id, admin.id)
+    return Response(status_code=204)
+
+
+@router.get("/files/{file_id}/deliveries", response_model=list[FileDeliveryOut])
+def get_file_deliveries(file_id: UUID, _admin=Depends(require_role("LAB_ADMIN")), db: Session = Depends(get_db)):
+    if db.get(FileUpload, file_id) is None:
+        raise HTTPException(status_code=404, detail={"code": "file_not_found", "message": "File not found."})
+    return list_deliveries(db, file_id)
+
+
+@router.post("/files/{file_id}/deliveries", response_model=list[FileDeliveryOut], status_code=201)
+async def post_file_deliveries(file_id: UUID, body: FileDeliveryCreate, request: Request,
+                               admin=Depends(require_role("LAB_ADMIN", csrf=True)), db: Session = Depends(get_db)):
+    rows = create_deliveries(db, file_id, body.device_ids, admin.id)
+    await dispatch_deliveries(request.app, [row.id for row in rows])
+    with request.app.state.session_factory() as result_db:
+        return list_deliveries(result_db, file_id, [row.id for row in rows])
+
+
+@router.get("/agent/file-delivery/download")
+def get_agent_file_delivery(request: Request, db: Session = Depends(get_db)):
+    authorization = request.headers.get("authorization", "")
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        raise HTTPException(status_code=401, detail="Delivery capability required")
+    _delivery, upload, path = download_delivery(db, token)
+    return FileResponse(path, media_type="application/octet-stream",
+        headers={"Content-Length": str(upload.file_size), "Cache-Control": "no-store",
+                 "X-Content-Type-Options": "nosniff"})
+
+
 @router.get("/devices/{device_id}/telemetry")
 def device_telemetry(device_id: UUID, request: Request, _admin=Depends(require_role("VIEWER")), db: Session = Depends(get_db)):
     if db.get(Device, device_id) is None:
@@ -616,9 +682,10 @@ def device_software(device_id: UUID, request: Request, search: str | None = Quer
                     _admin=Depends(require_role("VIEWER")), db: Session = Depends(get_db)):
     if db.get(Device, device_id) is None:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "Device not found"})
-    items, total = device_software_items(db, device_id, search=search, publisher=publisher, source=source,
+    items, total = query_live_software_items(request.app.state.live_software_inventory, device_id,
+        search=search, publisher=publisher, source=source,
         installation_scope=installation_scope, version=version, offset=offset, limit=limit)
-    return {"device_id": str(device_id), "collection": inventory_status(db, device_id,
+    return {"device_id": str(device_id), "collection": live_software_status(request.app.state.live_software_inventory, device_id,
             request.app.state.settings.software_inventory_stale_after_seconds),
             "items": items, "total": total, "offset": offset, "limit": limit}
 
@@ -856,9 +923,18 @@ async def create_device_software_job(device_id: UUID, body: SoftwareJobCreate, r
         except WingetDiscoveryError as exc:
             status = 422 if exc.code.startswith("invalid_") or exc.code.endswith("mismatch") or exc.code == "version_not_found" else 503
             raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from exc
+    live_item = None
+    if body.inventory_item_id is not None:
+        for item in request.app.state.live_software_inventory.get(str(device_id), {}).get("items", []):
+            if item["id"] == str(body.inventory_item_id):
+                from types import SimpleNamespace
+                live_item = SimpleNamespace(**item)
+                live_item.device_id = device_id
+                live_item.is_present = True
+                break
     job = create_software_job(db, device_id, admin.id, body,
         choco_source_configured=bool(request.app.state.settings.chocolatey_source_url),
-        direct_winget=direct_winget)
+        direct_winget=direct_winget, live_inventory_item=live_item)
     audit(db, admin.id, "software.job_requested", "software_job", str(job.id), {
         "device_id": str(device_id), "action": job.action, "package_id": job.package_id,
         "package_manager": job.package_manager,

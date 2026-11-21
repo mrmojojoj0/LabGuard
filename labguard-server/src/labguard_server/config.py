@@ -29,6 +29,7 @@ class Settings:
     software_job_max_runtime_seconds: int = 1800
     ipinfo_token: str | None = None
     screenshot_storage_dir: str = "data/screenshots"
+    file_upload_max_size_mb: int = 102400
     camera_encryption_key: str | None = None
     camera_detection_model: str = "data/models/ssd_mobilenet_v1_12.onnx"
     camera_evidence_dir: str = str(Path(__file__).resolve().parents[2] / "data" / "camera-evidence")
@@ -62,6 +63,7 @@ class Settings:
             ipinfo_token=os.getenv("IPINFO_TOKEN") or None,
             screenshot_storage_dir=os.getenv("SCREENSHOT_STORAGE_DIR",
                 str(Path(__file__).resolve().parents[2] / "data" / "screenshots")),
+            file_upload_max_size_mb=int(os.getenv("FILE_UPLOAD_MAX_SIZE_MB", "102400")),
             camera_encryption_key=os.getenv("CAMERA_ENCRYPTION_KEY") or None,
             camera_detection_model=os.getenv("CAMERA_DETECTION_MODEL", "data/models/ssd_mobilenet_v1_12.onnx"),
             camera_evidence_dir=os.getenv("CAMERA_EVIDENCE_DIR",
@@ -91,6 +93,8 @@ class Settings:
             raise RuntimeError("Software inventory cooldown, stale threshold, and retention are outside supported bounds")
         if not 60 <= self.software_job_max_runtime_seconds <= 7200:
             raise RuntimeError("Software job timeout must be between 60 and 7200 seconds")
+        if not 1 <= self.file_upload_max_size_mb <= 102400:
+            raise RuntimeError("File upload limit must be between 1 and 102400 MiB")
         if not 2 <= self.camera_sample_interval_seconds <= 300:
             raise RuntimeError("Camera sample interval must be between 2 and 300 seconds")
         if not 1 <= self.camera_event_retention_days <= 3650:

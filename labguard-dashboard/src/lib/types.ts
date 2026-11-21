@@ -105,6 +105,30 @@ export interface DeviceRestartResponse {
   scheduled_for: string | null;
   error_code: "restart_unavailable" | "restart_failed" | null;
 }
+export interface FileUploadRecord {
+  id: string;
+  original_filename: string;
+  file_size: number;
+  uploaded_at: string;
+  expires_at: string;
+  uploaded_by: string | null;
+  status: "UPLOADED" | "EXPIRED" | "DELETED";
+  error_code: string | null;
+  message: string | null;
+}
+export interface FileDeliveryRecord {
+  id: string;
+  file_upload_id: string;
+  device_id: string;
+  device_name: string;
+  status: "PENDING" | "TRANSFERRING" | "DELIVERED" | "FAILED" | "EXPIRED";
+  attempts: number;
+  result_code: string | null;
+  target_path: string | null;
+  created_at: string;
+  expires_at: string;
+  completed_at: string | null;
+}
 export interface TelemetryNetworkConnection {
   observed_at: string;
   direction: "INCOMING" | "OUTGOING" | "UNKNOWN";

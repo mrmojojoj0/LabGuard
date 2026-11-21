@@ -172,6 +172,12 @@ Bulk deployment remains future work and was not part of the v0.7 WinGet discover
 
 Before implementation in a later milestone, inspect `SoftwareJob`/`SoftwareCatalogPackage`, migration 0005, `software_jobs.py`, WebSocket offer/redelivery behavior, audit events and current dashboard routes. Define atomic target creation, partial failure, concurrency, cancellation, retry/idempotency and deleted/offline-device handling. Preserve schema_version 1 compatibility unless a documented protocol change is necessary. No later milestone was started by this change.
 
+## Administrator requested file staging delivery
+
+This is a separate file-transfer milestone and never invokes package managers or executes uploaded files. Admins manually select up to 50 approved, enabled device UUIDs and click Send. The server validates the entire target set and creates all per-device delivery records plus one audit event in a single transaction; any invalid target rejects the entire request. Each device delivery has independent state and failure reporting. Offline approved devices stay queued and are offered on authenticated reconnect until the earlier of the upload's 24-hour expiry or delivery expiry. A device processes one transfer at a time; the server offers at most four pending records per reconnect/result cycle. Failed terminal deliveries can be retried by an administrator submitting a new request; active duplicates are rejected, each retry has a new delivery UUID and destination folder, and terminal results are not replayed as success.
+
+Delivery offers use the existing authenticated WSS session and a random device-targeted HTTPS download capability stored only as a hash. HTTPS uses the agent's configured server origin and normal certificate verification. The client validates the offered filename, size and SHA-256, downloads to a temporary file, then atomically places it at `%USERPROFILE%\Downloads\LabGuard\<original-filename>` without changing the uploaded filename. If a different file already has that name, delivery fails rather than overwriting or renaming it. It never opens or runs the file. Result reports are bound to the authenticated device and delivery UUID. There is no cancellation control: deleting the server upload invalidates queued deliveries; an already-open HTTPS transfer can finish and leave its staged client copy. The server expiry monitor marks queued delivery records expired. Client copies remain until separately removed from the endpoint.
+
 ## Fresh-session reading order
 
 1. `docs/LabGuard_Development_State.md` (this handoff)
