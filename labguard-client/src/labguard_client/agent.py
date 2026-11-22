@@ -27,7 +27,7 @@ from websockets.asyncio.client import ClientConnection, connect
 from labguard_client.identity import DeviceIdentity
 from labguard_client.instance import IdentityProcessLock
 from labguard_client.telemetry import active_windows_username, collect_network_interfaces, collect_system_telemetry
-from labguard_client.software_inventory import batch_entries, collect_software_inventory, inventory_digest
+from labguard_client.software_inventory import batch_entries, collect_software_inventory, inventory_digest, registered_msi_product_code
 from labguard_client.software_management import (PackageManagerUnavailable, SoftwareJobOffer,
                                                  UnsupportedExecutionContext, execute_package_job)
 from labguard_client.rdp_access import cleanup_expired_rdp_access, prepare_rdp_access
@@ -712,20 +712,44 @@ class AgentClient:
     async def _run_gui_software_job(self, offer, ws, pending, send_lock, jobs):
         logger = logging.getLogger("labguard_client")
         filename = offer.installer_filename
-        if not filename or Path(filename).name != filename or not offer.gui_package_identity:
+        if not offer.gui_package_identity:
             raise PackageManagerUnavailable("gui_job_identity_invalid")
-        profile = await asyncio.to_thread(_download_profile)
-        working_dir = (profile / "Downloads" / "LabGuard").resolve()
-        staged_path = working_dir / filename
-        if staged_path.is_symlink():
-            raise PackageManagerUnavailable("gui_installer_path_invalid")
-        installer = staged_path.resolve()
-        if installer.parent != working_dir or not installer.is_file():
-            raise PackageManagerUnavailable("gui_installer_not_delivered")
-        with installer.open("rb") as installer_stream:
-            delivered_digest = hashlib.file_digest(installer_stream, "sha256").hexdigest()
-        if delivered_digest != offer.installer_sha256:
-            raise PackageManagerUnavailable("gui_installer_integrity_mismatch")
+        gui_identity = filename
+        worker_config = {"timeout_seconds": offer.timeout_seconds,
+            "job": {"job_id": offer.job_id, "action": offer.action,
+                "package_id": offer.package_id}}
+        if offer.action == "INSTALL":
+            if not filename or Path(filename).name != filename:
+                raise PackageManagerUnavailable("gui_job_identity_invalid")
+            profile = await asyncio.to_thread(_download_profile)
+            working_dir = (profile / "Downloads" / "LabGuard").resolve()
+            staged_path = working_dir / filename
+            if staged_path.is_symlink():
+                raise PackageManagerUnavailable("gui_installer_path_invalid")
+            installer = staged_path.resolve()
+            if installer.parent != working_dir or not installer.is_file():
+                raise PackageManagerUnavailable("gui_installer_not_delivered")
+            with installer.open("rb") as installer_stream:
+                delivered_digest = hashlib.file_digest(installer_stream, "sha256").hexdigest()
+            if delivered_digest != offer.installer_sha256:
+                raise PackageManagerUnavailable("gui_installer_integrity_mismatch")
+            worker_config.update({"installer_path": str(staged_path),
+                "installer_sha256": offer.installer_sha256})
+            gui_identity = filename
+        else:
+            target = offer.gui_target or {}
+            if target.get("entry_key") != offer.package_id:
+                raise PackageManagerUnavailable("gui_uninstall_target_invalid")
+            product_code = await asyncio.to_thread(registered_msi_product_code, offer.package_id)
+            if not product_code:
+                raise PackageManagerUnavailable("gui_uninstall_unsupported")
+            worker_config["msi_product_code"] = product_code
+            gui_identity = str(target.get("name") or "")
+            if not gui_identity:
+                raise PackageManagerUnavailable("gui_uninstall_target_invalid")
+        worker_config["job"].update({"installer_filename": gui_identity,
+            "installer_identity": gui_identity,
+            "package_identity": offer.gui_package_identity})
         secret = base64.urlsafe_b64encode(os.urandom(32)).decode("ascii")
         progress = {"actions": 0}
 
@@ -757,17 +781,24 @@ class AgentClient:
                                 or observation.get("job_id") != offer.job_id
                                 or observation.get("operation") != offer.action
                                 or observation.get("package_id") != offer.package_id
-                                or observation.get("installer_identity") != filename):
+                                or observation.get("installer_identity") != gui_identity):
                             await send_line(writer, {"accepted": False})
                             continue
                         response = await self._send_session_event(ws, "client.gui.observation",
                             observation, pending, send_lock, timeout=130)
                         if response.get("accepted"):
-                            progress["actions"] += 1
+                            gui_action = response.get("gui_action")
+                            waiting_for_action = (not isinstance(gui_action, dict)
+                                or gui_action.get("kind") != "CLICK")
+                            if not waiting_for_action:
+                                progress["actions"] += 1
                             await self._send_session_event(ws, "client.job.progress", {
                                 "job_id": offer.job_id,
                                 "progress_percent": min(85, 10 + progress["actions"] * 10),
-                                "progress_message": "Reviewing installer window"}, pending, send_lock)
+                                "progress_message": ("No safe button selected; checking again in 10 seconds"
+                                    if waiting_for_action else
+                                    "Reviewing uninstaller window" if offer.action == "UNINSTALL"
+                                    else "Reviewing installer window")}, pending, send_lock)
                         await send_line(writer, {"accepted": bool(response.get("accepted")),
                             "action": response.get("gui_action"),
                             "fingerprint": response.get("fingerprint"),
@@ -796,12 +827,7 @@ class AgentClient:
 
         server = await asyncio.start_server(handle_bridge, "127.0.0.1", 0, limit=64 * 1024)
         port = server.sockets[0].getsockname()[1]
-        worker_config = {"host": "127.0.0.1", "port": port, "secret": secret,
-            "installer_path": str(staged_path), "installer_sha256": offer.installer_sha256,
-            "timeout_seconds": offer.timeout_seconds,
-            "job": {"job_id": offer.job_id, "action": offer.action,
-                "package_id": offer.package_id, "installer_filename": filename,
-                "package_identity": offer.gui_package_identity}}
+        worker_config.update({"host": "127.0.0.1", "port": port, "secret": secret})
         try:
             async with server:
                 worker = asyncio.create_task(asyncio.to_thread(run_gui_worker_in_active_session,
@@ -826,23 +852,31 @@ class AgentClient:
             except Exception:
                 logger.exception("GUI install inventory verification failed")
                 collected, report_ok = None, False
-            found = bool(collected and any(
-                item.get("name", "").casefold() == package["display_name"].casefold()
-                and (not package.get("publisher") or
-                     (item.get("publisher") or "").casefold() == package["publisher"].casefold())
-                for item in collected.entries))
-            if package.get("verify_inventory") is False:
-                found = True
+            if offer.action == "INSTALL":
+                found = bool(collected and any(
+                    item.get("name", "").casefold() == package["display_name"].casefold()
+                    and (not package.get("publisher") or
+                         (item.get("publisher") or "").casefold() == package["publisher"].casefold())
+                    for item in collected.entries))
+                if package.get("verify_inventory") is False:
+                    found = True
+            else:
+                found = bool(collected and all(item.get("entry_key") != offer.package_id
+                                               for item in collected.entries))
             if collected and collected.complete and report_ok and found:
                 final = {"status": "SUCCEEDED",
                     "result_code": "verified_success" if package.get("verify_inventory") is not False else "ui_completed",
-                    "result_summary": ("Installer wizard completed and the application appeared in the refreshed inventory."
+                    "result_summary": ("Uninstaller wizard completed and the application is absent from refreshed inventory."
+                        if offer.action == "UNINSTALL" else
+                        "Installer wizard completed and the application appeared in the refreshed inventory."
                         if package.get("verify_inventory") is not False else
                         "Installer wizard completed and a fresh inventory scan was received."),
                     "error_message": None}
             else:
                 final = {"status": "FAILED", "result_code": "inventory_verification_failed",
-                    "result_summary": "The installer window closed, but LabGuard could not verify the application in inventory.",
+                    "result_summary": ("The uninstaller window closed, but LabGuard could not verify the application was removed."
+                        if offer.action == "UNINSTALL" else
+                        "The installer window closed, but LabGuard could not verify the application in inventory."),
                     "error_message": "Review the device inventory before retrying."}
         elif status == "MANUAL":
             summary = str(result.get("message") or "Installer requires manual review.")[:1000]
@@ -853,7 +887,8 @@ class AgentClient:
         else:
             result_code = str(result.get("result_code") or "gui_install_failed")[:64]
             final = {"status": "FAILED", "result_code": result_code,
-                "result_summary": str(result.get("message") or "GUI installation failed.")[:1000],
+                "result_summary": str(result.get("message") or ("GUI uninstallation failed." if offer.action == "UNINSTALL"
+                    else "GUI installation failed."))[:1000],
                 "error_message": result_code}
         jobs[offer.job_id] = final
         self._save_job_journal(jobs)
@@ -913,16 +948,19 @@ class AgentClient:
                 if not re.fullmatch(r"[a-z0-9_:-]+", code):
                     code = "gui_operation_failed"
                 failed = {"status": "FAILED", "result_code": code,
-                    "result_summary": "GUI installation could not be started.",
+                    "result_summary": ("GUI uninstallation could not be started." if offer.action == "UNINSTALL"
+                        else "GUI installation could not be started."),
                     "error_message": code}
                 jobs[offer.job_id] = failed
                 self._save_job_journal(jobs)
                 await self._send_job_terminal(offer.job_id, failed, ws, pending, send_lock)
             except Exception as exc:
-                logger.exception("GUI installation failed unexpectedly (%s)", type(exc).__name__)
+                logger.exception("GUI software operation failed unexpectedly (%s)", type(exc).__name__)
                 failed = {"status": "FAILED", "result_code": "gui_operation_error",
-                    "result_summary": "GUI installation failed unexpectedly.",
-                    "error_message": "The installer could not be completed."}
+                    "result_summary": ("GUI uninstallation failed unexpectedly." if offer.action == "UNINSTALL"
+                        else "GUI installation failed unexpectedly."),
+                    "error_message": ("The uninstaller could not be completed." if offer.action == "UNINSTALL"
+                        else "The installer could not be completed.")}
                 jobs[offer.job_id] = failed
                 self._save_job_journal(jobs)
                 await self._send_job_terminal(offer.job_id, failed, ws, pending, send_lock)

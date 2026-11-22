@@ -1715,3 +1715,46 @@ TimeoutError: timed out
 2026-11-22 07:32:48,433 | INFO | Installer page text: Destination folder:
 2026-11-22 07:33:08,457 | INFO | Clicked validated control Install (c3)
 2026-11-22 07:33:15,021 | INFO | Installer completion page detected after 'Install'; leaving Close untouched
+2026-11-22 07:40:08,700 | WARNING | No GUI click selected window='Windows Installer' reason='unsupported_or_ambiguous_page' buttons=['Cancel']
+2026-11-22 07:40:08,702 | INFO | Installer page text: Preparing to install...
+2026-11-22 07:44:04,991 | WARNING | No GUI click selected window='verifying installer: 61%' reason='llm_provider_http_429' buttons=[]
+2026-11-22 07:44:04,991 | INFO | Installer page text: verifying installer: 61% | Please wait while Setup is loading...
+2026-11-22 07:44:04,991 | INFO | No safe GUI action; rechecking page in 10 seconds (retry 1/6)
+2026-11-22 07:44:17,406 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='llm_provider_http_429' buttons=['Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 07:44:17,406 | INFO | Installer page text: Nullsoft Install System v3.11 | Welcome to CodeBlocks Setup | Setup will guide you through the installation of CodeBlocks. It is recommended that you close all other applications before starting Setup. This will make it possible to update relevant system files without having to reboot your computer. Click Next to continue.
+2026-11-22 07:44:17,406 | INFO | No safe GUI action; rechecking page in 10 seconds (retry 1/6)
+2026-11-22 07:44:29,491 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='llm_provider_http_429' buttons=['Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 07:44:29,491 | INFO | Installer page text: Nullsoft Install System v3.11 | Welcome to CodeBlocks Setup | Setup will guide you through the installation of CodeBlocks. It is recommended that you close all other applications before starting Setup. This will make it possible to update relevant system files without having to reboot your computer. Click Next to continue.
+2026-11-22 07:44:29,491 | INFO | No safe GUI action; rechecking page in 10 seconds (retry 2/6)
+2026-11-22 07:44:41,281 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='llm_provider_http_429' buttons=['Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 07:44:41,281 | INFO | Installer page text: Nullsoft Install System v3.11 | Welcome to CodeBlocks Setup | Setup will guide you through the installation of CodeBlocks. It is recommended that you close all other applications before starting Setup. This will make it possible to update relevant system files without having to reboot your computer. Click Next to continue.
+2026-11-22 07:44:41,283 | INFO | No safe GUI action; rechecking page in 10 seconds (retry 3/6)
+2026-11-22 07:44:53,122 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='llm_provider_http_429' buttons=['Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 07:44:53,122 | INFO | Installer page text: Nullsoft Install System v3.11 | Welcome to CodeBlocks Setup | Setup will guide you through the installation of CodeBlocks. It is recommended that you close all other applications before starting Setup. This will make it possible to update relevant system files without having to reboot your computer. Click Next to continue.
+2026-11-22 07:44:53,122 | INFO | No safe GUI action; rechecking page in 10 seconds (retry 4/6)
+2026-11-22 07:45:05,740 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='llm_provider_http_429' buttons=['Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 07:45:05,740 | INFO | Installer page text: Nullsoft Install System v3.11 | Welcome to CodeBlocks Setup | Setup will guide you through the installation of CodeBlocks. It is recommended that you close all other applications before starting Setup. This will make it possible to update relevant system files without having to reboot your computer. Click Next to continue.
+2026-11-22 07:45:05,740 | INFO | No safe GUI action; rechecking page in 10 seconds (retry 5/6)
+2026-11-22 07:45:17,558 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='llm_provider_http_429' buttons=['Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 07:45:17,558 | INFO | Installer page text: Nullsoft Install System v3.11 | Welcome to CodeBlocks Setup | Setup will guide you through the installation of CodeBlocks. It is recommended that you close all other applications before starting Setup. This will make it possible to update relevant system files without having to reboot your computer. Click Next to continue.
+2026-11-22 07:45:17,558 | INFO | No safe GUI action; rechecking page in 10 seconds (retry 6/6)
+2026-11-22 07:45:30,197 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='llm_provider_http_429' buttons=['Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 07:45:30,197 | INFO | Installer page text: Nullsoft Install System v3.11 | Welcome to CodeBlocks Setup | Setup will guide you through the installation of CodeBlocks. It is recommended that you close all other applications before starting Setup. This will make it possible to update relevant system files without having to reboot your computer. Click Next to continue.
+2026-11-22 07:45:57,418 | WARNING | No GUI click selected window='verifying installer: 68%' reason='llm_provider_http_429' buttons=[]
+2026-11-22 07:45:57,418 | INFO | Installer page text: verifying installer: 64% | Please wait while Setup is loading...
+2026-11-22 07:45:57,418 | INFO | No safe GUI action; rechecking page in 10 seconds (retry 1/6)
+2026-11-22 07:46:09,626 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='llm_provider_http_429' buttons=['Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 07:46:09,628 | INFO | Installer page text: Nullsoft Install System v3.11 | Welcome to CodeBlocks Setup | Setup will guide you through the installation of CodeBlocks. It is recommended that you close all other applications before starting Setup. This will make it possible to update relevant system files without having to reboot your computer. Click Next to continue.
+2026-11-22 07:46:09,628 | INFO | No safe GUI action; rechecking page in 10 seconds (retry 1/6)
+2026-11-22 07:46:21,810 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='llm_provider_http_429' buttons=['Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 07:46:21,810 | INFO | Installer page text: Nullsoft Install System v3.11 | Welcome to CodeBlocks Setup | Setup will guide you through the installation of CodeBlocks. It is recommended that you close all other applications before starting Setup. This will make it possible to update relevant system files without having to reboot your computer. Click Next to continue.
+2026-11-22 07:46:21,810 | INFO | No safe GUI action; rechecking page in 10 seconds (retry 2/6)
+2026-11-22 07:46:34,660 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='llm_provider_http_429' buttons=['Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 07:46:34,660 | INFO | Installer page text: Nullsoft Install System v3.11 | Welcome to CodeBlocks Setup | Setup will guide you through the installation of CodeBlocks. It is recommended that you close all other applications before starting Setup. This will make it possible to update relevant system files without having to reboot your computer. Click Next to continue.
+2026-11-22 07:46:34,660 | INFO | No safe GUI action; rechecking page in 10 seconds (retry 3/6)
+2026-11-22 07:46:46,930 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='llm_provider_http_429' buttons=['Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 07:46:46,930 | INFO | Installer page text: Nullsoft Install System v3.11 | Welcome to CodeBlocks Setup | Setup will guide you through the installation of CodeBlocks. It is recommended that you close all other applications before starting Setup. This will make it possible to update relevant system files without having to reboot your computer. Click Next to continue.
+2026-11-22 07:46:46,930 | INFO | No safe GUI action; rechecking page in 10 seconds (retry 4/6)
+2026-11-22 07:46:58,804 | WARNING | No GUI click selected window='' reason='llm_provider_http_429' buttons=[]
+2026-11-22 07:46:58,804 | INFO | Installer page text: 
+2026-11-22 07:46:58,804 | INFO | No safe GUI action; rechecking page in 10 seconds (retry 1/6)

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 from datetime import timedelta
 from uuid import UUID, uuid4
@@ -253,8 +254,11 @@ def decide_gui_action(db: Session, settings, observation: GuiObservationIn) -> d
         raw = chat_json(settings, system=GUI_PROMPT,
             user=json.dumps(context, ensure_ascii=False, separators=(",", ":")))
     except LLMUnavailable as exc:
+        logging.getLogger("labguard_server").warning("GUI LLM request failed: %s", str(exc)[:64])
         return {"fingerprint": fingerprint, "action": {"kind": "MANUAL",
             "reason": str(exc)[:64]}, "reused": False}
+    logging.getLogger("labguard_server").info("GUI LLM response: %s",
+        json.dumps(raw, ensure_ascii=False, separators=(",", ":"))[:2000])
     validated = _validate_gui_action(raw, observation)
     if validated is None:
         return {"fingerprint": fingerprint, "action": {"kind": "MANUAL",

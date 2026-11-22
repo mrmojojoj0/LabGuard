@@ -240,6 +240,11 @@ def _registry_entries(winreg, errors: list[str]) -> list[dict[str, Any]]:
                                     package_id=_clean(value("PackageId") or value("ProductId"), 256),
                                     source="WINDOWS_REGISTRY", scope=scope,
                                 )
+                                # Keep only a validated MSI product code for the interactive
+                                # GUI uninstall path. Never collect or execute registry command strings.
+                                if value("WindowsInstaller") == 1 and re.fullmatch(
+                                        r"\{[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}\}", subkey):
+                                    item["_msi_product_code"] = subkey
                                 result[item["entry_key"]] = item
                         except OSError as exc:
                             if getattr(exc, "winerror", None) == 5:
@@ -406,6 +411,8 @@ def collect_software_inventory(*, winreg_module=None, which=shutil.which, run=_r
     else:
         errors.append("windows_software_inventory_unavailable")
     entries = reconcile_inventory_entries(entries)
+    for item in entries:
+        item.pop("_msi_product_code", None)
     unique = {item["entry_key"]: item for item in entries}
     if len(unique) > MAX_ENTRIES:
         errors.append("inventory_entry_limit_exceeded")
@@ -416,6 +423,22 @@ def collect_software_inventory(*, winreg_module=None, which=shutil.which, run=_r
         "Software inventory collected entries=%d errors=%d managers=%s",
         len(bounded), len(errors), ",".join(detected) or "none")
     return SoftwareInventory(bounded, errors, detected)
+
+
+def registered_msi_product_code(entry_key: str, *, winreg_module=None) -> str | None:
+    """Resolve a live inventory key to an MSI product GUID, without using uninstall strings."""
+    if winreg_module is None:
+        try:
+            import winreg as winreg_module
+        except ImportError:
+            return None
+    errors: list[str] = []
+    for item in _registry_entries(winreg_module, errors):
+        if item.get("entry_key") == entry_key:
+            code = item.get("_msi_product_code")
+            return code if isinstance(code, str) and re.fullmatch(
+                r"\{[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}\}", code) else None
+    return None
 
 
 def batch_entries(entries: list[dict[str, Any]], payload_base: dict[str, Any],

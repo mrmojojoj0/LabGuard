@@ -19,6 +19,8 @@ import ctypes.wintypes
 SAFE_INSTALL = {"next", "continue", "proceed", "install", "install now",
                 "start installation", "finish", "done", "complete"}
 SAFE_UNINSTALL = {"next", "continue", "proceed", "uninstall", "finish", "done", "complete"}
+NO_ACTION_RETRY_SECONDS = 10
+MAX_NO_ACTION_RETRIES = 6
 NEGATIVE = re.compile(r"\b(?:do not accept|do not agree|reject|decline|disagree)\b", re.I)
 POSITIVE = re.compile(r"\b(?:i accept|i agree|accept (?:the )?(?:license|licence|terms|agreement)|agree to (?:the )?(?:license|licence|terms|agreement))\b", re.I)
 OPTIONS = {
@@ -209,7 +211,7 @@ def _snapshot(window, index: int, job: dict, process_ids: set[int]) -> dict:
                                       int(item["control_id"][1:])))
     controls = candidates[:64]
     return {"job_id": job["job_id"], "operation": job["action"], "package_id": job["package_id"],
-            "installer_identity": Path(job["installer_filename"]).name[:256],
+            "installer_identity": str(job.get("installer_identity") or Path(job["installer_filename"]).name)[:256],
             "window_title": window.window_text()[:256], "page_text": " | ".join(page_text)[:2000],
             "previous_action": job.get("previous_action"), "controls": controls}
 
@@ -223,13 +225,18 @@ def _is_completion_page(observation: dict) -> bool:
     # Installers often show only Close/Cancel after the work has finished.
     # Close is intentionally not auto-clicked because it can be window chrome.
     previous = _normalized_button_label(str(observation.get("previous_action") or ""))
-    if observation.get("operation") != "INSTALL" or previous not in SAFE_INSTALL:
+    operation = observation.get("operation")
+    allowed = SAFE_INSTALL if operation == "INSTALL" else SAFE_UNINSTALL
+    if operation not in {"INSTALL", "UNINSTALL"} or previous not in allowed:
         return False
     text = re.sub(r"\s+", " ", observation.get("page_text", "")).casefold()
+    pattern = (r"\b(?:installation|setup)\s+(?:is\s+)?(?:complete|completed|finished|successful)\b"
+               r"|\b(?:successfully\s+installed|has\s+been\s+installed|is\s+installed)\b")
+    if operation == "UNINSTALL":
+        pattern = (r"\b(?:uninstallation|uninstall|removal)\s+(?:is\s+)?(?:complete|completed|finished|successful)\b"
+                   r"|\b(?:successfully\s+uninstalled|has\s+been\s+removed|is\s+uninstalled)\b")
     return bool(re.search(
-        r"\b(?:installation|setup)\s+(?:is\s+)?(?:complete|completed|finished|successful)\b"
-        r"|\b(?:successfully\s+installed|has\s+been\s+installed|is\s+installed)\b",
-        text,
+        pattern, text,
     ))
 
 
@@ -258,23 +265,37 @@ def run_worker(config: dict) -> dict:
     except ImportError:
         return {"status": "FAILED", "result_code": "gui_dependencies_missing",
                 "message": "Install client GUI dependencies: py -m pip install pywinauto psutil"}
-    supplied_path = Path(config["installer_path"])
-    if supplied_path.is_symlink():
-        return {"status": "FAILED", "result_code": "installer_path_invalid", "message": "The staged installer path is invalid."}
-    installer_path = supplied_path.resolve(strict=True)
-    if installer_path.suffix.lower() not in {".exe", ".msi"} or not installer_path.is_file():
-        return {"status": "FAILED", "result_code": "installer_file_unavailable", "message": "The staged installer file is missing or unsupported."}
-    with installer_path.open("rb") as installer_stream:
-        actual_digest = hashlib.file_digest(installer_stream, "sha256").hexdigest()
-    if not hmac.compare_digest(actual_digest, config.get("installer_sha256", "")):
-        return {"status": "FAILED", "result_code": "installer_integrity_mismatch", "message": "The staged installer failed its integrity check."}
-    log_path = installer_path.parent / "installer_automation.log"
+    operation = config.get("job", {}).get("action")
+    if operation == "INSTALL":
+        supplied_path = Path(config["installer_path"])
+        if supplied_path.is_symlink():
+            return {"status": "FAILED", "result_code": "installer_path_invalid", "message": "The staged installer path is invalid."}
+        installer_path = supplied_path.resolve(strict=True)
+        if installer_path.suffix.lower() not in {".exe", ".msi"} or not installer_path.is_file():
+            return {"status": "FAILED", "result_code": "installer_file_unavailable", "message": "The staged installer file is missing or unsupported."}
+        with installer_path.open("rb") as installer_stream:
+            actual_digest = hashlib.file_digest(installer_stream, "sha256").hexdigest()
+        if not hmac.compare_digest(actual_digest, config.get("installer_sha256", "")):
+            return {"status": "FAILED", "result_code": "installer_integrity_mismatch", "message": "The staged installer failed its integrity check."}
+        log_path = installer_path.parent / "installer_automation.log"
+        command = (["msiexec.exe", "/i", str(installer_path)]
+                   if installer_path.suffix.lower() == ".msi" else [str(installer_path)])
+        cwd = str(installer_path.parent)
+    elif operation == "UNINSTALL":
+        product_code = config.get("msi_product_code")
+        if not isinstance(product_code, str) or not re.fullmatch(
+                r"\{[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}\}", product_code):
+            return {"status": "FAILED", "result_code": "gui_uninstall_unsupported",
+                    "message": "This application does not have a supported Windows Installer uninstaller."}
+        log_path = Path(os.environ.get("TEMP", str(Path.home()))) / "LabGuard-GUI-Uninstall.log"
+        command = ["msiexec.exe", "/x", product_code]
+        cwd = str(log_path.parent)
+    else:
+        return {"status": "FAILED", "result_code": "gui_operation_invalid", "message": "Unsupported GUI operation."}
     logging.basicConfig(filename=log_path, level=logging.INFO,
                         format="%(asctime)s | %(levelname)s | %(message)s")
-    command = (["msiexec.exe", "/i", str(installer_path)]
-               if installer_path.suffix.lower() == ".msi" else [str(installer_path)])
     try:
-        installer = subprocess.Popen(command, cwd=str(installer_path.parent), shell=False)
+        installer = subprocess.Popen(command, cwd=cwd, shell=False)
     except OSError as exc:
         if getattr(exc, "winerror", None) == 740:
             if not config.get("_elevation_attempted"):
@@ -288,6 +309,8 @@ def run_worker(config: dict) -> dict:
     desktop = Desktop(backend="uia")
     previous_signature = None
     action_count = 0
+    no_action_signature = None
+    no_action_retries = 0
     window_seen = False
     last_click_label = ""
     no_window_since = None
@@ -354,6 +377,15 @@ def run_worker(config: dict) -> dict:
                     logging.warning("No GUI click selected window=%r reason=%r buttons=%r",
                                     observation["window_title"], reason, buttons)
                     logging.info("Installer page text: %s", observation.get("page_text", "")[:1000])
+                    if no_action_signature != signature:
+                        no_action_signature = signature
+                        no_action_retries = 0
+                    if no_action_retries < MAX_NO_ACTION_RETRIES:
+                        no_action_retries += 1
+                        logging.info("No safe GUI action; rechecking page in %s seconds (retry %s/%s)",
+                                     NO_ACTION_RETRY_SECONDS, no_action_retries, MAX_NO_ACTION_RETRIES)
+                        time.sleep(NO_ACTION_RETRY_SECONDS)
+                        continue
                     if isinstance(reason, str) and reason.startswith("llm_"):
                         message = (f"The server LLM request failed ({reason}). Check the server LLM endpoint, "
                                    "model, API key, and server logs.")

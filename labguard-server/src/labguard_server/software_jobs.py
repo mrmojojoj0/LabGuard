@@ -306,20 +306,21 @@ def job_offer_payload(job: SoftwareJob, application) -> dict:
     if job.package_manager == "GUI":
         if job.gui_target_json:
             payload["gui_target"] = json.loads(job.gui_target_json)
-        if job.action == "INSTALL":
+        if job.action in {"INSTALL", "UNINSTALL"}:
             with application.state.session_factory() as db:
-                delivery = db.scalar(select(FileDelivery).where(FileDelivery.software_job_id == job.id))
-                upload = db.get(FileUpload, delivery.file_upload_id) if delivery else None
-                if upload is not None:
-                    payload["installer_filename"] = upload.original_filename
-                    payload["installer_sha256"] = upload.sha256
                 package = db.get(SoftwareCatalogPackage, job.catalog_package_id) if job.catalog_package_id else None
                 if package is not None:
                     payload["gui_package_identity"] = {"display_name": package.display_name,
                         "publisher": package.publisher}
-                elif upload is not None:
-                    payload["gui_package_identity"] = {"display_name": Path(upload.original_filename).stem,
-                        "publisher": None, "verify_inventory": False}
+                if job.action == "INSTALL":
+                    delivery = db.scalar(select(FileDelivery).where(FileDelivery.software_job_id == job.id))
+                    upload = db.get(FileUpload, delivery.file_upload_id) if delivery else None
+                    if upload is not None:
+                        payload["installer_filename"] = upload.original_filename
+                        payload["installer_sha256"] = upload.sha256
+                    if package is None and upload is not None:
+                        payload["gui_package_identity"] = {"display_name": Path(upload.original_filename).stem,
+                            "publisher": None, "verify_inventory": False}
     return payload
 
 

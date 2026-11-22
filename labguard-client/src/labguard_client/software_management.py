@@ -79,17 +79,28 @@ class SoftwareJobOffer:
             if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
                 raise ValueError("Chocolatey source must be a configured HTTP or HTTPS URL")
         elif manager == "GUI":
-            if (payload["action"] != "INSTALL" or source != "UPLOADED_INSTALLER" or source_url is not None
-                    or not isinstance(payload.get("installer_filename"), str)
-                    or not isinstance(payload.get("installer_sha256"), str)
-                    or not re.fullmatch(r"[0-9a-f]{64}", payload["installer_sha256"])
-                    or not isinstance(payload.get("gui_package_identity"), dict)):
-                raise ValueError("Invalid GUI installer job")
-            filename = payload["installer_filename"]
-            if (Path(filename).name != filename or filename in {".", ".."}
-                    or Path(filename).suffix.lower() not in {".exe", ".msi"}
-                    or any(char in filename for char in ("/", "\\", ":", "\x00"))):
-                raise ValueError("Invalid GUI installer filename")
+            identity = payload.get("gui_package_identity")
+            target = payload.get("gui_target")
+            if source_url is not None or not isinstance(identity, dict):
+                raise ValueError("Invalid GUI package identity")
+            if payload["action"] == "INSTALL":
+                if (source != "UPLOADED_INSTALLER"
+                        or not isinstance(payload.get("installer_filename"), str)
+                        or not isinstance(payload.get("installer_sha256"), str)
+                        or not re.fullmatch(r"[0-9a-f]{64}", payload["installer_sha256"])):
+                    raise ValueError("Invalid GUI installer job")
+                filename = payload["installer_filename"]
+                if (Path(filename).name != filename or filename in {".", ".."}
+                        or Path(filename).suffix.lower() not in {".exe", ".msi"}
+                        or any(char in filename for char in ("/", "\\", ":", "\x00"))):
+                    raise ValueError("Invalid GUI installer filename")
+            elif (source != "REGISTRY_GUI" or not isinstance(target, dict)
+                  or target.get("entry_key") != payload["package_id"]
+                  or not isinstance(target.get("name"), str)
+                  or not isinstance(identity.get("display_name"), str)
+                  or identity["display_name"].casefold() != target["name"].casefold()
+                  or target.get("installation_scope") not in {"MACHINE", "USER"}):
+                raise ValueError("Invalid GUI uninstall target")
         else:
             raise ValueError("Unsupported package manager")
         scope = payload["installation_scope"]

@@ -86,7 +86,7 @@ def _persist_software_job_event(factory, device_id, sequence, event_type, payloa
 
 
 def _decide_gui_action(factory, device_id, settings, observation):
-    from labguard_server.models import FileDelivery, FileUpload, SoftwareJob
+    from labguard_server.models import FileDelivery, FileUpload, SoftwareCatalogPackage, SoftwareJob
     with factory() as db:
         job = db.get(SoftwareJob, observation.job_id)
         if job is None or job.device_id != device_id or job.status != "RUNNING" or job.package_manager != "GUI":
@@ -97,6 +97,13 @@ def _decide_gui_action(factory, device_id, settings, observation):
             delivery = db.scalar(select(FileDelivery).where(FileDelivery.software_job_id == job.id))
             upload = db.get(FileUpload, delivery.file_upload_id) if delivery else None
             if upload is None or observation.installer_identity != upload.original_filename:
+                return None
+        elif job.action == "UNINSTALL":
+            package = db.get(SoftwareCatalogPackage, job.catalog_package_id) if job.catalog_package_id else None
+            target = json.loads(job.gui_target_json) if job.gui_target_json else None
+            if (package is None or not package.approved or package.package_manager != "GUI"
+                    or target is None or observation.installer_identity != target.get("name")
+                    or observation.installer_identity.casefold() != package.display_name.casefold()):
                 return None
         return decide_gui_action(db, settings, observation)
 
