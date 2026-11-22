@@ -920,6 +920,9 @@ def create_software_catalog_package(body: SoftwareCatalogPackageCreate,
         if upload is None or upload.status != "UPLOADED" or expires_at <= now_utc():
             raise HTTPException(status_code=409, detail={"code": "installer_file_unavailable",
                 "message": "Select an uploaded installer file that has not expired."})
+        if FilePath(upload.original_filename).suffix.casefold() not in {".exe", ".msi"}:
+            raise HTTPException(status_code=422, detail={"code": "unsupported_gui_installer",
+                "message": "GUI automation currently supports uploaded .exe and .msi installers."})
     existing = db.scalar(select(SoftwareCatalogPackage).where(
         SoftwareCatalogPackage.package_manager == body.package_manager,
         func.lower(SoftwareCatalogPackage.package_id) == body.package_id.lower()))
@@ -1003,7 +1006,7 @@ async def create_device_software_job(device_id: UUID, body: SoftwareJobCreate, r
                                      admin=Depends(require_role("LAB_ADMIN", csrf=True)),
                                      db: Session = Depends(get_db)):
     direct_winget = None
-    if body.action == "INSTALL" and body.catalog_package_id is None:
+    if body.action == "INSTALL" and body.catalog_package_id is None and body.installer_file_id is None:
         if body.package_manager != "WINGET" or body.source is None or body.source.casefold() != "winget" or body.package_id is None:
             raise HTTPException(status_code=422, detail={"code": "invalid_direct_package", "message": "Direct installation is restricted to exact WinGet package IDs from the winget source"})
         try:
@@ -1026,6 +1029,7 @@ async def create_device_software_job(device_id: UUID, body: SoftwareJobCreate, r
     audit(db, admin.id, "software.job_requested", "software_job", str(job.id), {
         "device_id": str(device_id), "action": job.action, "package_id": job.package_id,
         "package_manager": job.package_manager,
+        "installer_file_id": str(body.installer_file_id) if body.installer_file_id else None,
     })
     db.commit()
     if job.package_manager == "GUI" and job.action == "INSTALL":

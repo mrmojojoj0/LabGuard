@@ -3,8 +3,10 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import hmac
 import json
 import logging
+import os
 import platform
 import random
 import re
@@ -15,6 +17,7 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 from urllib.parse import urlsplit
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
@@ -32,6 +35,8 @@ from labguard_client.process_control import MAX_PROCESSES, list_processes, termi
 from labguard_client.peripherals import collect_peripherals
 from labguard_client.screenshot_capture import capture_screenshot
 from labguard_client.file_delivery import receive_file_delivery
+from labguard_client.file_delivery import _download_profile
+from labguard_client.gui_session import run_gui_worker_in_active_session
 from labguard_client.network_events import WfpEventReader
 
 
@@ -254,7 +259,8 @@ class AgentClient:
                 future.set_result(message.get("payload", {}))
 
     async def _send_session_event(self, ws: ClientConnection, event_type: str, payload: dict,
-                                  pending: dict[str, asyncio.Future], send_lock: asyncio.Lock):
+                                  pending: dict[str, asyncio.Future], send_lock: asyncio.Lock,
+                                  *, timeout: float | None = None):
         event_id = None
         future = None
         try:
@@ -267,7 +273,7 @@ class AgentClient:
                 future = asyncio.get_running_loop().create_future()
                 pending[event_id] = future
                 await ws.send(encoded)
-            return await asyncio.wait_for(future, timeout=self.timeout)
+            return await asyncio.wait_for(future, timeout=timeout or self.timeout)
         finally:
             if event_id is not None:
                 pending.pop(event_id, None)
@@ -703,6 +709,156 @@ class AgentClient:
             logging.getLogger("labguard_client").warning(
                 "Could not report software job result (%s)", type(exc).__name__)
 
+    async def _run_gui_software_job(self, offer, ws, pending, send_lock, jobs):
+        logger = logging.getLogger("labguard_client")
+        filename = offer.installer_filename
+        if not filename or Path(filename).name != filename or not offer.gui_package_identity:
+            raise PackageManagerUnavailable("gui_job_identity_invalid")
+        profile = await asyncio.to_thread(_download_profile)
+        working_dir = (profile / "Downloads" / "LabGuard").resolve()
+        staged_path = working_dir / filename
+        if staged_path.is_symlink():
+            raise PackageManagerUnavailable("gui_installer_path_invalid")
+        installer = staged_path.resolve()
+        if installer.parent != working_dir or not installer.is_file():
+            raise PackageManagerUnavailable("gui_installer_not_delivered")
+        with installer.open("rb") as installer_stream:
+            delivered_digest = hashlib.file_digest(installer_stream, "sha256").hexdigest()
+        if delivered_digest != offer.installer_sha256:
+            raise PackageManagerUnavailable("gui_installer_integrity_mismatch")
+        secret = base64.urlsafe_b64encode(os.urandom(32)).decode("ascii")
+        progress = {"actions": 0}
+
+        async def send_line(writer, value):
+            encoded = json.dumps(value, separators=(",", ":")).encode("utf-8")
+            if len(encoded) > 64 * 1024:
+                raise ValueError("GUI bridge message too large")
+            writer.write(encoded + b"\n")
+            await writer.drain()
+
+        async def handle_bridge(reader, writer):
+            try:
+                hello = json.loads(await asyncio.wait_for(reader.readline(), timeout=20))
+                if (not isinstance(hello, dict) or hello.get("type") != "hello"
+                        or not isinstance(hello.get("secret"), str)
+                        or not hmac.compare_digest(hello["secret"], secret)):
+                    await send_line(writer, {"accepted": False})
+                    return
+                await send_line(writer, {"accepted": True})
+                while line := await reader.readline():
+                    if len(line) > 64 * 1024:
+                        break
+                    message = json.loads(line)
+                    if not isinstance(message, dict):
+                        break
+                    if message.get("type") == "observation":
+                        observation = message.get("payload")
+                        if (not isinstance(observation, dict)
+                                or observation.get("job_id") != offer.job_id
+                                or observation.get("operation") != offer.action
+                                or observation.get("package_id") != offer.package_id
+                                or observation.get("installer_identity") != filename):
+                            await send_line(writer, {"accepted": False})
+                            continue
+                        response = await self._send_session_event(ws, "client.gui.observation",
+                            observation, pending, send_lock, timeout=130)
+                        if response.get("accepted"):
+                            progress["actions"] += 1
+                            await self._send_session_event(ws, "client.job.progress", {
+                                "job_id": offer.job_id,
+                                "progress_percent": min(85, 10 + progress["actions"] * 10),
+                                "progress_message": "Reviewing installer window"}, pending, send_lock)
+                        await send_line(writer, {"accepted": bool(response.get("accepted")),
+                            "action": response.get("gui_action"),
+                            "fingerprint": response.get("fingerprint"),
+                            "reason": (response.get("gui_action") or {}).get("reason")})
+                    elif message.get("type") == "action_result":
+                        result_payload = {key: message.get(key) for key in
+                            ("job_id", "fingerprint", "success", "expected_transition")}
+                        if result_payload["job_id"] != offer.job_id:
+                            await send_line(writer, {"accepted": False})
+                            continue
+                        response = await self._send_session_event(ws, "client.gui.action_result",
+                            result_payload, pending, send_lock)
+                        await send_line(writer, {"accepted": bool(response.get("accepted"))})
+                    else:
+                        await send_line(writer, {"accepted": False})
+            except (asyncio.TimeoutError, ConnectionError, ValueError, TypeError, json.JSONDecodeError):
+                logger.info("GUI local bridge ended for job %s", offer.job_id)
+            except Exception:
+                logger.exception("GUI local bridge failed for job %s", offer.job_id)
+            finally:
+                writer.close()
+                try:
+                    await writer.wait_closed()
+                except OSError:
+                    pass
+
+        server = await asyncio.start_server(handle_bridge, "127.0.0.1", 0, limit=64 * 1024)
+        port = server.sockets[0].getsockname()[1]
+        worker_config = {"host": "127.0.0.1", "port": port, "secret": secret,
+            "installer_path": str(staged_path), "installer_sha256": offer.installer_sha256,
+            "timeout_seconds": offer.timeout_seconds,
+            "job": {"job_id": offer.job_id, "action": offer.action,
+                "package_id": offer.package_id, "installer_filename": filename,
+                "package_identity": offer.gui_package_identity}}
+        try:
+            async with server:
+                worker = asyncio.create_task(asyncio.to_thread(run_gui_worker_in_active_session,
+                    worker_config, timeout_seconds=offer.timeout_seconds + 30))
+                try:
+                    result = await worker
+                finally:
+                    server.close()
+                    await server.wait_closed()
+        except (PackageManagerUnavailable, UnsupportedExecutionContext):
+            raise
+        except Exception as exc:
+            raise PackageManagerUnavailable("gui_worker_failed") from exc
+
+        status = result.get("status")
+        if status == "UI_COMPLETE":
+            package = offer.gui_package_identity
+            try:
+                collected = await asyncio.to_thread(collect_software_inventory)
+                report_ok = await self._collect_and_send_software_inventory(ws, pending, send_lock,
+                    request_id=None, force=True, collected=collected, job_id=offer.job_id)
+            except Exception:
+                logger.exception("GUI install inventory verification failed")
+                collected, report_ok = None, False
+            found = bool(collected and any(
+                item.get("name", "").casefold() == package["display_name"].casefold()
+                and (not package.get("publisher") or
+                     (item.get("publisher") or "").casefold() == package["publisher"].casefold())
+                for item in collected.entries))
+            if package.get("verify_inventory") is False:
+                found = True
+            if collected and collected.complete and report_ok and found:
+                final = {"status": "SUCCEEDED",
+                    "result_code": "verified_success" if package.get("verify_inventory") is not False else "ui_completed",
+                    "result_summary": ("Installer wizard completed and the application appeared in the refreshed inventory."
+                        if package.get("verify_inventory") is not False else
+                        "Installer wizard completed and a fresh inventory scan was received."),
+                    "error_message": None}
+            else:
+                final = {"status": "FAILED", "result_code": "inventory_verification_failed",
+                    "result_summary": "The installer window closed, but LabGuard could not verify the application in inventory.",
+                    "error_message": "Review the device inventory before retrying."}
+        elif status == "MANUAL":
+            summary = str(result.get("message") or "Installer requires manual review.")[:1000]
+            final = {"status": "FAILED",
+                "result_code": str(result.get("result_code") or "manual_intervention_required")[:64],
+                "result_summary": summary,
+                "error_message": summary}
+        else:
+            result_code = str(result.get("result_code") or "gui_install_failed")[:64]
+            final = {"status": "FAILED", "result_code": result_code,
+                "result_summary": str(result.get("message") or "GUI installation failed.")[:1000],
+                "error_message": result_code}
+        jobs[offer.job_id] = final
+        self._save_job_journal(jobs)
+        await self._send_job_terminal(offer.job_id, final, ws, pending, send_lock)
+
     async def _run_software_job(self, payload: dict, ws, pending, send_lock):
         logger = logging.getLogger("labguard_client")
         try:
@@ -748,6 +904,29 @@ class AgentClient:
             return
         jobs[offer.job_id] = {"status": "RUNNING"}
         self._save_job_journal(jobs)
+
+        if offer.package_manager == "GUI":
+            try:
+                await self._run_gui_software_job(offer, ws, pending, send_lock, jobs)
+            except (PackageManagerUnavailable, UnsupportedExecutionContext, ValueError) as exc:
+                code = str(exc)[:64].lower()
+                if not re.fullmatch(r"[a-z0-9_:-]+", code):
+                    code = "gui_operation_failed"
+                failed = {"status": "FAILED", "result_code": code,
+                    "result_summary": "GUI installation could not be started.",
+                    "error_message": code}
+                jobs[offer.job_id] = failed
+                self._save_job_journal(jobs)
+                await self._send_job_terminal(offer.job_id, failed, ws, pending, send_lock)
+            except Exception as exc:
+                logger.exception("GUI installation failed unexpectedly (%s)", type(exc).__name__)
+                failed = {"status": "FAILED", "result_code": "gui_operation_error",
+                    "result_summary": "GUI installation failed unexpectedly.",
+                    "error_message": "The installer could not be completed."}
+                jobs[offer.job_id] = failed
+                self._save_job_journal(jobs)
+                await self._send_job_terminal(offer.job_id, failed, ws, pending, send_lock)
+            return
 
         loop = asyncio.get_running_loop()
         progress_queue: asyncio.Queue[str] = asyncio.Queue()

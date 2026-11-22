@@ -15,6 +15,7 @@ from labguard_client.software_management import (
 from labguard_client.agent import AgentClient
 from labguard_client.identity import DeviceIdentity
 from labguard_client.software_management import PackageResult
+from labguard_client.gui_automation import _safe_click
 
 
 def offer_payload(**overrides):
@@ -42,6 +43,46 @@ def test_job_offer_validation_and_fixed_argument_vector():
         offer(package_id="Vendor.App;calc.exe")
     with pytest.raises(ValueError):
         offer(source="arbitrary")
+
+
+def test_gui_job_offer_accepts_catalog_and_direct_upload_identities():
+    gui = offer_payload(package_manager="GUI", source="UPLOADED_INSTALLER",
+        installer_filename="ApprovedSetup.msi", installer_sha256="a" * 64, gui_package_identity={
+            "display_name": "Approved App", "publisher": "Vendor"})
+    parsed = SoftwareJobOffer.parse(gui)
+    assert parsed.installer_filename == "ApprovedSetup.msi"
+    assert parsed.gui_package_identity["display_name"] == "Approved App"
+    direct_upload = SoftwareJobOffer.parse({**gui, "installer_filename": "Installer.exe",
+        "gui_package_identity": {"display_name": "Installer", "publisher": None,
+            "verify_inventory": False}})
+    assert direct_upload.gui_package_identity["verify_inventory"] is False
+    with pytest.raises(ValueError):
+        SoftwareJobOffer.parse({**gui, "installer_filename": "..\\evil.exe"})
+    with pytest.raises(ValueError):
+        SoftwareJobOffer.parse({**gui, "action": "UNINSTALL"})
+
+
+def test_gui_worker_button_allowlist_is_operation_specific():
+    class Button:
+        element_info = type("Element", (), {"control_type": "Button"})()
+
+        def __init__(self, text):
+            self.text = text
+
+        def window_text(self):
+            return self.text
+
+        def is_enabled(self):
+            return True
+
+        def is_visible(self):
+            return True
+
+    assert _safe_click(Button("Next"), {"operation": "INSTALL"})
+    assert _safe_click(Button("Install"), {"operation": "INSTALL"})
+    assert not _safe_click(Button("Yes"), {"operation": "INSTALL"})
+    assert not _safe_click(Button("Install"), {"operation": "UNINSTALL"})
+    assert _safe_click(Button("Uninstall"), {"operation": "UNINSTALL"})
 
 
 def test_package_manager_discovery_uses_known_paths_without_path(tmp_path):

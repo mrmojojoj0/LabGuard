@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from labguard_server.models import DeviceProcessRequest, now_utc
@@ -85,11 +86,18 @@ def _persist_software_job_event(factory, device_id, sequence, event_type, payloa
 
 
 def _decide_gui_action(factory, device_id, settings, observation):
-    from labguard_server.models import SoftwareJob
+    from labguard_server.models import FileDelivery, FileUpload, SoftwareJob
     with factory() as db:
         job = db.get(SoftwareJob, observation.job_id)
         if job is None or job.device_id != device_id or job.status != "RUNNING" or job.package_manager != "GUI":
             return None
+        if observation.operation != job.action or observation.package_id != job.package_id:
+            return None
+        if job.action == "INSTALL":
+            delivery = db.scalar(select(FileDelivery).where(FileDelivery.software_job_id == job.id))
+            upload = db.get(FileUpload, delivery.file_upload_id) if delivery else None
+            if upload is None or observation.installer_identity != upload.original_filename:
+                return None
         return decide_gui_action(db, settings, observation)
 
 

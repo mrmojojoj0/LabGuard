@@ -112,7 +112,11 @@ def status(cache: dict, device_id: UUID, stale_after_seconds: int = 48 * 3600) -
                     "last_successful_at": None, "last_complete_at": None,
                     "discovered_count": 0, "errors": [], "stale": True}
         result = {key: value for key, value in item.items() if key not in {"items", "inventory_digest"}}
-    completed = datetime.fromisoformat(result["completed_at"])
+    completed_value = result["completed_at"]
+    completed = (completed_value if isinstance(completed_value, datetime)
+                 else datetime.fromisoformat(completed_value))
+    if completed.tzinfo is None:
+        completed = completed.replace(tzinfo=UTC)
     result["stale"] = (datetime.now(UTC) - completed).total_seconds() > stale_after_seconds
     return result
 

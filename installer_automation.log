@@ -1619,3 +1619,99 @@
 22:42:23 | INFO |   Button       close
 22:42:23 | WARNING | No safe button detected; stopping.
 22:42:23 | INFO | Session finished. Log: C:\Users\sakin\Downloads\LabGuard\installer_automation.log
+2026-11-22 06:57:18,965 | ERROR | GUI automation worker failed
+Traceback (most recent call last):
+  File "C:\Users\sakin\Downloads\LabGuard\LabGuard-GUI-Automation.py", line 318, in main
+    result = run_worker(config)
+             ^^^^^^^^^^^^^^^^^^
+  File "C:\Users\sakin\Downloads\LabGuard\LabGuard-GUI-Automation.py", line 193, in run_worker
+    installer = subprocess.Popen(command, cwd=str(installer_path.parent), shell=False)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\sakin\AppData\Local\Programs\Python\Python312\Lib\subprocess.py", line 1026, in __init__
+    self._execute_child(args, executable, preexec_fn, close_fds,
+  File "C:\Users\sakin\AppData\Local\Programs\Python\Python312\Lib\subprocess.py", line 1538, in _execute_child
+    hp, ht, pid, tid = _winapi.CreateProcess(executable, args,
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+OSError: [WinError 740] The requested operation requires elevation
+2026-11-22 06:57:29,391 | ERROR | GUI automation worker failed
+Traceback (most recent call last):
+  File "C:\Users\sakin\Downloads\LabGuard\LabGuard-GUI-Automation.py", line 318, in main
+    result = run_worker(config)
+             ^^^^^^^^^^^^^^^^^^
+  File "C:\Users\sakin\Downloads\LabGuard\LabGuard-GUI-Automation.py", line 193, in run_worker
+    installer = subprocess.Popen(command, cwd=str(installer_path.parent), shell=False)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\sakin\AppData\Local\Programs\Python\Python312\Lib\subprocess.py", line 1026, in __init__
+    self._execute_child(args, executable, preexec_fn, close_fds,
+  File "C:\Users\sakin\AppData\Local\Programs\Python\Python312\Lib\subprocess.py", line 1538, in _execute_child
+    hp, ht, pid, tid = _winapi.CreateProcess(executable, args,
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+OSError: [WinError 740] The requested operation requires elevation
+2026-11-22 06:57:53,770 | ERROR | GUI automation worker failed
+Traceback (most recent call last):
+  File "C:\Users\sakin\Downloads\LabGuard\LabGuard-GUI-Automation.py", line 318, in main
+    result = run_worker(config)
+             ^^^^^^^^^^^^^^^^^^
+  File "C:\Users\sakin\Downloads\LabGuard\LabGuard-GUI-Automation.py", line 193, in run_worker
+    installer = subprocess.Popen(command, cwd=str(installer_path.parent), shell=False)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\sakin\AppData\Local\Programs\Python\Python312\Lib\subprocess.py", line 1026, in __init__
+    self._execute_child(args, executable, preexec_fn, close_fds,
+  File "C:\Users\sakin\AppData\Local\Programs\Python\Python312\Lib\subprocess.py", line 1538, in _execute_child
+    hp, ht, pid, tid = _winapi.CreateProcess(executable, args,
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+OSError: [WinError 740] The requested operation requires elevation
+2026-11-22 06:58:23,339 | ERROR | GUI automation worker failed
+Traceback (most recent call last):
+  File "C:\Users\sakin\Downloads\LabGuard\LabGuard-GUI-Automation.py", line 318, in main
+    result = run_worker(config)
+             ^^^^^^^^^^^^^^^^^^
+  File "C:\Users\sakin\Downloads\LabGuard\LabGuard-GUI-Automation.py", line 193, in run_worker
+    installer = subprocess.Popen(command, cwd=str(installer_path.parent), shell=False)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\sakin\AppData\Local\Programs\Python\Python312\Lib\subprocess.py", line 1026, in __init__
+    self._execute_child(args, executable, preexec_fn, close_fds,
+  File "C:\Users\sakin\AppData\Local\Programs\Python\Python312\Lib\subprocess.py", line 1538, in _execute_child
+    hp, ht, pid, tid = _winapi.CreateProcess(executable, args,
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+OSError: [WinError 740] The requested operation requires elevation
+2026-11-22 06:58:27,491 | ERROR | GUI automation worker failed
+Traceback (most recent call last):
+  File "C:\Users\sakin\Downloads\LabGuard\LabGuard-GUI-Automation.py", line 318, in main
+    result = run_worker(config)
+             ^^^^^^^^^^^^^^^^^^
+  File "C:\Users\sakin\Downloads\LabGuard\LabGuard-GUI-Automation.py", line 193, in run_worker
+    installer = subprocess.Popen(command, cwd=str(installer_path.parent), shell=False)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\sakin\AppData\Local\Programs\Python\Python312\Lib\subprocess.py", line 1026, in __init__
+    self._execute_child(args, executable, preexec_fn, close_fds,
+  File "C:\Users\sakin\AppData\Local\Programs\Python\Python312\Lib\subprocess.py", line 1538, in _execute_child
+    hp, ht, pid, tid = _winapi.CreateProcess(executable, args,
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+OSError: [WinError 740] The requested operation requires elevation
+2026-11-22 07:18:26,659 | WARNING | No GUI click selected window='7-Zip 26.06 (x64) Setup' reason='llm_unavailable' buttons=['...', 'Install', 'Cancel', 'Close']
+2026-11-22 07:20:10,600 | WARNING | No GUI click selected window='7-Zip 26.06 (x64) Setup' reason='llm_unavailable' buttons=['...', 'Install', 'Cancel', 'Close']
+2026-11-22 07:21:02,812 | WARNING | No GUI click selected window='7-Zip 26.06 (x64) Setup' reason='llm_unavailable' buttons=['...', 'Install', 'Cancel', 'Close']
+2026-11-22 07:23:01,450 | ERROR | GUI automation worker failed
+Traceback (most recent call last):
+  File "C:\Users\sakin\Downloads\LabGuard\LabGuard-GUI-Automation.py", line 414, in main
+    result = run_worker(config)
+             ^^^^^^^^^^^^^^^^^^
+  File "C:\Users\sakin\Downloads\LabGuard\LabGuard-GUI-Automation.py", line 325, in run_worker
+    response = _send_recv(sock, {"type": "observation", "payload": observation})
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\sakin\Downloads\LabGuard\LabGuard-GUI-Automation.py", line 226, in _send_recv
+    chunk = sock.recv(4096)
+            ^^^^^^^^^^^^^^^
+TimeoutError: timed out
+2026-11-22 07:26:20,578 | WARNING | No GUI click selected window='7-Zip 26.06 (x64) Setup' reason='llm_invalid_response' buttons=['...', 'Install', 'Cancel', 'Close']
+2026-11-22 07:28:47,830 | INFO | Clicked validated control Install (c3)
+2026-11-22 07:28:55,813 | WARNING | No GUI click selected window='7-Zip 26.06 (x64) Setup' reason='unsupported_or_ambiguous_page' buttons=['...', 'Close', 'Cancel', 'Close']
+2026-11-22 07:29:39,402 | INFO | Clicked validated control Install (c3)
+2026-11-22 07:29:44,870 | WARNING | No GUI click selected window='7-Zip 26.06 (x64) Setup' reason='unsupported_or_ambiguous_page' buttons=['...', 'Close', 'Cancel', 'Close']
+2026-11-22 07:31:16,995 | INFO | Clicked validated control Install (c3)
+2026-11-22 07:31:23,056 | INFO | Installer completion page detected after 'Install'; leaving Close untouched
+2026-11-22 07:32:48,433 | WARNING | No GUI click selected window='7-Zip 26.06 (x64) Setup' reason='llm_provider_http_429' buttons=['...', 'Install', 'Cancel', 'Close']
+2026-11-22 07:32:48,433 | INFO | Installer page text: Destination folder:
+2026-11-22 07:33:08,457 | INFO | Clicked validated control Install (c3)
+2026-11-22 07:33:15,021 | INFO | Installer completion page detected after 'Install'; leaving Close untouched

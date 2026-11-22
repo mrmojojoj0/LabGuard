@@ -21,7 +21,7 @@ export function SoftwareManagementControls({ id }: { id: string }) {
   const [repositorySearch, setRepositorySearch] = useState("");
   const [repositorySource, setRepositorySource] = useState("winget");
   const [importedPackages, setImportedPackages] = useState<Record<string, string>>({});
-  const [manager, setManager] = useState<"ALL" | "WINGET" | "CHOCO">("ALL");
+  const [manager, setManager] = useState<"ALL" | "WINGET" | "CHOCO" | "GUI">("ALL");
   const [selection, setSelection] = useState<Selection | null>(null);
   const [scope, setScope] = useState<"MACHINE" | "USER">("MACHINE");
   const [version, setVersion] = useState("");
@@ -120,7 +120,7 @@ export function SoftwareManagementControls({ id }: { id: string }) {
             })}</div>}
         </div>}
       </section>}
-      <select className={selectClass} aria-label="Filter package manager" value={manager} onChange={(event) => setManager(event.target.value as typeof manager)}><option value="ALL">All package managers</option><option value="WINGET">WinGet</option><option value="CHOCO">Chocolatey</option></select>
+      <select className={selectClass} aria-label="Filter package manager" value={manager} onChange={(event) => setManager(event.target.value as typeof manager)}><option value="ALL">All package managers</option><option value="WINGET">WinGet</option><option value="CHOCO">Chocolatey</option><option value="GUI">GUI installer</option></select>
       {catalog.isError && <QueryError error={catalog.error} />}
       {catalog.isLoading ? <Loading label="Loading approved catalog…" /> : !approved.length ?
         <div className="flex min-h-[210px] flex-col items-center justify-center gap-2 text-center"><strong className="text-xs text-[var(--color-foreground)]">No approved packages found</strong><span className="max-w-lg text-[10px] text-[var(--color-muted)]">WinGet and configured Chocolatey packages appear here after a Super Admin reviews and approves them.</span>{admin?.role === "SUPER_ADMIN" && <Link className="text-[10px] font-semibold text-[var(--color-primary)] underline" to="/deployment">Review software catalog</Link>}</div> :

@@ -45,12 +45,17 @@ class SoftwareJobOffer:
     source_url: str | None
     expires_at: str
     timeout_seconds: int
+    installer_filename: str | None = None
+    installer_sha256: str | None = None
+    gui_package_identity: dict | None = None
+    gui_target: dict | None = None
 
     @classmethod
     def parse(cls, payload: dict) -> "SoftwareJobOffer":
         required = {"job_id", "action", "package_id", "package_manager", "version",
                     "installation_scope", "source", "source_url", "expires_at", "timeout_seconds"}
-        if not isinstance(payload, dict) or set(payload) != required:
+        if not isinstance(payload, dict) or not required.issubset(payload) or set(payload) - required - {
+                "installer_filename", "installer_sha256", "gui_package_identity", "gui_target"}:
             raise ValueError("Invalid software job fields")
         try:
             from uuid import UUID
@@ -73,6 +78,18 @@ class SoftwareJobOffer:
             parsed = urlsplit(source_url)
             if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
                 raise ValueError("Chocolatey source must be a configured HTTP or HTTPS URL")
+        elif manager == "GUI":
+            if (payload["action"] != "INSTALL" or source != "UPLOADED_INSTALLER" or source_url is not None
+                    or not isinstance(payload.get("installer_filename"), str)
+                    or not isinstance(payload.get("installer_sha256"), str)
+                    or not re.fullmatch(r"[0-9a-f]{64}", payload["installer_sha256"])
+                    or not isinstance(payload.get("gui_package_identity"), dict)):
+                raise ValueError("Invalid GUI installer job")
+            filename = payload["installer_filename"]
+            if (Path(filename).name != filename or filename in {".", ".."}
+                    or Path(filename).suffix.lower() not in {".exe", ".msi"}
+                    or any(char in filename for char in ("/", "\\", ":", "\x00"))):
+                raise ValueError("Invalid GUI installer filename")
         else:
             raise ValueError("Unsupported package manager")
         scope = payload["installation_scope"]
@@ -93,7 +110,10 @@ class SoftwareJobOffer:
         if expires.tzinfo is None:
             raise ValueError("Software job expiration must include a timezone")
         return cls(payload["job_id"], payload["action"], payload["package_id"], manager,
-                   version, scope, source, source_url, payload["expires_at"], timeout)
+                   version, scope, source, source_url, payload["expires_at"], timeout,
+                   payload.get("installer_filename"), payload.get("installer_sha256"),
+                   payload.get("gui_package_identity"),
+                   payload.get("gui_target"))
 
 
 @dataclass(frozen=True)

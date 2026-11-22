@@ -9,6 +9,7 @@ import { devicesApi } from "../devices/api";
 import { roomsApi } from "../rooms/api";
 import { softwareApi } from "./api";
 import { displayJobProgressMessage } from "./jobProgress";
+import { SoftwareCatalogAdmin } from "./SoftwareCatalogAdmin";
 import type { SoftwareCatalogPackage, WingetDiscoveryResult } from "../../lib/types";
 
 const selectClass = "h-9 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[10px] text-[var(--color-foreground)]";
@@ -185,7 +186,7 @@ export function SoftwareDeploymentPage() {
         <div className="overflow-x-auto"><table className="mt-3 w-full min-w-[780px] text-left text-[10px]">
           <thead><tr className="border-b border-[var(--color-border)] text-[var(--color-muted)]">{["Application", "Device", "Operation", "Status", "Progress", "Started", "Completed", "Result"].map((label) => <th className="px-2 py-2 font-semibold" key={label}>{label}</th>)}</tr></thead>
           <tbody>{jobs.data.items.map((job) => <tr className="border-b border-[var(--color-border)] last:border-0" key={job.id}>
-            <td className="px-2 py-3 font-semibold text-[var(--color-foreground)]">{job.package_id}{job.requested_version ? ` ${job.requested_version}` : ""}</td>
+            <td className="px-2 py-3 font-semibold text-[var(--color-foreground)]">{job.source === "UPLOADED_INSTALLER" ? "Uploaded installer" : job.package_id}{job.requested_version ? ` ${job.requested_version}` : ""}</td>
             <td className="px-2 py-3 text-[var(--color-muted)]">{names.get(job.device_id) ?? job.device_id}</td>
             <td className="px-2 py-3 text-[var(--color-muted)]">{job.action}</td>
             <td className="px-2 py-3 text-[var(--color-foreground)]">{job.status}</td>
@@ -196,6 +197,7 @@ export function SoftwareDeploymentPage() {
           </tr>)}</tbody>
         </table></div>}
     </Panel>
+    {admin?.role === "SUPER_ADMIN" && <SoftwareCatalogAdmin />}
     {selection && <div className="fixed inset-0 z-[100] grid place-items-center bg-slate-950/45 p-4" role="presentation">
       <section className="w-full max-w-lg rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-2xl" role="alertdialog" aria-modal="true" aria-labelledby="direct-install-confirm-title">
         <h2 id="direct-install-confirm-title" className="text-lg font-bold text-[var(--color-foreground)]">Confirm {selection.kind === "WINGET" ? "WinGet" : "Chocolatey"} installation</h2>

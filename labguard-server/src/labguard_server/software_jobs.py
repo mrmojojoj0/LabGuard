@@ -3,7 +3,8 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import timedelta
-from uuid import UUID
+from pathlib import Path
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from sqlalchemy import delete, select
@@ -80,8 +81,18 @@ def create_software_job(db: Session, device_id: UUID, requested_by: UUID, body: 
     package = db.get(SoftwareCatalogPackage, body.catalog_package_id) if body.catalog_package_id else None
     version = None
     inventory_item = None
+    installer_upload = None
     if body.action == "INSTALL":
-        if package is not None:
+        if body.installer_file_id is not None:
+            installer_upload = db.get(FileUpload, body.installer_file_id)
+            if (installer_upload is None or installer_upload.status != "UPLOADED"
+                    or _is_expired(installer_upload.expires_at, now_utc())
+                    or Path(installer_upload.original_filename).suffix.lower() not in {".exe", ".msi"}
+                    or not installer_upload.sha256 or len(installer_upload.sha256) != 64):
+                raise HTTPException(status_code=409, detail={"code": "installer_file_unavailable",
+                    "message": "This uploaded installer is unavailable or expired. Upload it again."})
+            package_id, manager, source = f"upload-{installer_upload.id.hex}", "GUI", "UPLOADED_INSTALLER"
+        elif package is not None:
             if not package.approved:
                 raise HTTPException(status_code=409, detail={"code": "package_not_approved", "message": "Select an approved catalog package"})
             if package.package_manager == "CHOCO" and not choco_source_configured:
@@ -178,7 +189,7 @@ def create_software_job(db: Session, device_id: UUID, requested_by: UUID, body: 
             "publisher": inventory_item.publisher, "architecture": inventory_item.architecture,
             "installation_scope": inventory_item.installation_scope}, separators=(",", ":"))
     if body.action == "INSTALL" and manager == "GUI":
-        upload = db.get(FileUpload, package.installer_file_id)
+        upload = installer_upload or db.get(FileUpload, package.installer_file_id)
         delivery_expiry = min(upload.expires_at, job.expires_at)
         db.add(FileDelivery(id=uuid4(), file_upload_id=upload.id, device_id=device_id,
             requested_by=requested_by, software_job_id=job.id, status="PENDING", attempts=0,
@@ -239,7 +250,7 @@ def record_software_job_event(db: Session, device_id: UUID, sequence: int, event
         if job.status != "RUNNING":
             db.commit()
             return {"accepted": False, "reason": "invalid_job_state", "status": job.status}, False
-        job.status = "SUCCEEDED" if payload.result_code == "verified_success" else "FAILED"
+        job.status = "SUCCEEDED" if payload.result_code in {"verified_success", "ui_completed"} else "FAILED"
         job.completed_at = now
         job.progress_percent = 100 if job.status == "SUCCEEDED" else job.progress_percent
         job.result_code = payload.result_code
@@ -295,12 +306,20 @@ def job_offer_payload(job: SoftwareJob, application) -> dict:
     if job.package_manager == "GUI":
         if job.gui_target_json:
             payload["gui_target"] = json.loads(job.gui_target_json)
-        if job.action == "INSTALL" and job.catalog_package_id:
+        if job.action == "INSTALL":
             with application.state.session_factory() as db:
-                package = db.get(SoftwareCatalogPackage, job.catalog_package_id)
-                upload = db.get(FileUpload, package.installer_file_id) if package and package.installer_file_id else None
+                delivery = db.scalar(select(FileDelivery).where(FileDelivery.software_job_id == job.id))
+                upload = db.get(FileUpload, delivery.file_upload_id) if delivery else None
                 if upload is not None:
                     payload["installer_filename"] = upload.original_filename
+                    payload["installer_sha256"] = upload.sha256
+                package = db.get(SoftwareCatalogPackage, job.catalog_package_id) if job.catalog_package_id else None
+                if package is not None:
+                    payload["gui_package_identity"] = {"display_name": package.display_name,
+                        "publisher": package.publisher}
+                elif upload is not None:
+                    payload["gui_package_identity"] = {"display_name": Path(upload.original_filename).stem,
+                        "publisher": None, "verify_inventory": False}
     return payload
 
 

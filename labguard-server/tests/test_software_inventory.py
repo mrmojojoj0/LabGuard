@@ -12,6 +12,7 @@ from labguard_server.models import (AuditEvent, Device, DeviceTicket, SoftwareIn
     SoftwareInventoryItem, now_utc)
 from labguard_server.schemas import SoftwareInventoryBatchIn, SoftwareInventoryEntryIn
 from labguard_server.security import digest
+from labguard_server.live_software_inventory import status as live_inventory_status
 from labguard_server.software_inventory import (device_software_items, global_software_list,
     inventory_status, record_software_inventory_batch, software_summary)
 from tests.conftest import login
@@ -118,6 +119,15 @@ def test_unchanged_report_refreshes_health_without_resending_items(client):
         assert inventory_status(db, device_id)["status"] == "UNCHANGED"
         assert db.scalar(select(SoftwareInventoryCollection).where(SoftwareInventoryCollection.device_id == device_id,
             SoftwareInventoryCollection.status == "UNCHANGED")) is not None
+
+
+def test_live_inventory_status_accepts_datetime_from_unchanged_heartbeat():
+    device_id = uuid4()
+    cache = {str(device_id): {"items": [], "completed_at": datetime.now(UTC),
+        "status": "UNCHANGED", "last_attempt_status": "UNCHANGED"}}
+    result = live_inventory_status(cache, device_id)
+    assert result["status"] == "UNCHANGED"
+    assert result["stale"] is False
 
 
 def test_inventory_source_provenance_survives_database_and_api_serialization(client):

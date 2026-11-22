@@ -8,7 +8,7 @@ from sqlalchemy import create_engine, inspect
 from sqlalchemy import select
 
 from labguard_client.identity import DeviceIdentity
-from labguard_server.models import AuditEvent, SoftwareInventoryItem, SoftwareJob
+from labguard_server.models import AuditEvent, FileDelivery, SoftwareInventoryItem, SoftwareJob
 from labguard_server.schemas import SoftwareJobEventIn
 from labguard_server.software_jobs import dispatch_software_job, record_software_job_event
 from tests.conftest import login
@@ -93,6 +93,29 @@ def test_catalog_review_authorization_and_queued_job_audit(client):
         audit = db.scalar(select(AuditEvent).where(AuditEvent.action == "software.job_requested"))
         assert persisted is not None and audit is not None
         assert audit.target_id == body["id"]
+
+
+def test_uploaded_gui_installer_can_be_queued_without_catalog_approval(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "profile"))
+    device_id = enrolled_device(client, "UPLOADED-GUI-PC")
+    csrf = login(client)
+    uploaded = client.post("/api/v1/files/upload", headers={"X-CSRF-Token": csrf},
+        files={"files": ("My Installer.exe", b"MZ test installer", "application/octet-stream")})
+    assert uploaded.status_code == 200, uploaded.text
+    file_id = uploaded.json()[0]["id"]
+
+    queued = client.post(f"/api/v1/devices/{device_id}/software/jobs", headers={"X-CSRF-Token": csrf},
+        json={"action": "INSTALL", "installer_file_id": file_id})
+
+    assert queued.status_code == 202, queued.text
+    body = queued.json()
+    assert body["package_manager"] == "GUI"
+    assert body["catalog_package_id"] is None
+    with client.app.state.session_factory() as db:
+        job = db.get(SoftwareJob, UUID(body["id"]))
+        delivery = db.scalar(select(FileDelivery).where(FileDelivery.software_job_id == job.id))
+        assert job.package_manager == "GUI" and job.source == "UPLOADED_INSTALLER"
+        assert delivery is not None and str(delivery.file_upload_id) == file_id
 
 
 def test_job_rejects_unapproved_package_and_invalid_identifiers(client):

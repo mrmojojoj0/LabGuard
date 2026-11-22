@@ -72,6 +72,9 @@ export const softwareApi = {
     action: "INSTALL"; catalog_package_id: string; installation_scope?: "MACHINE" | "USER";
     version?: string; expires_in_seconds?: number;
   } | {
+    action: "INSTALL"; installer_file_id: string; installation_scope?: "MACHINE" | "USER";
+    expires_in_seconds?: number;
+  } | {
     action: "UNINSTALL"; inventory_item_id: string; catalog_package_id?: string;
     installation_scope?: "MACHINE" | "USER"; expires_in_seconds?: number;
   }) => api<SoftwareJob>(`/devices/${deviceId}/software/jobs`, json("POST", body)),

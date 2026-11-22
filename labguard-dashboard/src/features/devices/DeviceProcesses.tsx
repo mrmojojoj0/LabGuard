@@ -226,7 +226,7 @@ export function DeviceProcesses({ deviceId, totalMemoryBytes }: { deviceId: stri
       <table className="w-full min-w-[900px] text-left text-[10px]">
         <thead><tr className="border-b border-[var(--color-border)] text-[var(--color-muted)]">
           <th className="p-2">{sortHeading("pid", "PID")}</th><th className="p-2">{sortHeading("name", "Name")}</th><th className="p-2">{sortHeading("username", "Username")}</th>
-          <th className="p-2">{sortHeading("cpu", "CPU")}</th><th className="p-2">{sortHeading("memory", "Private memory")}</th><th className="p-2">{sortHeading("executable", "Executable path")}</th>
+          <th className="p-2">{sortHeading("cpu", "CPU")}</th><th className="p-2">{sortHeading("memory", "Memory")}</th><th className="p-2">{sortHeading("executable", "Executable path")}</th>
           <th className="p-2">Actions</th>
         </tr></thead>
         <tbody>{groups.flatMap((group) => {

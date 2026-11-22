@@ -27,14 +27,24 @@ is missing, return empty targets so the server rejects the request. installation
 is MACHINE or USER. This output is a proposal and is revalidated by the server."""
 GUI_PROMPT = """Choose one safe GUI action for the current approved installer/uninstaller page.
 Return JSON fields kind, control_id, control_type, label, reason. kind is CLICK or MANUAL.
-Only click an enabled Button whose label is exactly one of Next, Continue, Proceed,
-Install, Install now, Start installation, Uninstall, Finish, Done, or Complete.
+Only click an enabled Button whose label, after trimming whitespace, case and a trailing
+wizard decoration such as > or ..., is appropriate to the operation. Return the exact
+visible label and exact control_id from the observation:
+for INSTALL use Next, Continue, Proceed, Install, Install now, Start installation,
+Finish, Done, or Complete; for UNINSTALL use Next, Continue, Proceed, Uninstall,
+Finish, Done, or Complete.
 Never click license/consent, UAC/security, Yes/OK, Cancel, Back, Repair, Restart,
 Reboot, Remove, or any other ambiguous/destructive control. If uncertain, return
 kind MANUAL and null control_id/control_type/label. Never infer success from a click."""
-SAFE_BUTTON_LABELS = {"next", "continue", "proceed", "install", "install now",
-    "start installation", "uninstall", "finish", "done", "complete"}
+SAFE_INSTALL_BUTTON_LABELS = {"next", "continue", "proceed", "install", "install now",
+    "start installation", "finish", "done", "complete"}
+SAFE_UNINSTALL_BUTTON_LABELS = {"next", "continue", "proceed", "uninstall", "finish", "done", "complete"}
 GUI_ACTION_TTL = timedelta(days=180)
+
+
+def _normalized_gui_button_label(value: str) -> str:
+    label = re.sub(r"\s+", " ", value.replace("&", "")).strip().casefold()
+    return re.sub(r"\s*(?:>+|\.{3}|…)\s*$", "", label).strip()
 
 
 def normalize_command(value: str) -> str:
@@ -94,8 +104,26 @@ def preview_software_command(db: Session, admin_id: UUID, settings, command: str
             raw = chat_json(settings, system=COMMAND_PROMPT, user=command)
             parsed = SoftwareCommandIntent.model_validate(raw)
         except LLMUnavailable as exc:
+            code = str(exc)
+            provider_status = code.removeprefix("llm_provider_http_")
+            provider_messages = {
+                "400": "Gemini rejected the request. Check that the configured model supports the OpenAI-compatible chat endpoint.",
+                "401": "Gemini rejected the API key. Check LLM_API_KEY in the server .env file.",
+                "403": "Gemini denied access. Check API enablement, key restrictions, and quota or billing access.",
+                "404": "Gemini could not find the endpoint or model. Check LLM_BASE_URL and LLM_MODEL.",
+                "429": "Gemini rate limit or quota was reached. Check Google AI Studio usage limits and retry later.",
+            }
+            if code == "llm_not_configured":
+                message = "Configure LLM_BASE_URL and LLM_MODEL in the server .env file."
+            elif code == "llm_provider_timeout":
+                message = "Gemini did not respond before the configured timeout."
+            elif code == "llm_provider_connection_failed":
+                message = "The LabGuard server could not connect to Gemini. Check server network access."
+            else:
+                message = provider_messages.get(provider_status,
+                    "Gemini could not interpret the request. Check its API status and server LLM configuration.")
             raise HTTPException(status_code=503, detail={"code": str(exc),
-                "message": "The command could not be interpreted. Select software and targets manually or check the LLM configuration."}) from exc
+                "message": message + " You can also select software and targets manually."}) from exc
         except Exception as exc:
             raise HTTPException(status_code=422, detail={"code": "invalid_llm_command",
                 "message": "The LLM response was incomplete or invalid; no job was created."}) from exc
@@ -187,14 +215,15 @@ def _validate_gui_action(raw: dict, observation: GuiObservationIn) -> dict | Non
     if (raw.get("kind") != "CLICK" or not isinstance(raw.get("control_id"), str)
             or raw.get("control_type") != "Button" or not isinstance(raw.get("label"), str)):
         return None
-    label = re.sub(r"\s+", " ", raw["label"]).strip().casefold()
-    if label not in SAFE_BUTTON_LABELS:
+    label = _normalized_gui_button_label(raw["label"])
+    allowed = SAFE_INSTALL_BUTTON_LABELS if observation.operation == "INSTALL" else SAFE_UNINSTALL_BUTTON_LABELS
+    if label not in allowed:
         return None
     controls = [item for item in observation.controls if item.control_id == raw["control_id"]]
     if len(controls) != 1:
         return None
     control = controls[0]
-    actual_label = re.sub(r"\s+", " ", control.label).strip().casefold()
+    actual_label = _normalized_gui_button_label(control.label)
     if control.control_type != "Button" or not control.enabled or actual_label != label:
         return None
     return {"kind": "CLICK", "control_id": control.control_id,
@@ -223,9 +252,9 @@ def decide_gui_action(db: Session, settings, observation: GuiObservationIn) -> d
     try:
         raw = chat_json(settings, system=GUI_PROMPT,
             user=json.dumps(context, ensure_ascii=False, separators=(",", ":")))
-    except LLMUnavailable:
+    except LLMUnavailable as exc:
         return {"fingerprint": fingerprint, "action": {"kind": "MANUAL",
-            "reason": "llm_unavailable"}, "reused": False}
+            "reason": str(exc)[:64]}, "reused": False}
     validated = _validate_gui_action(raw, observation)
     if validated is None:
         return {"fingerprint": fingerprint, "action": {"kind": "MANUAL",

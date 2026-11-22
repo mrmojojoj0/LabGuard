@@ -2,13 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Loading, Panel, PanelTitle, QueryError } from "../../components/ui";
 import { useToast } from "../../components/Toast";
-import type { SoftwareCatalogPackage, WingetDiscoveryResult } from "../../lib/types";
+import type { FileUploadRecord, SoftwareCatalogPackage, WingetDiscoveryResult } from "../../lib/types";
 import { softwareApi } from "./api";
+import { filesApi } from "../files/api";
 import { displayJobProgressMessage } from "./jobProgress";
 
 type Selection =
   | { kind: "WINGET"; pkg: WingetDiscoveryResult }
-  | { kind: "CHOCO"; pkg: SoftwareCatalogPackage };
+  | { kind: "CHOCO" | "GUI"; pkg: SoftwareCatalogPackage }
+  | { kind: "UPLOAD"; file: FileUploadRecord };
 
 const inputClass = "h-9 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[10px] text-[var(--color-foreground)]";
 
@@ -18,6 +20,7 @@ export function DeviceSoftwareInstaller({ deviceId }: { deviceId: string }) {
   const [query, setQuery] = useState("");
   const [searchedQuery, setSearchedQuery] = useState("");
   const [scope, setScope] = useState<"MACHINE" | "USER">("MACHINE");
+  const [installerFileId, setInstallerFileId] = useState("");
   const [selection, setSelection] = useState<Selection | null>(null);
   const [submittedJobId, setSubmittedJobId] = useState<string | null>(null);
   const refreshHandled = useRef(false);
@@ -29,6 +32,9 @@ export function DeviceSoftwareInstaller({ deviceId }: { deviceId: string }) {
     queryKey: ["software-catalog", "approved-chocolatey"],
     queryFn: () => softwareApi.catalog({ package_manager: "CHOCO", approved: true }),
   });
+  const uploadedFiles = useQuery({ queryKey: ["files"], queryFn: filesApi.list });
+  const availableInstallers = (uploadedFiles.data ?? []).filter((file) => file.status === "UPLOADED"
+    && /\.(exe|msi)$/i.test(file.original_filename) && Date.parse(file.expires_at) > Date.now());
   const details = useQuery({
     queryKey: ["winget-package-details", selection?.kind === "WINGET" ? selection.pkg.package_id : null],
     queryFn: () => softwareApi.wingetPackageDetails((selection as Extract<Selection, { kind: "WINGET" }>).pkg.package_id),
@@ -41,18 +47,19 @@ export function DeviceSoftwareInstaller({ deviceId }: { deviceId: string }) {
     refetchInterval: 3000,
   });
   const createJob = useMutation({
-    mutationFn: () => selection?.kind === "CHOCO"
-      ? softwareApi.createJob(deviceId, { action: "INSTALL", catalog_package_id: selection.pkg.id, installation_scope: "MACHINE" })
-      : softwareApi.createJob(deviceId, {
-        action: "INSTALL",
-        package_manager: "WINGET",
-        package_id: selection!.pkg.package_id,
-        source: "winget",
-        installation_scope: scope,
-        ...((selection as Extract<Selection, { kind: "WINGET" }>).pkg.version
-          ? { version: (selection as Extract<Selection, { kind: "WINGET" }>).pkg.version! }
-          : {}),
-      }),
+    mutationFn: () => {
+      if (!selection) throw new Error("Choose an installer first.");
+      if (selection.kind === "UPLOAD") return softwareApi.createJob(deviceId, {
+        action: "INSTALL", installer_file_id: selection.file.id,
+      });
+      if (selection.kind === "WINGET") return softwareApi.createJob(deviceId, {
+        action: "INSTALL", package_manager: "WINGET", package_id: selection.pkg.package_id,
+        source: "winget", installation_scope: scope,
+        ...(selection.pkg.version ? { version: selection.pkg.version } : {}),
+      });
+      return softwareApi.createJob(deviceId, { action: "INSTALL", catalog_package_id: selection.pkg.id,
+        installation_scope: selection.kind === "GUI" ? scope : "MACHINE" });
+    },
     onSuccess: (job) => {
       refreshHandled.current = false;
       setSubmittedJobId(job.id);
@@ -69,7 +76,7 @@ export function DeviceSoftwareInstaller({ deviceId }: { deviceId: string }) {
       refreshHandled.current = true;
       void softwareApi.refresh(deviceId).then(() => {
         void qc.invalidateQueries({ queryKey: ["device-software", deviceId] });
-        toast("Installation verified; inventory refresh requested.");
+        toast("Installation complete; inventory refresh requested.");
       }).catch((error: Error) => toast(`Installed, but inventory refresh failed. ${error.message}`, "error"));
     }
   }, [submittedJob?.status, deviceId, qc, toast]);
@@ -77,7 +84,7 @@ export function DeviceSoftwareInstaller({ deviceId }: { deviceId: string }) {
   return <>
     <Panel className="mb-4">
       <PanelTitle>Install software on this device</PanelTitle>
-      <p className="mb-2 text-[9px] text-[var(--color-muted)]">Search the fixed WinGet community source, or choose an existing approved Chocolatey package.</p>
+      <p className="mb-2 text-[9px] text-[var(--color-muted)]">Search WinGet, use an approved Chocolatey package, or install an uploaded installer directly.</p>
       <form className="my-3 flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); setSearchedQuery(query.trim()); search.mutate(query.trim()); }}>
         <input className={`${inputClass} min-w-64 flex-1`} aria-label="Device WinGet search" placeholder="Search package name" value={query} onChange={(event) => setQuery(event.target.value)} maxLength={128} required />
         <Button disabled={!query.trim() || search.isPending}>{search.isPending ? "Searching…" : "Search WinGet"}</Button>
@@ -97,23 +104,41 @@ export function DeviceSoftwareInstaller({ deviceId }: { deviceId: string }) {
           <Button onClick={() => setSelection({ kind: "CHOCO", pkg })}>Install Chocolatey package</Button>
         </div>)}
       </div> : <p className="text-[9px] text-[var(--color-muted)]">No approved Chocolatey packages are available.</p>}
+      <div className="mt-3 border-t border-[var(--color-border)] pt-3">
+        <h3 className="mb-2 text-[10px] font-semibold text-[var(--color-foreground)]">Uploaded installers</h3>
+        <p className="mb-2 text-[9px] text-[var(--color-muted)]">Select an uploaded .exe or .msi. No catalog entry or approval is needed.</p>
+        {uploadedFiles.isError && <QueryError error={uploadedFiles.error} />}
+        {uploadedFiles.isLoading ? <Loading label="Loading uploaded files..." /> : <div className="flex flex-wrap gap-2">
+          <select className={inputClass} aria-label="Uploaded installer file" value={installerFileId} onChange={(event) => setInstallerFileId(event.target.value)}>
+            <option value="">Select uploaded installer</option>
+            {availableInstallers.map((file) => <option key={file.id} value={file.id}>{file.original_filename}</option>)}
+          </select>
+          <Button disabled={!availableInstallers.some((file) => file.id === installerFileId)} onClick={() => {
+            const file = availableInstallers.find((item) => item.id === installerFileId);
+            if (file) setSelection({ kind: "UPLOAD", file });
+          }}>Install uploaded file</Button>
+        </div>}
+        {!uploadedFiles.isLoading && !uploadedFiles.isError && availableInstallers.length === 0 && <p className="text-[9px] text-[var(--color-muted)]">No unexpired uploaded .exe or .msi files are available. Upload one in File uploads.</p>}
+        <p className="mt-2 text-[9px] text-[var(--color-muted)]">The installer runs in the signed-in user's desktop session. Unsupported wizard pages stop for manual review.</p>
+      </div>
     </Panel>
     <Panel className="mb-4">
       <PanelTitle>Recent jobs for this device</PanelTitle>
       {jobs.isError && <QueryError error={jobs.error} />}
       {jobs.isLoading ? <Loading label="Loading device software jobs…" /> : !jobs.data?.items.length ? <p className="pt-2 text-[10px] text-[var(--color-muted)]">No software jobs for this device.</p> : <div className="divide-y divide-[var(--color-border)]">
         {jobs.data.items.slice(0, 5).map((job) => <div className="flex flex-wrap justify-between gap-2 py-2 text-[10px]" key={job.id}>
-          <span className="font-semibold text-[var(--color-foreground)]">{job.action} {job.package_id}</span>
+          <span className="font-semibold text-[var(--color-foreground)]">{job.action} {job.source === "UPLOADED_INSTALLER" ? "uploaded installer" : job.package_id}</span>
           <span className="text-[var(--color-muted)]">{job.status} · {job.progress_percent}%{displayJobProgressMessage(job.status, job.progress_message) ? ` · ${displayJobProgressMessage(job.status, job.progress_message)}` : ""}{job.error_message ? ` · ${job.error_message}` : job.status === "SUCCEEDED" ? ` · ${job.result_summary ?? ""}` : ""}</span>
+          {job.status === "FAILED" && job.result_summary && <span className="basis-full text-[var(--color-muted)]">{job.result_summary}</span>}
         </div>)}
       </div>}
     </Panel>
     {selection && <div className="fixed inset-0 z-[100] grid place-items-center bg-slate-950/45 p-4" role="presentation">
       <section className="w-full max-w-lg rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-2xl" role="alertdialog" aria-modal="true" aria-labelledby="device-install-title">
         <h2 id="device-install-title" className="text-lg font-bold text-[var(--color-foreground)]">Confirm installation</h2>
-        {selection.kind === "WINGET" && details.isLoading ? <Loading label="Verifying exact WinGet package…" /> : selection.kind === "WINGET" && details.isError ? <QueryError error={details.error} /> : <>
-          <p className="my-3 text-[11px] text-[var(--color-muted)]">{selection.kind === "WINGET" ? details.data?.display_name : selection.pkg.display_name} · {selection.pkg.package_id} · {selection.kind === "WINGET" ? selection.pkg.version || details.data?.version || "latest" : selection.pkg.version_policy} · {selection.kind === "WINGET" ? details.data?.publisher || "Publisher unavailable" : selection.pkg.publisher || "Publisher unavailable"}</p>
-          {selection.kind === "WINGET" ? <label className="text-[10px] text-[var(--color-muted)]">Installation scope <select aria-label="Device installation scope" className={`${inputClass} ml-2`} value={scope} onChange={(event) => setScope(event.target.value as "MACHINE" | "USER")}><option value="MACHINE">Machine</option><option value="USER">Current user (foreground agent only)</option></select></label> : <p className="text-[10px] text-[var(--color-muted)]">Installation scope: machine</p>}
+        {selection.kind === "WINGET" && details.isLoading ? <Loading label="Verifying exact WinGet package?" /> : selection.kind === "WINGET" && details.isError ? <QueryError error={details.error} /> : <>
+          <p className="my-3 text-[11px] text-[var(--color-muted)]">{selection.kind === "UPLOAD" ? selection.file.original_filename : selection.kind === "WINGET" ? `${details.data?.display_name} ? ${selection.pkg.package_id} ? ${selection.pkg.version || details.data?.version || "latest"}` : `${selection.pkg.display_name} ? ${selection.pkg.package_id} ? ${selection.pkg.version_policy}`}</p>
+          {selection.kind === "WINGET" ? <label className="text-[10px] text-[var(--color-muted)]">Installation scope <select aria-label="Device installation scope" className={`${inputClass} ml-2`} value={scope} onChange={(event) => setScope(event.target.value as "MACHINE" | "USER")}><option value="MACHINE">Machine</option><option value="USER">Current user (foreground agent only)</option></select></label> : <p className="text-[10px] text-[var(--color-muted)]">Installation scope: {selection.kind === "UPLOAD" ? "signed-in user session; machine changes may prompt for UAC" : selection.kind === "GUI" ? scope : "machine"}</p>}
         </>}
         {createJob.isError && <div role="alert" className="mt-3 text-[10px] text-red-700">{createJob.error.message}</div>}
         <div className="mt-5 flex justify-end gap-2"><Button disabled={createJob.isPending} onClick={() => setSelection(null)}>Cancel</Button><Button className="bg-[var(--color-primary)] text-white" disabled={(selection.kind === "WINGET" && (details.isLoading || details.isError)) || createJob.isPending} onClick={() => createJob.mutate()}>{createJob.isPending ? "Submitting…" : "Confirm installation"}</Button></div>
