@@ -92,6 +92,7 @@ def chat_json(settings, *, system: str, user: str) -> dict:
         candidate = candidate.removeprefix("```").removeprefix("json").strip()
         if candidate.endswith("```"):
             candidate = candidate[:-3].strip()
+    print(f"LLM response ({settings.llm_model}): {candidate[:MAX_RESPONSE_BYTES]}", flush=True)
     try:
         result = json.loads(candidate)
     except json.JSONDecodeError:

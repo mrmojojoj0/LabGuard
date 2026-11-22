@@ -1758,3 +1758,306 @@ TimeoutError: timed out
 2026-11-22 07:46:58,804 | WARNING | No GUI click selected window='' reason='llm_provider_http_429' buttons=[]
 2026-11-22 07:46:58,804 | INFO | Installer page text: 
 2026-11-22 07:46:58,804 | INFO | No safe GUI action; rechecking page in 10 seconds (retry 1/6)
+2026-11-22 09:31:13,715 | ERROR | GUI automation worker failed
+Traceback (most recent call last):
+  File "C:\Users\sakin\Downloads\LabGuard\LabGuard-GUI-Automation.py", line 466, in main
+    result = run_worker(config)
+             ^^^^^^^^^^^^^^^^^^
+  File "C:\Users\sakin\Downloads\LabGuard\LabGuard-GUI-Automation.py", line 362, in run_worker
+    response = _send_recv(sock, {"type": "observation", "payload": observation})
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\sakin\Downloads\LabGuard\LabGuard-GUI-Automation.py", line 247, in _send_recv
+    chunk = sock.recv(4096)
+            ^^^^^^^^^^^^^^^
+TimeoutError: timed out
+2026-11-22 09:34:38,427 | WARNING | No GUI click selected window='' reason='unsupported_or_ambiguous_page' buttons=[]
+2026-11-22 09:34:38,427 | INFO | Installer page text: 
+2026-11-22 09:34:38,427 | INFO | No safe GUI action; rechecking page in 10 seconds (retry 1/6)
+2026-11-22 09:34:49,495 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='llm_provider_http_429' buttons=['Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:34:49,495 | INFO | Installer page text: Nullsoft Install System v3.11 | Welcome to CodeBlocks Setup | Setup will guide you through the installation of CodeBlocks. It is recommended that you close all other applications before starting Setup. This will make it possible to update relevant system files without having to reboot your computer. Click Next to continue.
+2026-11-22 09:34:49,495 | INFO | No safe GUI action; rechecking page in 10 seconds (retry 1/6)
+2026-11-22 09:35:02,406 | INFO | Clicked validated control Next > (c0)
+2026-11-22 09:35:04,015 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='llm_provider_http_429' buttons=['< Back', 'I Agree', 'Cancel', 'Line up', 'Page down', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:35:04,015 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | License Agreement | Please review the license terms before installing CodeBlocks. | Press Page Down to see the rest of the agreement. | If you accept the terms of the agreement, click I Agree to continue. You must accept the agreement to install CodeBlocks.
+2026-11-22 09:35:04,015 | INFO | No safe GUI action; rechecking page in 10 seconds (retry 1/6)
+2026-11-22 09:35:15,141 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='llm_provider_http_429' buttons=['< Back', 'I Agree', 'Cancel', 'Line up', 'Page down', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:35:15,141 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | License Agreement | Please review the license terms before installing CodeBlocks. | Press Page Down to see the rest of the agreement. | If you accept the terms of the agreement, click I Agree to continue. You must accept the agreement to install CodeBlocks.
+2026-11-22 09:35:15,141 | INFO | No safe GUI action; rechecking page in 10 seconds (retry 2/6)
+2026-11-22 09:35:26,157 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='llm_provider_http_429' buttons=['< Back', 'I Agree', 'Cancel', 'Line up', 'Page down', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:35:26,157 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | License Agreement | Please review the license terms before installing CodeBlocks. | Press Page Down to see the rest of the agreement. | If you accept the terms of the agreement, click I Agree to continue. You must accept the agreement to install CodeBlocks.
+2026-11-22 09:35:26,157 | INFO | No safe GUI action; rechecking page in 10 seconds (retry 3/6)
+2026-11-22 09:35:46,219 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='llm_provider_http_429' buttons=['< Back', 'I Agree', 'Cancel', 'Line up', 'Page down', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:35:46,219 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | License Agreement | Please review the license terms before installing CodeBlocks. | Press Page Down to see the rest of the agreement. | If you accept the terms of the agreement, click I Agree to continue. You must accept the agreement to install CodeBlocks.
+2026-11-22 09:35:46,235 | INFO | No safe GUI action; rechecking page in 10 seconds (retry 4/6)
+2026-11-22 09:35:57,364 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='llm_provider_http_429' buttons=['< Back', 'I Agree', 'Cancel', 'Line up', 'Page down', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:35:57,364 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | License Agreement | Please review the license terms before installing CodeBlocks. | Press Page Down to see the rest of the agreement. | If you accept the terms of the agreement, click I Agree to continue. You must accept the agreement to install CodeBlocks.
+2026-11-22 09:35:57,364 | INFO | No safe GUI action; rechecking page in 10 seconds (retry 5/6)
+2026-11-22 09:36:08,435 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='llm_provider_http_429' buttons=['< Back', 'I Agree', 'Cancel', 'Line up', 'Page down', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:36:08,437 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | License Agreement | Please review the license terms before installing CodeBlocks. | Press Page Down to see the rest of the agreement. | If you accept the terms of the agreement, click I Agree to continue. You must accept the agreement to install CodeBlocks.
+2026-11-22 09:36:08,437 | INFO | No safe GUI action; rechecking page in 10 seconds (retry 6/6)
+2026-11-22 09:36:19,568 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='llm_provider_http_429' buttons=['< Back', 'I Agree', 'Cancel', 'Line up', 'Page down', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:36:19,568 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | License Agreement | Please review the license terms before installing CodeBlocks. | Press Page Down to see the rest of the agreement. | If you accept the terms of the agreement, click I Agree to continue. You must accept the agreement to install CodeBlocks.
+2026-11-22 09:36:37,101 | WARNING | No GUI click selected window='_sp' reason='llm_provider_http_429' buttons=[]
+2026-11-22 09:36:37,109 | INFO | Installer page text: 
+2026-11-22 09:36:37,109 | INFO | No safe GUI action; rechecking page in 10 seconds (retry 1/6)
+2026-11-22 09:36:48,292 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='llm_provider_http_429' buttons=['Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:36:48,292 | INFO | Installer page text: Nullsoft Install System v3.11 | Welcome to CodeBlocks Setup | Setup will guide you through the installation of CodeBlocks. It is recommended that you close all other applications before starting Setup. This will make it possible to update relevant system files without having to reboot your computer. Click Next to continue.
+2026-11-22 09:36:48,292 | INFO | No safe GUI action; rechecking page in 10 seconds (retry 1/6)
+2026-11-22 09:36:59,382 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='llm_provider_http_429' buttons=['Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:36:59,382 | INFO | Installer page text: Nullsoft Install System v3.11 | Welcome to CodeBlocks Setup | Setup will guide you through the installation of CodeBlocks. It is recommended that you close all other applications before starting Setup. This will make it possible to update relevant system files without having to reboot your computer. Click Next to continue.
+2026-11-22 09:36:59,382 | INFO | No safe GUI action; rechecking page in 10 seconds (retry 2/6)
+2026-11-22 09:37:10,300 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='llm_provider_http_429' buttons=['Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:37:10,300 | INFO | Installer page text: Nullsoft Install System v3.11 | Welcome to CodeBlocks Setup | Setup will guide you through the installation of CodeBlocks. It is recommended that you close all other applications before starting Setup. This will make it possible to update relevant system files without having to reboot your computer. Click Next to continue.
+2026-11-22 09:37:10,300 | INFO | No safe GUI action; rechecking page in 10 seconds (retry 3/6)
+2026-11-22 09:37:21,544 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='llm_provider_http_429' buttons=['Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:37:21,544 | INFO | Installer page text: Nullsoft Install System v3.11 | Welcome to CodeBlocks Setup | Setup will guide you through the installation of CodeBlocks. It is recommended that you close all other applications before starting Setup. This will make it possible to update relevant system files without having to reboot your computer. Click Next to continue.
+2026-11-22 09:37:21,544 | INFO | No safe GUI action; rechecking page in 10 seconds (retry 4/6)
+2026-11-22 09:37:32,451 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='llm_provider_http_429' buttons=['Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:37:32,451 | INFO | Installer page text: Nullsoft Install System v3.11 | Welcome to CodeBlocks Setup | Setup will guide you through the installation of CodeBlocks. It is recommended that you close all other applications before starting Setup. This will make it possible to update relevant system files without having to reboot your computer. Click Next to continue.
+2026-11-22 09:37:32,451 | INFO | No safe GUI action; rechecking page in 10 seconds (retry 5/6)
+2026-11-22 09:37:43,557 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='llm_provider_http_429' buttons=['Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:37:43,557 | INFO | Installer page text: Nullsoft Install System v3.11 | Welcome to CodeBlocks Setup | Setup will guide you through the installation of CodeBlocks. It is recommended that you close all other applications before starting Setup. This will make it possible to update relevant system files without having to reboot your computer. Click Next to continue.
+2026-11-22 09:37:43,557 | INFO | No safe GUI action; rechecking page in 10 seconds (retry 6/6)
+2026-11-22 09:37:54,593 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='llm_provider_http_429' buttons=['Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:37:54,593 | INFO | Installer page text: Nullsoft Install System v3.11 | Welcome to CodeBlocks Setup | Setup will guide you through the installation of CodeBlocks. It is recommended that you close all other applications before starting Setup. This will make it possible to update relevant system files without having to reboot your computer. Click Next to continue.
+2026-11-22 09:39:38,617 | WARNING | No GUI click selected window='_sp' reason='llm_provider_http_429' buttons=[]
+2026-11-22 09:39:38,617 | INFO | Installer page text: 
+2026-11-22 09:39:38,619 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 1/6)
+2026-11-22 09:39:44,470 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='llm_provider_http_429' buttons=['Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:39:44,470 | INFO | Installer page text: Nullsoft Install System v3.11 | Welcome to CodeBlocks Setup | Setup will guide you through the installation of CodeBlocks. It is recommended that you close all other applications before starting Setup. This will make it possible to update relevant system files without having to reboot your computer. Click Next to continue.
+2026-11-22 09:39:44,470 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 1/6)
+2026-11-22 09:39:50,407 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='llm_provider_http_429' buttons=['Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:39:50,407 | INFO | Installer page text: Nullsoft Install System v3.11 | Welcome to CodeBlocks Setup | Setup will guide you through the installation of CodeBlocks. It is recommended that you close all other applications before starting Setup. This will make it possible to update relevant system files without having to reboot your computer. Click Next to continue.
+2026-11-22 09:39:50,407 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 2/6)
+2026-11-22 09:39:57,602 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='llm_provider_http_429' buttons=['Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:39:57,602 | INFO | Installer page text: Nullsoft Install System v3.11 | Welcome to CodeBlocks Setup | Setup will guide you through the installation of CodeBlocks. It is recommended that you close all other applications before starting Setup. This will make it possible to update relevant system files without having to reboot your computer. Click Next to continue.
+2026-11-22 09:39:57,602 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 3/6)
+2026-11-22 09:40:03,606 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='llm_provider_http_429' buttons=['Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:40:03,606 | INFO | Installer page text: Nullsoft Install System v3.11 | Welcome to CodeBlocks Setup | Setup will guide you through the installation of CodeBlocks. It is recommended that you close all other applications before starting Setup. This will make it possible to update relevant system files without having to reboot your computer. Click Next to continue.
+2026-11-22 09:40:03,606 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 4/6)
+2026-11-22 09:40:09,517 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='llm_provider_http_429' buttons=['Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:40:09,517 | INFO | Installer page text: Nullsoft Install System v3.11 | Welcome to CodeBlocks Setup | Setup will guide you through the installation of CodeBlocks. It is recommended that you close all other applications before starting Setup. This will make it possible to update relevant system files without having to reboot your computer. Click Next to continue.
+2026-11-22 09:40:09,517 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 5/6)
+2026-11-22 09:40:15,548 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='llm_provider_http_429' buttons=['Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:40:15,548 | INFO | Installer page text: Nullsoft Install System v3.11 | Welcome to CodeBlocks Setup | Setup will guide you through the installation of CodeBlocks. It is recommended that you close all other applications before starting Setup. This will make it possible to update relevant system files without having to reboot your computer. Click Next to continue.
+2026-11-22 09:40:15,548 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 6/6)
+2026-11-22 09:40:21,463 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='llm_provider_http_429' buttons=['Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:40:21,463 | INFO | Installer page text: Nullsoft Install System v3.11 | Welcome to CodeBlocks Setup | Setup will guide you through the installation of CodeBlocks. It is recommended that you close all other applications before starting Setup. This will make it possible to update relevant system files without having to reboot your computer. Click Next to continue.
+2026-11-22 09:42:47,504 | ERROR | GUI automation worker failed
+Traceback (most recent call last):
+  File "C:\Users\sakin\Downloads\LabGuard\LabGuard-GUI-Automation.py", line 466, in main
+    result = run_worker(config)
+             ^^^^^^^^^^^^^^^^^^
+  File "C:\Users\sakin\Downloads\LabGuard\LabGuard-GUI-Automation.py", line 362, in run_worker
+    response = _send_recv(sock, {"type": "observation", "payload": observation})
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\sakin\Downloads\LabGuard\LabGuard-GUI-Automation.py", line 247, in _send_recv
+    chunk = sock.recv(4096)
+            ^^^^^^^^^^^^^^^
+TimeoutError: timed out
+2026-11-22 09:45:43,679 | WARNING | No GUI click selected window='_sp' reason='llm_provider_http_503' buttons=[]
+2026-11-22 09:45:43,679 | INFO | Installer page text: 
+2026-11-22 09:45:43,679 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 1/6)
+2026-11-22 09:45:54,722 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='llm_provider_http_503' buttons=['Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:45:54,722 | INFO | Installer page text: Nullsoft Install System v3.11 | Welcome to CodeBlocks Setup | Setup will guide you through the installation of CodeBlocks. It is recommended that you close all other applications before starting Setup. This will make it possible to update relevant system files without having to reboot your computer. Click Next to continue.
+2026-11-22 09:45:54,722 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 1/6)
+2026-11-22 09:46:04,585 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='llm_provider_http_503' buttons=['Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:46:04,585 | INFO | Installer page text: Nullsoft Install System v3.11 | Welcome to CodeBlocks Setup | Setup will guide you through the installation of CodeBlocks. It is recommended that you close all other applications before starting Setup. This will make it possible to update relevant system files without having to reboot your computer. Click Next to continue.
+2026-11-22 09:46:04,585 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 2/6)
+2026-11-22 09:46:25,107 | ERROR | GUI automation worker failed
+Traceback (most recent call last):
+  File "C:\Users\sakin\Downloads\LabGuard\LabGuard-GUI-Automation.py", line 466, in main
+    result = run_worker(config)
+             ^^^^^^^^^^^^^^^^^^
+  File "C:\Users\sakin\Downloads\LabGuard\LabGuard-GUI-Automation.py", line 362, in run_worker
+    response = _send_recv(sock, {"type": "observation", "payload": observation})
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\sakin\Downloads\LabGuard\LabGuard-GUI-Automation.py", line 247, in _send_recv
+    chunk = sock.recv(4096)
+            ^^^^^^^^^^^^^^^
+TimeoutError: timed out
+2026-11-22 09:52:44,859 | WARNING | No GUI click selected window='_sp' reason='unsupported_or_ambiguous_page' buttons=[]
+2026-11-22 09:52:44,859 | INFO | Installer page text: 
+2026-11-22 09:52:44,859 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 1/6)
+2026-11-22 09:52:53,181 | INFO | Clicked validated control Next > (c0)
+2026-11-22 09:52:56,889 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['< Back', 'I Agree', 'Cancel', 'Line up', 'Page down', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:52:56,889 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | License Agreement | Please review the license terms before installing CodeBlocks. | Press Page Down to see the rest of the agreement. | If you accept the terms of the agreement, click I Agree to continue. You must accept the agreement to install CodeBlocks.
+2026-11-22 09:52:56,889 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 1/6)
+2026-11-22 09:53:05,332 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['< Back', 'I Agree', 'Cancel', 'Line up', 'Page down', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:53:05,332 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | License Agreement | Please review the license terms before installing CodeBlocks. | Press Page Down to see the rest of the agreement. | If you accept the terms of the agreement, click I Agree to continue. You must accept the agreement to install CodeBlocks.
+2026-11-22 09:53:05,332 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 2/6)
+2026-11-22 09:53:13,193 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['< Back', 'I Agree', 'Cancel', 'Line up', 'Page down', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:53:13,195 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | License Agreement | Please review the license terms before installing CodeBlocks. | Press Page Down to see the rest of the agreement. | If you accept the terms of the agreement, click I Agree to continue. You must accept the agreement to install CodeBlocks.
+2026-11-22 09:53:13,195 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 3/6)
+2026-11-22 09:53:22,403 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['< Back', 'I Agree', 'Cancel', 'Line up', 'Page down', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:53:22,403 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | License Agreement | Please review the license terms before installing CodeBlocks. | Press Page Down to see the rest of the agreement. | If you accept the terms of the agreement, click I Agree to continue. You must accept the agreement to install CodeBlocks.
+2026-11-22 09:53:22,403 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 4/6)
+2026-11-22 09:53:31,061 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['< Back', 'I Agree', 'Cancel', 'Line up', 'Page down', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:53:31,061 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | License Agreement | Please review the license terms before installing CodeBlocks. | Press Page Down to see the rest of the agreement. | If you accept the terms of the agreement, click I Agree to continue. You must accept the agreement to install CodeBlocks.
+2026-11-22 09:53:31,061 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 5/6)
+2026-11-22 09:53:40,936 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['< Back', 'I Agree', 'Cancel', 'Line up', 'Page down', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:53:40,936 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | License Agreement | Please review the license terms before installing CodeBlocks. | Press Page Down to see the rest of the agreement. | If you accept the terms of the agreement, click I Agree to continue. You must accept the agreement to install CodeBlocks.
+2026-11-22 09:53:40,936 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 6/6)
+2026-11-22 09:53:48,846 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['< Back', 'I Agree', 'Cancel', 'Line up', 'Page down', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:53:48,846 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | License Agreement | Please review the license terms before installing CodeBlocks. | Press Page Down to see the rest of the agreement. | If you accept the terms of the agreement, click I Agree to continue. You must accept the agreement to install CodeBlocks.
+2026-11-22 09:56:01,659 | WARNING | No GUI click selected window='_sp' reason='unsupported_or_ambiguous_page' buttons=[]
+2026-11-22 09:56:01,659 | INFO | Installer page text: 
+2026-11-22 09:56:01,659 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 1/6)
+2026-11-22 09:56:10,569 | INFO | Clicked validated control Next > (c0)
+2026-11-22 09:56:14,407 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['< Back', 'I Agree', 'Cancel', 'Line up', 'Page down', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:56:14,407 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | License Agreement | Please review the license terms before installing CodeBlocks. | Press Page Down to see the rest of the agreement. | If you accept the terms of the agreement, click I Agree to continue. You must accept the agreement to install CodeBlocks.
+2026-11-22 09:56:14,407 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 1/6)
+2026-11-22 09:56:22,359 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['< Back', 'I Agree', 'Cancel', 'Line up', 'Page down', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:56:22,359 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | License Agreement | Please review the license terms before installing CodeBlocks. | Press Page Down to see the rest of the agreement. | If you accept the terms of the agreement, click I Agree to continue. You must accept the agreement to install CodeBlocks.
+2026-11-22 09:56:22,359 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 2/6)
+2026-11-22 09:56:30,004 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['< Back', 'I Agree', 'Cancel', 'Line up', 'Page down', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:56:30,004 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | License Agreement | Please review the license terms before installing CodeBlocks. | Press Page Down to see the rest of the agreement. | If you accept the terms of the agreement, click I Agree to continue. You must accept the agreement to install CodeBlocks.
+2026-11-22 09:56:30,004 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 3/6)
+2026-11-22 09:56:37,965 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['< Back', 'I Agree', 'Cancel', 'Line up', 'Page down', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:56:37,965 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | License Agreement | Please review the license terms before installing CodeBlocks. | Press Page Down to see the rest of the agreement. | If you accept the terms of the agreement, click I Agree to continue. You must accept the agreement to install CodeBlocks.
+2026-11-22 09:56:37,965 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 4/6)
+2026-11-22 09:56:45,625 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['< Back', 'I Agree', 'Cancel', 'Line up', 'Page down', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:56:45,625 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | License Agreement | Please review the license terms before installing CodeBlocks. | Press Page Down to see the rest of the agreement. | If you accept the terms of the agreement, click I Agree to continue. You must accept the agreement to install CodeBlocks.
+2026-11-22 09:56:45,625 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 5/6)
+2026-11-22 09:56:54,171 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['< Back', 'I Agree', 'Cancel', 'Line up', 'Page down', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:56:54,171 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | License Agreement | Please review the license terms before installing CodeBlocks. | Press Page Down to see the rest of the agreement. | If you accept the terms of the agreement, click I Agree to continue. You must accept the agreement to install CodeBlocks.
+2026-11-22 09:56:54,171 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 6/6)
+2026-11-22 09:57:02,040 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['< Back', 'I Agree', 'Cancel', 'Line up', 'Page down', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:57:02,040 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | License Agreement | Please review the license terms before installing CodeBlocks. | Press Page Down to see the rest of the agreement. | If you accept the terms of the agreement, click I Agree to continue. You must accept the agreement to install CodeBlocks.
+2026-11-22 09:58:01,359 | WARNING | No GUI click selected window='' reason='unsupported_or_ambiguous_page' buttons=[]
+2026-11-22 09:58:01,359 | INFO | Installer page text: 
+2026-11-22 09:58:01,359 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 1/6)
+2026-11-22 09:58:10,247 | INFO | Clicked validated control Next > (c0)
+2026-11-22 09:58:17,468 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['< Back', 'I Agree', 'Cancel', 'Line up', 'Page down', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:58:17,468 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | License Agreement | Please review the license terms before installing CodeBlocks. | Press Page Down to see the rest of the agreement. | If you accept the terms of the agreement, click I Agree to continue. You must accept the agreement to install CodeBlocks.
+2026-11-22 09:58:17,468 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 1/6)
+2026-11-22 09:58:25,811 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['< Back', 'I Agree', 'Cancel', 'Line up', 'Page down', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:58:25,811 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | License Agreement | Please review the license terms before installing CodeBlocks. | Press Page Down to see the rest of the agreement. | If you accept the terms of the agreement, click I Agree to continue. You must accept the agreement to install CodeBlocks.
+2026-11-22 09:58:25,812 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 2/6)
+2026-11-22 09:58:33,940 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['< Back', 'I Agree', 'Cancel', 'Line up', 'Page down', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:58:33,940 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | License Agreement | Please review the license terms before installing CodeBlocks. | Press Page Down to see the rest of the agreement. | If you accept the terms of the agreement, click I Agree to continue. You must accept the agreement to install CodeBlocks.
+2026-11-22 09:58:33,940 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 3/6)
+2026-11-22 09:58:42,163 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['< Back', 'I Agree', 'Cancel', 'Line up', 'Page down', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:58:42,164 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | License Agreement | Please review the license terms before installing CodeBlocks. | Press Page Down to see the rest of the agreement. | If you accept the terms of the agreement, click I Agree to continue. You must accept the agreement to install CodeBlocks.
+2026-11-22 09:58:42,164 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 4/6)
+2026-11-22 09:58:50,624 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['< Back', 'I Agree', 'Cancel', 'Line up', 'Page down', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:58:50,624 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | License Agreement | Please review the license terms before installing CodeBlocks. | Press Page Down to see the rest of the agreement. | If you accept the terms of the agreement, click I Agree to continue. You must accept the agreement to install CodeBlocks.
+2026-11-22 09:58:50,624 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 5/6)
+2026-11-22 09:58:58,744 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['< Back', 'I Agree', 'Cancel', 'Line up', 'Page down', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:58:58,744 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | License Agreement | Please review the license terms before installing CodeBlocks. | Press Page Down to see the rest of the agreement. | If you accept the terms of the agreement, click I Agree to continue. You must accept the agreement to install CodeBlocks.
+2026-11-22 09:58:58,744 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 6/6)
+2026-11-22 09:59:07,123 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['< Back', 'I Agree', 'Cancel', 'Line up', 'Page down', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 09:59:07,123 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | License Agreement | Please review the license terms before installing CodeBlocks. | Press Page Down to see the rest of the agreement. | If you accept the terms of the agreement, click I Agree to continue. You must accept the agreement to install CodeBlocks.
+2026-11-22 10:03:21,570 | WARNING | No GUI click selected window='_sp' reason='unsupported_or_ambiguous_page' buttons=[]
+2026-11-22 10:03:21,570 | INFO | Installer page text: 
+2026-11-22 10:03:21,570 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 1/6)
+2026-11-22 10:03:29,463 | INFO | Clicked validated control Next > (c0)
+2026-11-22 10:03:33,046 | INFO | Clicked validated control I Agree (c1)
+2026-11-22 10:03:38,146 | INFO | Clicked validated control Next > (c1)
+2026-11-22 10:03:42,214 | INFO | Clicked validated control Install (c1)
+2026-11-22 10:03:45,974 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['Yes', 'No', 'Close', '< Back', 'Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 10:03:45,974 | INFO | Installer page text: The target directory does already exist. OK to continue anyways? (If you are unsure and want to keep the folder, click No.) | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Installing | Please wait while CodeBlocks is being installed.
+2026-11-22 10:03:45,974 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 1/6)
+2026-11-22 10:03:54,225 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['Yes', 'No', 'Close', '< Back', 'Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 10:03:54,225 | INFO | Installer page text: The target directory does already exist. OK to continue anyways? (If you are unsure and want to keep the folder, click No.) | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Installing | Please wait while CodeBlocks is being installed.
+2026-11-22 10:03:54,225 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 2/6)
+2026-11-22 10:04:03,284 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['Yes', 'No', 'Close', '< Back', 'Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 10:04:03,284 | INFO | Installer page text: The target directory does already exist. OK to continue anyways? (If you are unsure and want to keep the folder, click No.) | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Installing | Please wait while CodeBlocks is being installed.
+2026-11-22 10:04:03,284 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 3/6)
+2026-11-22 10:04:11,967 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['Yes', 'No', 'Close', '< Back', 'Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 10:04:11,967 | INFO | Installer page text: The target directory does already exist. OK to continue anyways? (If you are unsure and want to keep the folder, click No.) | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Installing | Please wait while CodeBlocks is being installed.
+2026-11-22 10:04:11,967 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 4/6)
+2026-11-22 10:04:20,144 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['Yes', 'No', 'Close', '< Back', 'Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 10:04:20,144 | INFO | Installer page text: The target directory does already exist. OK to continue anyways? (If you are unsure and want to keep the folder, click No.) | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Installing | Please wait while CodeBlocks is being installed.
+2026-11-22 10:04:20,144 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 5/6)
+2026-11-22 10:04:38,663 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['< Back', 'Next >', 'Cancel', 'Line up', 'Page up', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 10:04:38,664 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Installing | Please wait while CodeBlocks is being installed. | Extract: main.cpp | Output folder: C:\Program Files\CodeBlocks | Extract: wxmsw32u_gcc_custom.dll... 100% | Extract: wxmsw32u_gl_gcc_custom.dll... 100% | Extract: Addr2LineUI.exe... 100% | Extract: cb_console_runner.exe... 100% | Extract: CbLauncher.exe... 100% | Extract: codeblocks.dll... 100% | Extract: codeblocks.exe... 100% | Extract: dbgcore.dll... 100% | Extract: dbghelp.dll... 100% | Extract: exchndl.dll... 100% | Extract: mgwhelp.dll... 100% | Extract: symsrv.dll... 100% | Extract: symsrv.yes | Output folder: C:\Program Files\CodeBlocks\share\CodeBlocks | Extract: start_here.zip... 100% | Extract: tips.txt... 100% | Extract: manager_resources.zip... 100% | Extract: resources.zip... 100% | Output folder: C:\Program Files\CodeBlocks\share\CodeBlocks\locale | Output folder: C:\Program Files\CodeBlocks\share\CodeBlocks\local
+2026-11-22 10:04:38,664 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 1/6)
+2026-11-22 10:08:50,262 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['< Back', 'Next >', 'Cancel', 'Line up', 'Page up', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 10:08:50,262 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Installing | Please wait while CodeBlocks is being installed. | Create shortcut: C:\Users\sakin\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\CodeBlocks\Uninstall CodeBlocks.lnk | Output folder: C:\Program Files\CodeBlocks | Extract: wxmsw32u_gcc_custom.dll... 100% | Extract: wxmsw32u_gl_gcc_custom.dll... 100% | Extract: Addr2LineUI.exe... 100% | Extract: cb_console_runner.exe... 100% | Extract: CbLauncher.exe... 100% | Extract: codeblocks.dll... 100% | Extract: codeblocks.exe... 100% | Extract: dbgcore.dll... 100% | Extract: dbghelp.dll... 100% | Extract: exchndl.dll... 100% | Extract: mgwhelp.dll... 100% | Extract: symsrv.dll... 100% | Extract: symsrv.yes | Output folder: C:\Program Files\CodeBlocks\share\CodeBlocks | Extract: start_here.zip... 100% | Extract: tips.txt... 100% | Extract: manager_resources.zip... 100% | Extract: resources.zip... 100% | Output folder: C:\Program File
+2026-11-22 10:08:50,262 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 1/6)
+2026-11-22 10:11:49,153 | ERROR | GUI automation worker failed
+Traceback (most recent call last):
+  File "C:\Users\sakin\Downloads\LabGuard\LabGuard-GUI-Automation.py", line 477, in main
+    result = run_worker(config)
+             ^^^^^^^^^^^^^^^^^^
+  File "C:\Users\sakin\Downloads\LabGuard\LabGuard-GUI-Automation.py", line 373, in run_worker
+    response = _send_recv(sock, {"type": "observation", "payload": observation})
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\sakin\Downloads\LabGuard\LabGuard-GUI-Automation.py", line 258, in _send_recv
+    chunk = sock.recv(4096)
+            ^^^^^^^^^^^^^^^
+TimeoutError: timed out
+2026-11-22 10:14:37,922 | INFO | Selected software wizard window title='_sp' pid=6768 hwnd=4589810 foreground=True
+2026-11-22 10:14:40,436 | WARNING | No GUI click selected window='_sp' reason='unsupported_or_ambiguous_page' buttons=[]
+2026-11-22 10:14:40,436 | INFO | Installer page text: 
+2026-11-22 10:14:40,436 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 1/6)
+2026-11-22 10:14:45,492 | INFO | Selected software wizard window title='Code::Blocks Installation' pid=6768 hwnd=4655346 foreground=True
+2026-11-22 10:14:48,547 | INFO | Clicked validated control Next > (c0)
+2026-11-22 10:14:49,102 | INFO | Selected software wizard window title='Code::Blocks Installation ' pid=6768 hwnd=4655346 foreground=True
+2026-11-22 10:14:52,165 | INFO | Clicked validated control I Agree (c1)
+2026-11-22 10:14:52,930 | INFO | Selected software wizard window title='Code::Blocks Installation ' pid=6768 hwnd=4655346 foreground=True
+2026-11-22 10:14:56,300 | INFO | Clicked validated control Next > (c1)
+2026-11-22 10:14:57,012 | INFO | Selected software wizard window title='Code::Blocks Installation ' pid=6768 hwnd=4655346 foreground=True
+2026-11-22 10:15:00,167 | INFO | Clicked validated control Install (c1)
+2026-11-22 10:15:01,012 | INFO | Selected software wizard window title='Code::Blocks Installation ' pid=6768 hwnd=4655346 foreground=False
+2026-11-22 10:15:04,636 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['Yes', 'No', 'Close', '< Back', 'Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 10:15:04,636 | INFO | Installer page text: The target directory does already exist. OK to continue anyways? (If you are unsure and want to keep the folder, click No.) | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Installing | Please wait while CodeBlocks is being installed.
+2026-11-22 10:15:04,636 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 1/6)
+2026-11-22 10:15:09,720 | INFO | Selected software wizard window title='Code::Blocks Installation ' pid=6768 hwnd=4655346 foreground=False
+2026-11-22 10:15:13,320 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['Yes', 'No', 'Close', '< Back', 'Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 10:15:13,320 | INFO | Installer page text: The target directory does already exist. OK to continue anyways? (If you are unsure and want to keep the folder, click No.) | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Installing | Please wait while CodeBlocks is being installed.
+2026-11-22 10:15:13,320 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 2/6)
+2026-11-22 10:15:18,415 | INFO | Selected software wizard window title='Code::Blocks Installation ' pid=6768 hwnd=4655346 foreground=False
+2026-11-22 10:15:21,473 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['Yes', 'No', 'Close', '< Back', 'Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 10:15:21,473 | INFO | Installer page text: The target directory does already exist. OK to continue anyways? (If you are unsure and want to keep the folder, click No.) | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Installing | Please wait while CodeBlocks is being installed.
+2026-11-22 10:15:21,473 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 3/6)
+2026-11-22 10:15:26,601 | INFO | Selected software wizard window title='Code::Blocks Installation ' pid=6768 hwnd=4655346 foreground=False
+2026-11-22 10:16:38,824 | WARNING | No GUI click selected window='Code::Blocks Installation ' reason='unsupported_or_ambiguous_page' buttons=['< Back', 'Next >', 'Cancel', 'Line up', 'Page up', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 10:16:38,824 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Installing | Please wait while CodeBlocks is being installed. | Extract: partial_sum.h... 100% | Output folder: C:\Program Files\CodeBlocks | Extract: wxmsw32u_gcc_custom.dll... 100% | Extract: wxmsw32u_gl_gcc_custom.dll... 100% | Extract: Addr2LineUI.exe... 100% | Extract: cb_console_runner.exe... 100% | Extract: CbLauncher.exe... 100% | Extract: codeblocks.dll... 100% | Extract: codeblocks.exe... 100% | Extract: dbgcore.dll... 100% | Extract: dbghelp.dll... 100% | Extract: exchndl.dll... 100% | Extract: mgwhelp.dll... 100% | Extract: symsrv.dll... 100% | Extract: symsrv.yes | Output folder: C:\Program Files\CodeBlocks\share\CodeBlocks | Extract: start_here.zip... 100% | Extract: tips.txt... 100% | Extract: manager_resources.zip... 100% | Extract: resources.zip... 100% | Output folder: C:\Program Files\CodeBlocks\share\CodeBlocks\locale | Output folder: C:\Program Files\CodeBlocks\share\Cod
+2026-11-22 10:16:38,824 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 1/6)
+2026-11-22 10:16:43,985 | INFO | Selected software wizard window title='Code::Blocks Installation ' pid=6768 hwnd=4655346 foreground=False
+2026-11-22 10:20:41,664 | WARNING | No GUI click selected window='' reason='unsupported_or_ambiguous_page' buttons=[]
+2026-11-22 10:20:41,664 | INFO | Installer page text: 
+2026-11-22 10:20:41,664 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 1/6)
+2026-11-22 10:21:56,125 | INFO | Selected software wizard window title='_sp' pid=18048 hwnd=853818 foreground=True
+2026-11-22 10:21:58,270 | WARNING | No GUI click selected window='_sp' reason='unsupported_or_ambiguous_page' buttons=[]
+2026-11-22 10:21:58,270 | INFO | Installer page text: 
+2026-11-22 10:21:58,270 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 1/6)
+2026-11-22 10:22:03,341 | INFO | Selected software wizard window title='Code::Blocks Installation' pid=18048 hwnd=919354 foreground=True
+2026-11-22 10:22:06,191 | INFO | Clicked validated control Next > (c0)
+2026-11-22 10:22:06,891 | INFO | Selected software wizard window title='Code::Blocks Installation' pid=18048 hwnd=919354 foreground=True
+2026-11-22 10:22:10,062 | INFO | Clicked validated control I Agree (c1)
+2026-11-22 10:22:10,818 | INFO | Selected software wizard window title='Code::Blocks Installation' pid=18048 hwnd=919354 foreground=True
+2026-11-22 10:22:14,443 | INFO | Clicked validated control Next > (c1)
+2026-11-22 10:22:15,218 | INFO | Selected software wizard window title='Code::Blocks Installation' pid=18048 hwnd=919354 foreground=True
+2026-11-22 10:22:18,677 | INFO | Clicked validated control Install (c1)
+2026-11-22 10:22:19,523 | INFO | Selected software wizard window title='Code::Blocks Installation' pid=18048 hwnd=919354 foreground=False
+2026-11-22 10:22:22,609 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='unsupported_or_ambiguous_page' buttons=['Yes', 'No', 'Close', '< Back', 'Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 10:22:22,609 | INFO | Installer page text: The target directory does already exist. OK to continue anyways? (If you are unsure and want to keep the folder, click No.) | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Installing | Please wait while CodeBlocks is being installed.
+2026-11-22 10:22:22,609 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 1/6)
+2026-11-22 10:22:27,694 | INFO | Selected software wizard window title='Code::Blocks Installation' pid=18048 hwnd=919354 foreground=False
+2026-11-22 10:22:30,872 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='unsupported_or_ambiguous_page' buttons=['Yes', 'No', 'Close', '< Back', 'Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 10:22:30,872 | INFO | Installer page text: The target directory does already exist. OK to continue anyways? (If you are unsure and want to keep the folder, click No.) | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Installing | Please wait while CodeBlocks is being installed.
+2026-11-22 10:22:30,872 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 2/6)
+2026-11-22 10:22:35,954 | INFO | Selected software wizard window title='Code::Blocks Installation' pid=18048 hwnd=919354 foreground=False
+2026-11-22 10:22:39,176 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='unsupported_or_ambiguous_page' buttons=['Yes', 'No', 'Close', '< Back', 'Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 10:22:39,176 | INFO | Installer page text: The target directory does already exist. OK to continue anyways? (If you are unsure and want to keep the folder, click No.) | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Installing | Please wait while CodeBlocks is being installed.
+2026-11-22 10:22:39,176 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 3/6)
+2026-11-22 10:22:47,376 | INFO | Selected software wizard window title='Code::Blocks Installation' pid=18048 hwnd=919354 foreground=False
+2026-11-22 10:22:50,823 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='unsupported_or_ambiguous_page' buttons=['Yes', 'No', 'Close', '< Back', 'Next >', 'Cancel', 'Minimize', 'Maximize', 'Close']
+2026-11-22 10:22:50,823 | INFO | Installer page text: The target directory does already exist. OK to continue anyways? (If you are unsure and want to keep the folder, click No.) | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Installing | Please wait while CodeBlocks is being installed.
+2026-11-22 10:22:50,823 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 4/6)
+2026-11-22 10:22:55,924 | INFO | Selected software wizard window title='Code::Blocks Installation' pid=18048 hwnd=919354 foreground=True
+2026-11-22 10:23:25,592 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='unsupported_or_ambiguous_page' buttons=['< Back', 'Next >', 'Cancel', 'Line up', 'Page up', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 10:23:25,592 | INFO | Installer page text: Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Installing | Please wait while CodeBlocks is being installed. | Extract: wxTimer16.png | Output folder: C:\Program Files\CodeBlocks | Extract: wxmsw32u_gcc_custom.dll... 100% | Extract: wxmsw32u_gl_gcc_custom.dll... 100% | Extract: Addr2LineUI.exe... 100% | Extract: cb_console_runner.exe... 100% | Extract: CbLauncher.exe... 100% | Extract: codeblocks.dll... 100% | Extract: codeblocks.exe... 100% | Extract: dbgcore.dll... 100% | Extract: dbghelp.dll... 100% | Extract: exchndl.dll... 100% | Extract: mgwhelp.dll... 100% | Extract: symsrv.dll... 100% | Extract: symsrv.yes | Output folder: C:\Program Files\CodeBlocks\share\CodeBlocks | Extract: start_here.zip... 100% | Extract: tips.txt... 100% | Extract: manager_resources.zip... 100% | Extract: resources.zip... 100% | Output folder: C:\Program Files\CodeBlocks\share\CodeBlocks\locale | Output folder: C:\Program Files\CodeBlocks\share\CodeBlocks\
+2026-11-22 10:23:25,592 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 1/6)
+2026-11-22 10:23:30,701 | INFO | Selected software wizard window title='Code::Blocks Installation' pid=18048 hwnd=919354 foreground=False
+2026-11-22 10:30:07,660 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='llm_provider_http_429' buttons=['Yes', 'No', 'Close', '< Back', 'Next >', 'Cancel', 'Line up', 'Page up', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 10:30:07,660 | INFO | Installer page text: Do you want to run Code::Blocks now? | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Installing | Please wait while CodeBlocks is being installed. | Create shortcut: C:\Users\sakin\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\CodeBlocks\Uninstall CodeBlocks.lnk | Output folder: C:\Program Files\CodeBlocks | Extract: wxmsw32u_gcc_custom.dll... 100% | Extract: wxmsw32u_gl_gcc_custom.dll... 100% | Extract: Addr2LineUI.exe... 100% | Extract: cb_console_runner.exe... 100% | Extract: CbLauncher.exe... 100% | Extract: codeblocks.dll... 100% | Extract: codeblocks.exe... 100% | Extract: dbgcore.dll... 100% | Extract: dbghelp.dll... 100% | Extract: exchndl.dll... 100% | Extract: mgwhelp.dll... 100% | Extract: symsrv.dll... 100% | Extract: symsrv.yes | Output folder: C:\Program Files\CodeBlocks\share\CodeBlocks | Extract: start_here.zip... 100% | Extract: tips.txt... 100% | Extract: manager_resources.zip... 100% | Extract: resources.zip..
+2026-11-22 10:30:07,660 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 1/6)
+2026-11-22 10:30:12,816 | INFO | Selected software wizard window title='Code::Blocks Installation' pid=18048 hwnd=919354 foreground=False
+2026-11-22 10:39:33,802 | WARNING | No GUI click selected window='Code::Blocks Installation' reason='llm_provider_http_429' buttons=['Yes', 'No', 'Close', '< Back', 'Next >', 'Cancel', 'Line up', 'Page up', 'Line down', 'Minimize', 'Maximize', 'Close']
+2026-11-22 10:39:33,802 | INFO | Installer page text: Do you want to run Code::Blocks now? | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Nullsoft Install System v3.11 | Installing | Please wait while CodeBlocks is being installed. | Create shortcut: C:\Users\sakin\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\CodeBlocks\Uninstall CodeBlocks.lnk | Output folder: C:\Program Files\CodeBlocks | Extract: wxmsw32u_gcc_custom.dll... 100% | Extract: wxmsw32u_gl_gcc_custom.dll... 100% | Extract: Addr2LineUI.exe... 100% | Extract: cb_console_runner.exe... 100% | Extract: CbLauncher.exe... 100% | Extract: codeblocks.dll... 100% | Extract: codeblocks.exe... 100% | Extract: dbgcore.dll... 100% | Extract: dbghelp.dll... 100% | Extract: exchndl.dll... 100% | Extract: mgwhelp.dll... 100% | Extract: symsrv.dll... 100% | Extract: symsrv.yes | Output folder: C:\Program Files\CodeBlocks\share\CodeBlocks | Extract: start_here.zip... 100% | Extract: tips.txt... 100% | Extract: manager_resources.zip... 100% | Extract: resources.zip..
+2026-11-22 10:39:33,802 | INFO | No safe GUI action; rechecking page in 5 seconds (retry 2/6)
+2026-11-22 10:39:38,986 | INFO | Selected software wizard window title='Code::Blocks Installation' pid=18048 hwnd=919354 foreground=False

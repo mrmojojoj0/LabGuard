@@ -3,8 +3,10 @@ import requests
 import time
 import os
 currenttime = time.time()
-API_KEY = os.environ.get("GEMINI_API_KEY")
-MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.6-flash")
+# API_KEY = os.environ.get("GEMINI_API_KEY")
+API_KEY="AQ.Ab8RN6JI5z2AQK7VFPlcV6NFSD2jXSsOZ3Wj8yM3qODE9kFqIQ"
+
+MODEL ="gemini-2.5-flash"
 
 if not API_KEY:
     raise SystemExit("Set GEMINI_API_KEY in the environment before running this script.")

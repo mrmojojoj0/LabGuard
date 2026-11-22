@@ -18,8 +18,17 @@ import ctypes.wintypes
 
 SAFE_INSTALL = {"next", "continue", "proceed", "install", "install now",
                 "start installation", "finish", "done", "complete"}
+SAFE_LICENSE_CONSENT = {
+    "i agree", "i accept", "accept license", "accept the license", "accept licence",
+    "accept the licence", "accept terms", "accept the terms", "accept conditions",
+    "accept the conditions", "accept agreement", "accept the agreement",
+    "agree to license", "agree to the license", "agree to licence", "agree to the licence",
+    "agree to terms", "agree to the terms", "agree to conditions", "agree to the conditions",
+    "agree to agreement", "agree to the agreement", "i agree to the terms of service",
+    "accept the terms of service",
+}
 SAFE_UNINSTALL = {"next", "continue", "proceed", "uninstall", "finish", "done", "complete"}
-NO_ACTION_RETRY_SECONDS = 10
+NO_ACTION_RETRY_SECONDS = 5
 MAX_NO_ACTION_RETRIES = 6
 NEGATIVE = re.compile(r"\b(?:do not accept|do not agree|reject|decline|disagree)\b", re.I)
 POSITIVE = re.compile(r"\b(?:i accept|i agree|accept (?:the )?(?:license|licence|terms|agreement)|agree to (?:the )?(?:license|licence|terms|agreement))\b", re.I)
@@ -129,6 +138,8 @@ def _toggle_state(control):
 def _safe_click(control, observation: dict) -> bool:
     label = _normalized_button_label(_label(control))
     allowed = SAFE_INSTALL if observation["operation"] == "INSTALL" else SAFE_UNINSTALL
+    if observation["operation"] == "INSTALL":
+        allowed = SAFE_INSTALL | SAFE_LICENSE_CONSENT
     return (_kind(control) == "Button" and label in allowed
             and bool(control.is_enabled()) and bool(control.is_visible()))
 
@@ -212,13 +223,106 @@ def _snapshot(window, index: int, job: dict, process_ids: set[int]) -> dict:
     controls = candidates[:64]
     return {"job_id": job["job_id"], "operation": job["action"], "package_id": job["package_id"],
             "installer_identity": str(job.get("installer_identity") or Path(job["installer_filename"]).name)[:256],
-            "window_title": window.window_text()[:256], "page_text": " | ".join(page_text)[:2000],
+            "window_title": _window_title(window), "page_text": " | ".join(page_text)[:2000],
             "previous_action": job.get("previous_action"), "controls": controls}
 
 
 def _view_signature(observation: dict) -> str:
     view = {key: value for key, value in observation.items() if key != "previous_action"}
     return json.dumps(view, sort_keys=True, separators=(",", ":"))
+
+
+def _foreground_handle() -> int | None:
+    try:
+        import win32gui
+        return int(win32gui.GetForegroundWindow()) or None
+    except Exception:
+        return None
+
+
+def _window_handle(window) -> int | None:
+    try:
+        return int(window.handle)
+    except (AttributeError, TypeError, ValueError):
+        try:
+            return int(window.element_info.handle)
+        except (AttributeError, TypeError, ValueError):
+            return None
+
+
+def _window_title(window) -> str:
+    try:
+        title = window.window_text().strip()
+    except Exception:
+        title = ""
+    if title:
+        return title[:256]
+    try:
+        import win32gui
+        class_name = win32gui.GetClassName(_window_handle(window))
+    except Exception:
+        class_name = ""
+    return (f"Installer dialog ({class_name})" if class_name else "Installer dialog")[:256]
+
+
+def _window_belongs_to_job(window, known_pids: set[int]) -> bool:
+    try:
+        if window.process_id() in known_pids:
+            return True
+        import win32con
+        import win32gui
+        import win32process
+        owner = _window_handle(window)
+        for _ in range(8):
+            owner = win32gui.GetWindow(owner, win32con.GW_OWNER) if owner else 0
+            if not owner:
+                break
+            _thread_id, owner_pid = win32process.GetWindowThreadProcessId(owner)
+            if owner_pid in known_pids:
+                return True
+        return False
+    except Exception:
+        return False
+
+
+def _prefer_foreground_dialog(windows) -> list:
+    """Put the active installer modal/dialog first, retaining process filtering."""
+    foreground = _foreground_handle()
+    def score(window):
+        handle = _window_handle(window)
+        is_foreground = handle is not None and handle == foreground
+        is_dialog = False
+        try:
+            import win32gui
+            is_dialog = win32gui.GetClassName(handle) == "#32770" if handle else False
+        except Exception:
+            pass
+        return (is_foreground, is_dialog)
+    return sorted(windows, key=score, reverse=True)
+
+
+def _active_owned_popups(desktop, windows, known_pids: set[int]) -> list:
+    """Resolve Win32's last active popup for installer windows, including untitled dialogs."""
+    result = list(windows)
+    seen = {_window_handle(window) for window in result}
+    try:
+        import win32gui
+        for window in windows:
+            if window.process_id() not in known_pids:
+                continue
+            root = _window_handle(window)
+            popup = win32gui.GetLastActivePopup(root) if root else 0
+            if popup and popup not in seen:
+                try:
+                    wrapper = desktop.window(handle=popup).wrapper_object()
+                    if wrapper.is_visible() and _window_belongs_to_job(wrapper, known_pids):
+                        result.append(wrapper)
+                        seen.add(popup)
+                except Exception:
+                    continue
+    except Exception:
+        pass
+    return result
 
 
 def _is_completion_page(observation: dict) -> bool:
@@ -328,12 +432,15 @@ def run_worker(config: dict) -> dict:
                 except (psutil.Error, OSError):
                     pass
                 candidates = []
-                for window in desktop.windows(visible_only=True):
+                visible_windows = desktop.windows(visible_only=True)
+                visible_windows = _active_owned_popups(desktop, visible_windows, known_pids)
+                for window in visible_windows:
                     try:
-                        if window.is_visible() and window.window_text().strip() and window.process_id() in known_pids:
+                        if window.is_visible() and _window_belongs_to_job(window, known_pids):
                             candidates.append(window)
                     except Exception:
                         continue
+                candidates = _prefer_foreground_dialog(candidates)
                 if not candidates:
                     if (window_seen and last_click_label.casefold() in {"finish", "done", "complete"}
                             and no_window_since is None):
@@ -352,6 +459,9 @@ def run_worker(config: dict) -> dict:
                 window_seen = True
                 no_window_since = None
                 window = candidates[0]
+                logging.info("Selected software wizard window title=%r pid=%s hwnd=%s foreground=%s",
+                    _window_title(window), window.process_id(), _window_handle(window),
+                    _window_handle(window) == _foreground_handle())
                 gate_error = _license_gate(window)
                 if gate_error:
                     return {"status": "MANUAL", "result_code": gate_error,
@@ -423,9 +533,12 @@ def run_worker(config: dict) -> dict:
                 while time.monotonic() < until:
                     time.sleep(0.4)
                     try:
-                        refreshed = Desktop(backend="uia").windows(visible_only=True)
-                        current = next((item for item in refreshed if item.process_id() in known_pids and item.is_visible()), None)
-                        if current is None or current.window_text() != observation["window_title"] or current.element_info.runtime_id != window.element_info.runtime_id:
+                        refreshed_desktop = Desktop(backend="uia")
+                        refreshed = refreshed_desktop.windows(visible_only=True)
+                        refreshed = _active_owned_popups(refreshed_desktop, refreshed, known_pids)
+                        current = next((item for item in refreshed
+                            if _window_belongs_to_job(item, known_pids) and item.is_visible()), None)
+                        if current is None or _window_title(current) != observation["window_title"] or current.element_info.runtime_id != window.element_info.runtime_id:
                             transition = True
                             break
                         new_obs = _snapshot(current, action_count, config["job"], known_pids)

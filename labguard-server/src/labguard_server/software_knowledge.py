@@ -32,13 +32,23 @@ Only click an enabled Button whose label, after trimming whitespace, case and a 
 wizard decoration such as > or ..., is appropriate to the operation. Return the exact
 visible label and exact control_id from the observation:
 for INSTALL use Next, Continue, Proceed, Install, Install now, Start installation,
-Finish, Done, or Complete; for UNINSTALL use Next, Continue, Proceed, Uninstall,
-Finish, Done, or Complete.
-Never click license/consent, UAC/security, Yes/OK, Cancel, Back, Repair, Restart,
-Reboot, Remove, or any other ambiguous/destructive control. If uncertain, return
-kind MANUAL and null control_id/control_type/label. Never infer success from a click."""
+Finish, Done, Complete, or an explicit affirmative license choice such as I Agree,
+I Accept, Accept the License, or Agree to the Terms; for UNINSTALL use Next, Continue,
+Proceed, Uninstall, Finish, Done, or Complete.
+Never click rejection or decline choices, UAC/security, generic Yes/OK, Cancel, Back,
+Repair, Restart, Reboot, Remove, or any other ambiguous/destructive control. If uncertain,
+return kind MANUAL and null control_id/control_type/label. Never infer success from a click."""
 SAFE_INSTALL_BUTTON_LABELS = {"next", "continue", "proceed", "install", "install now",
     "start installation", "finish", "done", "complete"}
+SAFE_LICENSE_CONSENT_BUTTON_LABELS = {
+    "i agree", "i accept", "accept license", "accept the license", "accept licence",
+    "accept the licence", "accept terms", "accept the terms", "accept conditions",
+    "accept the conditions", "accept agreement", "accept the agreement",
+    "agree to license", "agree to the license", "agree to licence", "agree to the licence",
+    "agree to terms", "agree to the terms", "agree to conditions", "agree to the conditions",
+    "agree to agreement", "agree to the agreement", "i agree to the terms of service",
+    "accept the terms of service",
+}
 SAFE_UNINSTALL_BUTTON_LABELS = {"next", "continue", "proceed", "uninstall", "finish", "done", "complete"}
 GUI_ACTION_TTL = timedelta(days=180)
 
@@ -217,7 +227,11 @@ def _validate_gui_action(raw: dict, observation: GuiObservationIn) -> dict | Non
             or raw.get("control_type") != "Button" or not isinstance(raw.get("label"), str)):
         return None
     label = _normalized_gui_button_label(raw["label"])
-    allowed = SAFE_INSTALL_BUTTON_LABELS if observation.operation == "INSTALL" else SAFE_UNINSTALL_BUTTON_LABELS
+    allowed = set(SAFE_INSTALL_BUTTON_LABELS)
+    if observation.operation == "INSTALL":
+        allowed.update(SAFE_LICENSE_CONSENT_BUTTON_LABELS)
+    else:
+        allowed = SAFE_UNINSTALL_BUTTON_LABELS
     if label not in allowed:
         return None
     controls = [item for item in observation.controls if item.control_id == raw["control_id"]]

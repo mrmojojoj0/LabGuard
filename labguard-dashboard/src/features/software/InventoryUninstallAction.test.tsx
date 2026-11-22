@@ -5,8 +5,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { InventoryUninstallAction } from "./InventoryUninstallAction";
 import type { SoftwareItem } from "../../lib/types";
 
-const mocks = vi.hoisted(() => ({ jobs: vi.fn(), createJob: vi.fn(), toast: vi.fn() }));
-vi.mock("./api", () => ({ softwareApi: { jobs: mocks.jobs, createJob: mocks.createJob } }));
+const mocks = vi.hoisted(() => ({ jobs: vi.fn(), createJob: vi.fn(), catalog: vi.fn(), toast: vi.fn() }));
+vi.mock("./api", () => ({ softwareApi: { jobs: mocks.jobs, createJob: mocks.createJob, catalog: mocks.catalog } }));
 vi.mock("../auth/AuthProvider", () => ({ useAuth: () => ({ admin: { role: "LAB_ADMIN" } }) }));
 vi.mock("../../components/Toast", () => ({ useToast: () => mocks.toast }));
 
@@ -24,6 +24,7 @@ function renderAction() {
 beforeEach(() => {
   mocks.jobs.mockResolvedValue({ items: [], total: 0, offset: 0, limit: 100 });
   mocks.createJob.mockResolvedValue({ id: "job-1" });
+  mocks.catalog.mockResolvedValue([]);
   mocks.toast.mockReset();
 });
 afterEach(() => cleanup());
@@ -33,8 +34,9 @@ describe("installed row uninstall action", () => {
     const user = userEvent.setup();
     renderAction();
     await user.click(await screen.findByRole("button", { name: "Uninstall" }));
-    expect(await screen.findByRole("alertdialog")).toBeTruthy();
-    expect(screen.getByText(/official package manager/i)).toBeTruthy();
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("official");
+    expect(dialog.textContent).toContain("WINGET");
     await user.click(screen.getByRole("button", { name: "Confirm uninstallation" }));
     expect(mocks.createJob).toHaveBeenCalledWith("device-1", {
       action: "UNINSTALL", inventory_item_id: "inventory-1",
@@ -45,6 +47,23 @@ describe("installed row uninstall action", () => {
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}><InventoryUninstallAction deviceId="device-1" item={{ ...item, source: "WINDOWS_REGISTRY" }} /></QueryClientProvider>);
     expect(await screen.findByText(/Unavailable: no exact supported package identity/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Uninstall" })).toBeNull();
+  });
+
+  it("offers the approved GUI uninstaller and submits the catalog match", async () => {
+    mocks.catalog.mockResolvedValue([{
+      id: "gui-package-1", display_name: "Editor", package_id: "setup.exe",
+      package_manager: "GUI", publisher: "Vendor", description: null,
+      version_policy: "LATEST", approved_version: null, supported_scopes: ["MACHINE"],
+      installer_file_id: "file-1", approval_status: "APPROVED", approved: true,
+    }]);
+    const user = userEvent.setup();
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}><InventoryUninstallAction deviceId="device-1" item={{ ...item, source: "WINDOWS_REGISTRY", package_id: null }} /></QueryClientProvider>);
+    await user.click(await screen.findByRole("button", { name: "GUI uninstall" }));
+    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Confirm uninstallation" }));
+    expect(mocks.createJob).toHaveBeenCalledWith("device-1", {
+      action: "UNINSTALL", inventory_item_id: "inventory-1", catalog_package_id: "gui-package-1",
+    });
   });
 
   it("does not offer uninstall when WinGet inventory scope is unknown", async () => {
@@ -75,6 +94,6 @@ describe("installed row uninstall action", () => {
     render(<QueryClientProvider client={client}><InventoryUninstallAction deviceId="device-1" item={item} /></QueryClientProvider>);
     await user.click(await screen.findByRole("button", { name: "Uninstall" }));
     await user.click(screen.getByRole("button", { name: "Confirm uninstallation" }));
-    expect(await screen.findByText(/FAILED: 90% Uninstaller could not run silently/)).toBeTruthy();
+    expect(await screen.findByText(/FAILED: Uninstaller could not run silently/)).toBeTruthy();
   });
 });

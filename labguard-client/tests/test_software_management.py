@@ -62,6 +62,26 @@ def test_gui_job_offer_accepts_catalog_and_direct_upload_identities():
         SoftwareJobOffer.parse({**gui, "action": "UNINSTALL"})
 
 
+def test_gui_uninstall_offer_accepts_exact_registry_target():
+    target = {
+        "entry_key": "registry-entry-key",
+        "name": "Approved App",
+        "publisher": "Vendor",
+        "installation_scope": "MACHINE",
+    }
+    parsed = SoftwareJobOffer.parse({
+        "job_id": str(uuid4()), "action": "UNINSTALL", "package_id": "registry-entry-key",
+        "package_manager": "GUI", "version": None, "installation_scope": "MACHINE",
+        "source": "REGISTRY_GUI", "source_url": None,
+        "expires_at": (datetime.now(UTC) + timedelta(minutes=10)).isoformat(),
+        "timeout_seconds": 60,
+        "gui_package_identity": {"display_name": "Approved App", "publisher": "Vendor"},
+        "gui_target": target,
+    })
+    assert parsed.action == "UNINSTALL"
+    assert parsed.gui_target == target
+
+
 def test_gui_worker_button_allowlist_is_operation_specific():
     class Button:
         element_info = type("Element", (), {"control_type": "Button"})()
