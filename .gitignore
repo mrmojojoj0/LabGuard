@@ -23,3 +23,5 @@ dist/
 
 labguard-server/data
 *.exe
+*.msi
+*.msix
