@@ -6,8 +6,8 @@ Revises: 0001_initial
 from alembic import op
 import sqlalchemy as sa
 
-from labguard_server.db import Base
-from labguard_server.models import (DeviceAuthChallenge, DeviceCredential, DeviceStatus,
+from labguard_server.core.db import Base
+from labguard_server.core.models import (DeviceAuthChallenge, DeviceCredential, DeviceStatus,
                                     DeviceStatusEvent, DeviceTicket)
 
 revision = "0002_device_auth_status"

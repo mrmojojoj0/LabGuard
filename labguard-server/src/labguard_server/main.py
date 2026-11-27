@@ -9,15 +9,15 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from labguard_server.api import router
-from labguard_server.config import Settings
-from labguard_server.db import make_session_factory
-from labguard_server.events import AdminEventHub
-from labguard_server.websocket import router as websocket_router, status_monitor, telemetry_retention_monitor
-from labguard_server.software_jobs import software_job_monitor
-from labguard_server.screenshot_service import screenshot_retention_monitor
-from labguard_server.exam_management import exam_monitor, exam_evidence_monitor
-from labguard_server.camera_monitoring import camera_evidence_retention_monitor, lab_camera_monitor
-from labguard_server.file_uploads import file_upload_retention_monitor
+from labguard_server.core.config import Settings
+from labguard_server.core.db import make_session_factory
+from labguard_server.core.events import AdminEventHub
+from labguard_server.api.websocket import router as websocket_router, status_monitor, telemetry_retention_monitor
+from labguard_server.features.software.jobs import software_job_monitor
+from labguard_server.features.screenshots.service import screenshot_retention_monitor
+from labguard_server.features.exams.management import exam_monitor, exam_evidence_monitor
+from labguard_server.features.cameras.monitoring import camera_evidence_retention_monitor, lab_camera_monitor
+from labguard_server.features.files.uploads import file_upload_retention_monitor
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:

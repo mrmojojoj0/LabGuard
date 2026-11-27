@@ -23,7 +23,13 @@ vi.mock("../auth/AuthProvider", () => ({
   }),
 }));
 vi.mock("../../components/Toast", () => ({ useToast: () => mocks.toast }));
-vi.mock("./SystemTelemetry", () => ({ SystemTelemetry: () => null }));
+vi.mock("./SystemTelemetry", () => ({
+  OperatingSystemUptime: () => null,
+  SystemTelemetry: () => null,
+}));
+vi.mock("./DeviceResourceWarnings", () => ({
+  DeviceResourceWarnings: () => null,
+}));
 
 const device = {
   id: "device-1",
@@ -77,10 +83,29 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
+describe("device detail navigation", () => {
+  it("shows every section and supports arrow-key tab navigation", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    const overviewTab = await screen.findByRole("tab", { name: "Overview" });
+    expect(screen.getByRole("tab", { name: "Processes" })).toBeTruthy();
+    await user.click(overviewTab);
+    await user.keyboard("{ArrowRight}");
+
+    const hardwareTab = screen.getByRole("tab", { name: "Hardware" });
+    expect(hardwareTab.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(hardwareTab);
+    expect(screen.getByRole("tabpanel").getAttribute("aria-labelledby")).toBe(
+      hardwareTab.id,
+    );
+  });
+});
+
 describe("device deletion", () => {
   it("shows the endpoint-reported username in device information", async () => {
     renderPage();
-    expect(await screen.findByText("LAB-PC-01\\student")).toBeTruthy();
+    expect(await screen.findByText("student")).toBeTruthy();
   });
 
   it("confirms identity and permanence, prevents double submission, then clears and refreshes device data", async () => {

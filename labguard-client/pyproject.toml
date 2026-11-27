@@ -15,7 +15,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-windows = ["pywin32>=306; platform_system == 'Windows'", "pywinauto>=0.6.8,<1; platform_system == 'Windows'"]
+windows = ["pywin32>=306; platform_system == 'Windows'"]
 test = ["pytest>=8,<9"]
 
 [project.scripts]
@@ -23,3 +23,4 @@ labguard-agent = "labguard_client.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+exclude = ["labguard_client.deprecated*"]

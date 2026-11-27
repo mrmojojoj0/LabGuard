@@ -8,8 +8,8 @@ from getpass import getpass
 import sys
 
 from labguard_client.agent import AgentClient
-from labguard_client.identity import DeviceIdentity
-from labguard_client.instance import InstanceAlreadyRunning
+from labguard_client.core.identity import DeviceIdentity
+from labguard_client.core.instance import InstanceAlreadyRunning
 
 
 def main():
@@ -46,12 +46,12 @@ def main():
         if args.action == "prepare":
             if not args.server:
                 parser.error("service prepare requires --server with an HTTP or HTTPS URL")
-            from labguard_client.windows_service import prepare_service
+            from labguard_client.platform.windows.service import prepare_service
             print(f"Prepared service configuration: {prepare_service(args.server, state_dir, args.telemetry_interval_seconds,
                                                                        args.software_inventory_interval_seconds,
                                                                        allow_insecure_dev=args.insecure_dev)}")
         else:
-            from labguard_client.windows_service import service_command
+            from labguard_client.platform.windows.service import service_command
             print(service_command(args.action, insecure_dev=args.insecure_dev))
         return
 

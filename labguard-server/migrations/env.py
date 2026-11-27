@@ -9,9 +9,9 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-from labguard_server.config import Settings
-from labguard_server.db import Base
-from labguard_server import models  # noqa: F401
+from labguard_server.core.config import Settings
+from labguard_server.core.db import Base
+from labguard_server.core import models  # noqa: F401
 
 config = context.config
 if config.config_file_name is not None:

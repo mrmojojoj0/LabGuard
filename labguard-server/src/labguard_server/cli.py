@@ -2,10 +2,10 @@ import argparse
 from getpass import getpass
 from dotenv import load_dotenv
 
-from labguard_server.config import Settings
-from labguard_server.db import Base, make_session_factory
-from labguard_server.models import Administrator
-from labguard_server.security import hash_password
+from labguard_server.core.config import Settings
+from labguard_server.core.db import Base, make_session_factory
+from labguard_server.core.models import Administrator
+from labguard_server.core.security import hash_password
 
 
 def main():

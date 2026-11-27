@@ -44,20 +44,9 @@ export function SoftwarePage() {
     queryFn: () => softwareApi.installations(selected!.software_key),
     enabled: Boolean(selected),
   });
-  const guiCatalog = useQuery({
-    queryKey: ["software-catalog", "GUI", "approved"],
-    queryFn: () => softwareApi.catalog({ package_manager: "GUI", approved: true }),
-  });
   const resetPage = (setter: (value: string) => void) => (value: string) => { setter(value); setPage(0); };
   const installationItems = installations.data?.items ?? [];
-  const guiPackages = guiCatalog.data ?? [];
-  const matchingGuiPackage = (item: SoftwareItem) => item.source === "WINDOWS_REGISTRY"
-    ? guiPackages.find((pkg) =>
-      pkg.display_name.trim().toLocaleLowerCase() === item.name.trim().toLocaleLowerCase()
-      && (!pkg.publisher || (item.publisher ?? "").trim().toLocaleLowerCase() === pkg.publisher.trim().toLocaleLowerCase())
-      && pkg.supported_scopes.includes(item.installation_scope as "MACHINE" | "USER"))
-    : undefined;
-  const isSupportedUninstall = (item: SoftwareItem) => canSafelyUninstall(item) || item.source === "WINDOWS_REGISTRY" || Boolean(matchingGuiPackage(item));
+  const isSupportedUninstall = (item: SoftwareItem) => canSafelyUninstall(item);
   const supportedInstallations = installationItems.filter(isSupportedUninstall);
   const chosenInstallations = installationItems.filter((item) => selectedInstallations.has(item.id) && isSupportedUninstall(item));
   const allInstallationsSelected = supportedInstallations.length > 0 && supportedInstallations.every((item) => selectedInstallations.has(item.id));
@@ -89,11 +78,9 @@ export function SoftwarePage() {
             if (Date.now() >= queueDeadline) throw new Error(`A software job is still active on ${deviceName}; bulk uninstall stopped.`);
             await delay(2000);
           }
-          const guiPackage = matchingGuiPackage(item);
           const created = await softwareApi.createJob(item.device_id, {
             action: "UNINSTALL",
             inventory_item_id: item.id,
-            ...(guiPackage ? { catalog_package_id: guiPackage.id } : {}),
           });
           const deadline = Math.min(new Date(created.expires_at).getTime() + 60_000, Date.now() + 31 * 60 * 1000);
           let finishedJob: Awaited<ReturnType<typeof softwareApi.jobs>>["items"][number] | undefined;

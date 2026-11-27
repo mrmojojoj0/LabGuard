@@ -36,21 +36,61 @@ export function PageHeader({
     </div>
   );
 }
+
 const buttonStyles = cva(
-  "inline-flex min-h-9 items-center justify-center gap-2 rounded-lg border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-3 py-2 text-[10px] font-semibold text-[var(--color-muted)] transition hover:-translate-y-px hover:bg-[var(--color-surface-subtle)] disabled:cursor-not-allowed disabled:opacity-55",
+  [
+    "inline-flex items-center justify-center gap-2",
+    "rounded-lg border px-2 py-1",
+    "text-sm font-medium leading-none",
+    "transition-all duration-200 ease-out",
+    "focus-visible:outline-none focus-visible:ring-2",
+    "focus-visible:ring-[var(--color-primary)]/40",
+    "focus-visible:ring-offset-2",
+    "active:translate-y-0 active:scale-[0.98]",
+    "disabled:pointer-events-none disabled:opacity-50",
+    "disabled:shadow-none",
+  ].join(" "),
   {
     variants: {
       intent: {
-        primary:
-          "bg-[var(--color-primary)] text-white border-[var(--color-primary)]",
-        danger:
-          "border-red-200 text-red-700 dark:border-red-900 dark:text-red-300",
-        success:
-          "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300",
+        primary: [
+          "border-transparent",
+          "bg-[var(--color-primary)] text-white",
+          "shadow-sm shadow-[var(--color-primary)]/20",
+          "hover:brightness-110 hover:shadow-md",
+          "active:brightness-95",
+        ].join(" "),
+
+        secondary: [
+          "border-[var(--color-border-strong)]",
+          "bg-[var(--color-surface)]",
+          "text-[var(--color-foreground)]",
+          "shadow-sm",
+          "hover:bg-[var(--color-surface-subtle)]",
+          "hover:border-[var(--color-primary)]/40",
+        ].join(" "),
+
+        danger: [
+          "border-red-200 bg-red-50 text-red-700",
+          "hover:border-red-300 hover:bg-red-100",
+          "dark:border-red-900/60 dark:bg-red-950/30",
+          "dark:text-red-300 dark:hover:bg-red-950/60",
+        ].join(" "),
+
+        success: [
+          "border-emerald-200 bg-emerald-50 text-emerald-700",
+          "hover:border-emerald-300 hover:bg-emerald-100",
+          "dark:border-emerald-900/60 dark:bg-emerald-950/30",
+          "dark:text-emerald-300 dark:hover:bg-emerald-950/60",
+        ].join(" "),
       },
+    },
+    defaultVariants: {
+      intent: "secondary",
     },
   },
 );
+
 export function Button({
   className = "",
   ...props

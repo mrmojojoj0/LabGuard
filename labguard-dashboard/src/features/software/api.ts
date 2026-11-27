@@ -48,17 +48,10 @@ export const softwareApi = {
   importWingetPackage: (body: { package_id: string; source: string; supported_scopes: Array<"MACHINE" | "USER"> }) =>
     api<{ package: SoftwareCatalogPackage; created: boolean }>("/software/discovery/import", json("POST", body)),
   createCatalogPackage: (body: {
-    display_name: string; package_id: string; package_manager: "WINGET" | "CHOCO" | "GUI";
+    display_name: string; package_id: string; package_manager: "WINGET" | "CHOCO";
     publisher?: string; description?: string; version_policy: "LATEST" | "PINNED" | "SELECTABLE";
-    approved_version?: string; supported_scopes: Array<"MACHINE" | "USER">; installer_file_id?: string;
+    approved_version?: string; supported_scopes: Array<"MACHINE" | "USER">;
   }) => api<SoftwareCatalogPackage>("/software/catalog", json("POST", body)),
-  previewCommand: (command: string) => api<{
-    command_id: string; reused: boolean; matched_package: string; package_manager: string;
-    operation: "INSTALL" | "UNINSTALL"; version: string | null; installation_scope: "MACHINE" | "USER";
-    targets: Array<{ id: string; name: string }>; expires_at: string;
-  }>("/software/commands/preview", json("POST", { command })),
-  executeCommand: (commandId: string) => api<{ command_id: string; jobs: SoftwareJob[] }>(
-    `/software/commands/${commandId}/execute`, json("POST", {})),
   approveCatalogPackage: (id: string) =>
     api<SoftwareCatalogPackage>(`/software/catalog/${id}/approve`, json("POST", {})),
   revokeCatalogPackage: (id: string) =>
@@ -71,9 +64,6 @@ export const softwareApi = {
   } | {
     action: "INSTALL"; catalog_package_id: string; installation_scope?: "MACHINE" | "USER";
     version?: string; expires_in_seconds?: number;
-  } | {
-    action: "INSTALL"; installer_file_id: string; installation_scope?: "MACHINE" | "USER";
-    expires_in_seconds?: number;
   } | {
     action: "UNINSTALL"; inventory_item_id: string; catalog_package_id?: string;
     installation_scope?: "MACHINE" | "USER"; expires_in_seconds?: number;

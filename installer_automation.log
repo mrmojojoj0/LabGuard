@@ -1,0 +1,4 @@
+2026-11-27 23:12:31,136 | INFO | Foreground window process is outside installer tree pid=4528 name=conhost.exe
+2026-11-27 23:12:32,900 | INFO | Selected software wizard window title='_sp' pid=7464 hwnd=6162096 foreground=True
+2026-11-27 23:12:32,904 | INFO | Using Win32 accessibility for installer hwnd=6162096 title='_sp'
+2026-11-27 23:12:32,904 | WARNING | No labeled actionable controls window='_sp' backend=win32 details=descendants=0 types={} sample=[]

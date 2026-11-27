@@ -10,11 +10,11 @@ from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 
-from labguard_server.config import Settings
+from labguard_server.core.config import Settings
 from labguard_server.main import create_app
-from labguard_server import api as api_module
-from labguard_server.models import Administrator
-from labguard_server.security import hash_password
+from labguard_server.api import rest as api_module
+from labguard_server.core.models import Administrator
+from labguard_server.core.security import hash_password
 
 
 @pytest.fixture

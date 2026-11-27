@@ -127,26 +127,26 @@ function Shell({ children }: { children: ReactNode }) {
       ? { label: "Device details", path: "/devices", icon: Laptop }
       : { label: "Workspace", path: "/", icon: Gauge });
   return (
-    <div
-      className={`min-h-screen ${collapsed ? "lg:[&_.app-sidebar]:w-[76px] lg:[&_.app-main]:ml-[76px]" : ""}`}
-    >
+    <div className="app-shell min-h-screen">
       <aside
-        className={`app-sidebar fixed inset-y-0 left-0 z-30 flex w-[252px] flex-col bg-slate-950 px-3.5 py-5 text-white shadow-xl transition-all max-[720px]:-translate-x-full ${open ? "max-[720px]:translate-x-0" : ""}`}
+        className={`app-sidebar fixed inset-y-0 left-0 z-30 flex w-[252px] flex-col bg-slate-950 px-3.5 py-5 text-white shadow-xl transition-all ${collapsed ? "min-[721px]:w-[76px] min-[721px]:px-2" : ""} max-[720px]:-translate-x-full ${open ? "max-[720px]:translate-x-0" : ""}`}
       >
-        <div className="flex min-h-9 items-center gap-2.5 px-2.5 pb-5">
+        <div className={`sidebar-brand flex min-h-9 items-center gap-2.5 px-2.5 pb-5 ${collapsed ? "min-[721px]:flex-col min-[721px]:gap-2 min-[721px]:px-0 min-[721px]:pb-4" : ""}`}>
           <span className="grid h-[34px] w-[34px] place-items-center rounded-xl bg-blue-600 text-xl font-extrabold shadow-lg shadow-blue-500/30">
             L
           </span>
-          <div className="sidebar-copy">
+          <div className={`sidebar-copy ${collapsed ? "min-[721px]:hidden" : ""}`}>
             <strong className="block text-[17px]">LabGuard</strong>
             <small className="block text-[9px] tracking-[1.4px] text-slate-400">
               ADMIN CONSOLE
             </small>
           </div>
           <button
-            className="ml-auto grid h-8 w-8 place-items-center rounded-md border-0 bg-transparent text-slate-400 hover:bg-white/10 hover:text-white max-[720px]:hidden"
+            className={`sidebar-collapse-toggle ml-auto grid h-8 w-8 place-items-center rounded-md border-0 bg-transparent text-slate-400 hover:bg-white/10 hover:text-white max-[720px]:hidden ${collapsed ? "min-[721px]:ml-0" : ""}`}
             onClick={() => setCollapsed((value) => !value)}
             aria-label={collapsed ? "Expand navigation" : "Collapse navigation"}
+            aria-pressed={collapsed}
+            title={collapsed ? "Expand navigation" : "Collapse navigation"}
           >
             {collapsed ? (
               <PanelLeftOpen size={17} />
@@ -162,22 +162,22 @@ function Shell({ children }: { children: ReactNode }) {
             <X size={18} />
           </button>
         </div>
-        <div className="mb-5 flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 p-2.5">
+        <div className={`sidebar-workspace mb-5 flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 p-2.5 ${collapsed ? "min-[721px]:justify-center min-[721px]:p-1.5" : ""}`}>
           <span className="grid h-7 w-7 place-items-center rounded-md bg-slate-700 text-blue-200">
             <Command size={16} />
           </span>
-          <span className="sidebar-copy flex-1">
+          <span className={`sidebar-copy flex-1 ${collapsed ? "min-[721px]:hidden" : ""}`}>
             <strong className="block text-xs">Lab Network</strong>
             <small className="block text-[10px] text-slate-400">
               Institution workspace
             </small>
           </span>
-          <ChevronDown size={14} className="sidebar-copy text-slate-400" />
+          <ChevronDown size={14} className={`sidebar-copy text-slate-400 ${collapsed ? "min-[721px]:hidden" : ""}`} />
         </div>
         <nav className="flex-1 overflow-y-auto">
           {groups.map((group) => (
             <div className="mb-5" key={group.title}>
-              <p className="sidebar-copy mb-1.5 px-2.5 text-[9px] font-bold tracking-[1.2px] text-slate-500">
+              <p className={`sidebar-copy mb-1.5 px-2.5 text-[9px] font-bold tracking-[1.2px] text-slate-500 ${collapsed ? "min-[721px]:hidden" : ""}`}>
                 {group.title}
               </p>
               {group.items.map((item) => {
@@ -191,12 +191,13 @@ function Shell({ children }: { children: ReactNode }) {
                 return (
                   <Link
                     onClick={() => setOpen(false)}
-                    className={`mx-0 my-0.5 flex h-9 items-center gap-3 rounded-lg px-2.5 text-xs text-slate-400 transition hover:bg-white/10 hover:text-white ${active ? "bg-slate-800 text-white shadow-[inset_2px_0_#78a9ff]" : ""}`}
+                    className={`sidebar-nav-link mx-0 my-0.5 flex h-9 items-center gap-3 rounded-lg px-2.5 text-xs text-slate-400 transition hover:bg-white/10 hover:text-white ${collapsed ? "min-[721px]:justify-center min-[721px]:gap-0 min-[721px]:px-0" : ""} ${active ? "bg-slate-800 text-white shadow-[inset_2px_0_#78a9ff]" : ""}`}
                     to={item.path}
                     key={item.path}
+                    title={item.label}
                   >
                     <Icon size={17} />
-                    <span className="sidebar-copy flex-1">{item.label}</span>
+                    <span className={`sidebar-copy flex-1 ${collapsed ? "min-[721px]:hidden" : ""}`}>{item.label}</span>
                     {[
                       "/software",
                       "/deployment",
@@ -206,7 +207,7 @@ function Shell({ children }: { children: ReactNode }) {
                       "/remote-access",
                       "/screenshots",
                     ].includes(item.path) && (
-                      <i className="h-1 w-1 rounded-full bg-slate-600" />
+                      <i className={`h-1 w-1 rounded-full bg-slate-600 ${collapsed ? "min-[721px]:hidden" : ""}`} />
                     )}
                   </Link>
                 );
@@ -214,11 +215,11 @@ function Shell({ children }: { children: ReactNode }) {
             </div>
           ))}
         </nav>
-        <div className="flex items-center gap-2 border-t border-white/10 px-1.5 pt-3">
+        <div className={`sidebar-account flex items-center gap-2 border-t border-white/10 px-1.5 pt-3 ${collapsed ? "min-[721px]:flex-col min-[721px]:px-0" : ""}`}>
           <span className="grid h-8 w-8 place-items-center rounded-full bg-slate-700 text-xs font-bold text-blue-200">
             {admin?.username?.slice(0, 1).toUpperCase()}
           </span>
-          <span className="sidebar-copy min-w-0 flex-1">
+          <span className={`sidebar-copy min-w-0 flex-1 ${collapsed ? "min-[721px]:hidden" : ""}`}>
             <strong className="block truncate text-[11px]">
               {admin?.username}
             </strong>
@@ -227,7 +228,7 @@ function Shell({ children }: { children: ReactNode }) {
             </small>
           </span>
           <button
-            className="grid h-8 w-8 place-items-center rounded-md border-0 bg-transparent text-slate-400 hover:bg-white/10"
+            className="sidebar-signout grid h-8 w-8 place-items-center rounded-md border-0 bg-transparent text-slate-400 hover:bg-white/10"
             title="Sign out"
             aria-label="Sign out"
             onClick={() => void logout()}
@@ -243,7 +244,7 @@ function Shell({ children }: { children: ReactNode }) {
           aria-label="Close navigation"
         />
       )}
-      <main className="app-main ml-[252px] flex min-h-screen flex-col bg-[var(--color-bg)] transition-all max-[720px]:ml-0">
+      <main className={`app-main ml-[252px] flex min-h-screen flex-col bg-[var(--color-bg)] transition-all ${collapsed ? "min-[721px]:ml-[76px]" : ""} max-[720px]:ml-0`}>
         <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-[var(--color-border)] bg-[color-mix(in_srgb,var(--color-surface)_94%,transparent)] px-9 backdrop-blur-xl max-[720px]:px-4">
           <div className="flex items-center gap-3 text-xs">
             <button

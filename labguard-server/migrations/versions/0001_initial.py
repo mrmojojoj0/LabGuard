@@ -5,8 +5,8 @@ Revision ID: 0001_initial
 from alembic import op
 
 from sqlalchemy import MetaData
-from labguard_server.db import Base
-from labguard_server import models  # noqa: F401
+from labguard_server.core.db import Base
+from labguard_server.core import models  # noqa: F401
 
 revision = "0001_initial"
 down_revision = None

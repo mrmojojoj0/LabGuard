@@ -1,5 +1,14 @@
 # LabGuard Server
 
+## Source layout
+
+- `src/labguard_server/core/` contains shared configuration, database models, schemas, authentication/security, and common services.
+- `src/labguard_server/features/<feature>/` groups domain services for software, files, network, telemetry, peripherals, remote access, processes, screenshots, exams, and cameras.
+- `src/labguard_server/api/` contains the REST router and authenticated WebSocket transport; `labguard_server.api.router` remains the app import.
+- `main.py` and `cli.py` are stable application entry points. Database migrations remain under `migrations/`.
+- `tests/core/`, `tests/api/`, and `tests/features/` mirror the server areas; shared fixtures remain in `tests/conftest.py`.
+- `deprecated/llm/` archives the disabled LLM and GUI decision code outside the active package.
+
 FastAPI management server for the LabGuard Windows lab fleet. This project is independent from labguard-client.
 
 ## Requirements
@@ -49,17 +58,7 @@ After admin approval, each device has an active Ed25519 public-key credential. T
 
 Software inventory adds `client.software_inventory` to that same WSS envelope; the payload carries protocol inventory version 1, collection UUID/time, batch index/count, status, digest, bounded error codes, and at most 100 normalized entries. The server derives device identity only from the authenticated ticket. Each batch receives an acknowledgement; the dashboard receives a metrics-free `software.inventory` SSE invalidation after a complete collection. Manual refresh uses `server.software_inventory.refresh` with a server-generated request UUID matched to its pending server-side request. Viewer+ roles can read GET `/api/v1/devices/{id}/software`, `/api/v1/software`, `/api/v1/software/summary`, and `/api/v1/software/{software_key}/installations`; LAB_ADMIN+ with CSRF can POST `/api/v1/devices/{id}/software/refresh`.
 
-Individual software jobs are persisted and delivered over the authenticated WSS session using `server.software_job.offer` and client lifecycle events; the dashboard receives `software.job` invalidations. LAB_ADMIN+ can search the fixed WinGet community repository and submit direct exact-ID installs with an optional repository-verified version and supported scope. The server rechecks package metadata and persists/audits the job without creating a catalog row. This remains one device per job; offline devices remain pending until delivery or expiry. Existing catalog records and migrations 0005/0006 remain readable for compatibility, and existing approved Chocolatey jobs continue unchanged. Migration 0007 stores inventory source provenance. Set `CHOCOLATEY_SOURCE_URL` to a configured HTTP or HTTPS feed to enable Chocolatey jobs. `SOFTWARE_JOB_MAX_RUNTIME_SECONDS` defaults to 1800 and is bounded from 60 to 7200. Uninstall requires a present inventory row with an exact supported identity/scope and no longer requires catalog approval. The agent never accepts arbitrary executable paths, download URLs, shell commands, or registry uninstall strings. See `../docs/LabGuard_Development_State.md` for execution restrictions and manual verification.
-
-GUI installer decisions live in `src/labguard_server/gui_agent/`. `llm_agent.py` contains the model prompt and response generation; `policy.py` checks proposals against the accessibility snapshot and safety rules; `service.py` binds decisions to authorized jobs. The client supplies Windows accessibility controls, not OCR or screenshots. Set `GUI_LLM_MODEL` to override `LLM_MODEL` for GUI decisions while sharing the configured endpoint.
-
-To compare model proposals against a saved `GuiObservationIn` JSON payload without clicking anything, run from this project directory:
-
-~~~powershell
-python -m labguard_server.gui_agent.compare path\to\observation.json --models granite4:3b qwen3:4b
-~~~
-
-The command prints each model's raw proposal. Only the normal job flow sends a proposal through server policy validation and back to the client for execution.
+Individual software jobs are persisted and delivered over the authenticated WSS session using `server.software_job.offer` and client lifecycle events; the dashboard receives `software.job` invalidations. LAB_ADMIN+ can search the fixed WinGet community repository and submit direct exact-ID installs with an optional repository-verified version and supported scope. The server rechecks package metadata and persists/audits the job without creating a catalog row. This remains one device per job; offline devices remain pending until delivery or expiry. Existing catalog records and migrations 0005/0006 remain readable for compatibility, and existing approved Chocolatey jobs continue unchanged. Migration 0007 stores inventory source provenance. Set `CHOCOLATEY_SOURCE_URL` to a configured HTTP or HTTPS feed to enable Chocolatey jobs. `SOFTWARE_JOB_MAX_RUNTIME_SECONDS` defaults to 1800 and is bounded from 60 to 7200. Uninstall requires a present inventory row with an exact supported identity/scope and no longer requires catalog approval. GUI installs, GUI uninstalls, and LLM assistance are temporarily disabled; the archived implementation is in `deprecated/llm/`. The agent never accepts arbitrary executable paths, download URLs, shell commands, or registry uninstall strings. See `../docs/LabGuard_Development_State.md` for execution restrictions and manual verification.
 
 LAB_ADMIN+ can request managed RDP preparation for an online, enabled, approved endpoint. Migration 0008 stores and audits the request; migration 0009 stores the automatically detected active-console username reported over the typed WSS result. The same detected `COMPUTER\\user` is included in system telemetry and shown with the hostname in device information. No username setting is needed. The dashboard prefills the detected account in the downloaded `.rdp` file when available. The client prepares a 60-minute listener/firewall lease or reports a bounded failure. RDP traffic goes directly from the admin PC to the endpoint and is not proxied through the server. Windows passwords are not handled by LabGuard. The endpoint restores previous listener and blank-password policy values and removes its own local-subnet Domain/Private firewall rules when the lease expires.
 
