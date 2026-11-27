@@ -61,18 +61,23 @@ export function InventoryUninstallAction({ deviceId, item, disabled = false }: {
     }
   }, [submittedJob?.status, deviceId, item.id, qc, toast]);
 
-  if (!safelyIdentified) return <span className="text-[9px] text-[var(--color-muted)]" title="Requires an exact supported package ID or matching approved GUI catalog package">{guiCatalog.isLoading && item.source === "WINDOWS_REGISTRY" ? "Checking GUI uninstall support…" : "Unavailable: no exact supported package identity"}</span>;
+  const isRegistryEntry = item.source === "WINDOWS_REGISTRY" || item.discovery_sources?.includes("WINDOWS_REGISTRY");
+  if (!safelyIdentified && item.source !== "WINDOWS_REGISTRY" && !isRegistryEntry) return <span className="text-[9px] text-[var(--color-muted)]" title="Requires an exact supported package ID or Windows registry entry">Unavailable: no exact supported package identity</span>;
   if (!canManageLabs(admin?.role)) return <span className="text-[9px] text-[var(--color-muted)]">Uninstall requires lab-admin access</span>;
   return <div className="flex flex-wrap items-center justify-end gap-2">
     {submittedJob && <span role="status" className="text-[9px] text-[var(--color-muted)]">{submittedJob.status}{submittedJob.status === "FAILED"
       ? `: ${submittedJob.error_message || submittedJob.result_code || "Operation failed without details."}${submittedJob.result_summary && submittedJob.result_summary !== submittedJob.error_message ? ` · ${submittedJob.result_summary}` : ""}`
       : `: ${submittedJob.progress_percent}% ${displayJobProgressMessage(submittedJob.status, submittedJob.progress_message) || submittedJob.result_summary || ""}`}</span>}
     {jobs.isError && <span role="alert" className="text-[9px] text-red-700">Job status unavailable.</span>}
-    <Button className="border-red-200 text-red-700" disabled={disabled || createJob.isPending || Boolean(submittedJob && !["SUCCEEDED", "FAILED", "CANCELLED", "EXPIRED"].includes(submittedJob.status))} onClick={() => setConfirm(true)}>{guiUninstall ? "GUI uninstall" : "Uninstall"}</Button>
+    <Button className="border-red-200 text-red-700" disabled={disabled || createJob.isPending || Boolean(submittedJob && !["SUCCEEDED", "FAILED", "CANCELLED", "EXPIRED"].includes(submittedJob.status))} onClick={() => setConfirm(true)}>{isRegistryEntry ? "GUI Uninstall" : "Uninstall"}</Button>
     {confirm && <div className="fixed inset-0 z-[110] grid place-items-center bg-slate-950/45 p-4" role="presentation">
       <section className="w-full max-w-md rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-2xl" role="alertdialog" aria-modal="true" aria-labelledby={`uninstall-title-${item.id}`}>
         <h2 id={`uninstall-title-${item.id}`} className="text-lg font-bold text-[var(--color-foreground)]">Confirm uninstallation</h2>
-        <p className="my-3 text-[11px] text-[var(--color-muted)]">Remove <strong>{item.name}</strong> ({item.installation_scope}) from this device? {guiUninstall ? "The approved GUI package will be matched against its Windows Installer registration, then its interactive uninstaller will be shown." : <>The official {manager} package manager will remove package <strong>{item.package_id}</strong>.</>}</p>
+        <p className="my-3 text-[11px] text-[var(--color-muted)]">
+          {isRegistryEntry
+            ? <>Remove <strong>{item.name}</strong> ({item.installation_scope}) from this device? LabGuard will safely verify and uninstall the live Windows registry entry. MSI entries run the validated Windows Installer uninstaller; unsupported EXE-only entries stop for manual review.</>
+            : <>Remove <strong>{item.name}</strong> ({item.installation_scope}) from this device? The official {manager} package manager will remove package <strong>{item.package_id}</strong>.</>}
+        </p>
         {createJob.isError && <div role="alert" className="mb-3 text-[10px] text-red-700">{createJob.error.message}</div>}
         <div className="flex justify-end gap-2"><Button disabled={createJob.isPending} onClick={() => setConfirm(false)}>Cancel</Button><Button className="border-red-200 text-red-700" disabled={createJob.isPending} onClick={() => createJob.mutate()}>{createJob.isPending ? "Submitting…" : "Confirm uninstallation"}</Button></div>
       </section>

@@ -45,8 +45,9 @@ describe("installed row uninstall action", () => {
 
   it("does not offer uninstall when the package mapping or scope is unsupported", async () => {
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}><InventoryUninstallAction deviceId="device-1" item={{ ...item, source: "WINDOWS_REGISTRY" }} /></QueryClientProvider>);
-    expect(await screen.findByText(/Unavailable: no exact supported package identity/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Uninstall" })).toBeNull();
+    await userEvent.setup().click(await screen.findByRole("button", { name: "GUI Uninstall" }));
+    expect(await screen.findByText(/live Windows registry entry/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Confirm uninstallation" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("offers the approved GUI uninstaller and submits the catalog match", async () => {
@@ -58,7 +59,7 @@ describe("installed row uninstall action", () => {
     }]);
     const user = userEvent.setup();
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}><InventoryUninstallAction deviceId="device-1" item={{ ...item, source: "WINDOWS_REGISTRY", package_id: null }} /></QueryClientProvider>);
-    await user.click(await screen.findByRole("button", { name: "GUI uninstall" }));
+    await user.click(await screen.findByRole("button", { name: "GUI Uninstall" }));
     expect(await screen.findByRole("alertdialog")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Confirm uninstallation" }));
     expect(mocks.createJob).toHaveBeenCalledWith("device-1", {

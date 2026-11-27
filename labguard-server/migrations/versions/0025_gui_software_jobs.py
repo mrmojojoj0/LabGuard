@@ -10,15 +10,30 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column("software_catalog_packages", sa.Column("installer_file_id", sa.Uuid(), nullable=True))
-    op.create_foreign_key("fk_software_catalog_installer_file", "software_catalog_packages",
-        "file_uploads", ["installer_file_id"], ["id"], ondelete="SET NULL")
-    op.create_index("ix_software_catalog_packages_installer_file_id", "software_catalog_packages", ["installer_file_id"])
-    op.add_column("software_jobs", sa.Column("gui_target_json", sa.Text(), nullable=True))
-    op.add_column("file_deliveries", sa.Column("software_job_id", sa.Uuid(), nullable=True))
-    op.create_foreign_key("fk_file_deliveries_software_job", "file_deliveries",
-        "software_jobs", ["software_job_id"], ["id"], ondelete="SET NULL")
-    op.create_index("ix_file_deliveries_software_job_id", "file_deliveries", ["software_job_id"])
+    bind = op.get_bind()
+    if bind.dialect.name == "sqlite":
+        with op.batch_alter_table("software_catalog_packages") as batch_op:
+            batch_op.add_column(sa.Column("installer_file_id", sa.Uuid(), nullable=True))
+            batch_op.create_foreign_key("fk_software_catalog_installer_file", "file_uploads",
+                ["installer_file_id"], ["id"], ondelete="SET NULL")
+            batch_op.create_index("ix_software_catalog_packages_installer_file_id", ["installer_file_id"])
+        with op.batch_alter_table("software_jobs") as batch_op:
+            batch_op.add_column(sa.Column("gui_target_json", sa.Text(), nullable=True))
+        with op.batch_alter_table("file_deliveries") as batch_op:
+            batch_op.add_column(sa.Column("software_job_id", sa.Uuid(), nullable=True))
+            batch_op.create_foreign_key("fk_file_deliveries_software_job", "software_jobs",
+                ["software_job_id"], ["id"], ondelete="SET NULL")
+            batch_op.create_index("ix_file_deliveries_software_job_id", ["software_job_id"])
+    else:
+        op.add_column("software_catalog_packages", sa.Column("installer_file_id", sa.Uuid(), nullable=True))
+        op.create_foreign_key("fk_software_catalog_installer_file", "software_catalog_packages",
+            "file_uploads", ["installer_file_id"], ["id"], ondelete="SET NULL")
+        op.create_index("ix_software_catalog_packages_installer_file_id", "software_catalog_packages", ["installer_file_id"])
+        op.add_column("software_jobs", sa.Column("gui_target_json", sa.Text(), nullable=True))
+        op.add_column("file_deliveries", sa.Column("software_job_id", sa.Uuid(), nullable=True))
+        op.create_foreign_key("fk_file_deliveries_software_job", "file_deliveries",
+            "software_jobs", ["software_job_id"], ["id"], ondelete="SET NULL")
+        op.create_index("ix_file_deliveries_software_job_id", "file_deliveries", ["software_job_id"])
 
 
 def downgrade() -> None:

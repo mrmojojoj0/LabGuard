@@ -135,15 +135,16 @@ def create_software_job(db: Session, device_id: UUID, requested_by: UUID, body: 
             inventory_item = live_inventory_item
         if inventory_item is None or inventory_item.device_id != device_id or not inventory_item.is_present:
             raise HTTPException(status_code=409, detail={"code": "installation_unavailable", "message": "The selected installation is no longer present on this device"})
-        if inventory_item.source == "WINDOWS_REGISTRY":
-            if (package is None or not package.approved or package.package_manager != "GUI"
-                    or package.display_name.casefold() != inventory_item.name.casefold()
-                    or (package.publisher and (inventory_item.publisher or "").casefold() != package.publisher.casefold())):
-                raise HTTPException(status_code=409, detail={"code": "gui_uninstall_not_approved",
-                    "message": "GUI uninstallation requires a matching approved GUI catalog package."})
-            if inventory_item.installation_scope not in package.supported_scopes:
-                raise HTTPException(status_code=409, detail={"code": "unsupported_scope",
-                    "message": "The approved GUI package does not support this installed scope."})
+        if inventory_item.source == "WINDOWS_REGISTRY" or "WINDOWS_REGISTRY" in (inventory_item.discovery_sources or []):
+            if package is not None:
+                if (not package.approved or package.package_manager != "GUI"
+                        or package.display_name.casefold() != inventory_item.name.casefold()
+                        or (package.publisher and (inventory_item.publisher or "").casefold() != package.publisher.casefold())):
+                    raise HTTPException(status_code=409, detail={"code": "gui_uninstall_catalog_mismatch",
+                        "message": "The selected GUI catalog package does not match this inventory entry."})
+                if inventory_item.installation_scope not in package.supported_scopes:
+                    raise HTTPException(status_code=409, detail={"code": "unsupported_scope",
+                        "message": "The approved GUI package does not support this installed scope."})
             manager = "GUI"
             package_id = inventory_item.entry_key
             source = "REGISTRY_GUI"
@@ -312,6 +313,10 @@ def job_offer_payload(job: SoftwareJob, application) -> dict:
                 if package is not None:
                     payload["gui_package_identity"] = {"display_name": package.display_name,
                         "publisher": package.publisher}
+                elif job.action == "UNINSTALL" and job.gui_target_json:
+                    target = json.loads(job.gui_target_json)
+                    payload["gui_package_identity"] = {"display_name": target["name"],
+                        "publisher": target.get("publisher"), "verify_inventory": True}
                 if job.action == "INSTALL":
                     delivery = db.scalar(select(FileDelivery).where(FileDelivery.software_job_id == job.id))
                     upload = db.get(FileUpload, delivery.file_upload_id) if delivery else None

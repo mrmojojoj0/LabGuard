@@ -51,6 +51,16 @@ Software inventory adds `client.software_inventory` to that same WSS envelope; t
 
 Individual software jobs are persisted and delivered over the authenticated WSS session using `server.software_job.offer` and client lifecycle events; the dashboard receives `software.job` invalidations. LAB_ADMIN+ can search the fixed WinGet community repository and submit direct exact-ID installs with an optional repository-verified version and supported scope. The server rechecks package metadata and persists/audits the job without creating a catalog row. This remains one device per job; offline devices remain pending until delivery or expiry. Existing catalog records and migrations 0005/0006 remain readable for compatibility, and existing approved Chocolatey jobs continue unchanged. Migration 0007 stores inventory source provenance. Set `CHOCOLATEY_SOURCE_URL` to a configured HTTP or HTTPS feed to enable Chocolatey jobs. `SOFTWARE_JOB_MAX_RUNTIME_SECONDS` defaults to 1800 and is bounded from 60 to 7200. Uninstall requires a present inventory row with an exact supported identity/scope and no longer requires catalog approval. The agent never accepts arbitrary executable paths, download URLs, shell commands, or registry uninstall strings. See `../docs/LabGuard_Development_State.md` for execution restrictions and manual verification.
 
+GUI installer decisions live in `src/labguard_server/gui_agent/`. `llm_agent.py` contains the model prompt and response generation; `policy.py` checks proposals against the accessibility snapshot and safety rules; `service.py` binds decisions to authorized jobs. The client supplies Windows accessibility controls, not OCR or screenshots. Set `GUI_LLM_MODEL` to override `LLM_MODEL` for GUI decisions while sharing the configured endpoint.
+
+To compare model proposals against a saved `GuiObservationIn` JSON payload without clicking anything, run from this project directory:
+
+~~~powershell
+python -m labguard_server.gui_agent.compare path\to\observation.json --models granite4:3b qwen3:4b
+~~~
+
+The command prints each model's raw proposal. Only the normal job flow sends a proposal through server policy validation and back to the client for execution.
+
 LAB_ADMIN+ can request managed RDP preparation for an online, enabled, approved endpoint. Migration 0008 stores and audits the request; migration 0009 stores the automatically detected active-console username reported over the typed WSS result. The same detected `COMPUTER\\user` is included in system telemetry and shown with the hostname in device information. No username setting is needed. The dashboard prefills the detected account in the downloaded `.rdp` file when available. The client prepares a 60-minute listener/firewall lease or reports a bounded failure. RDP traffic goes directly from the admin PC to the endpoint and is not proxied through the server. Windows passwords are not handled by LabGuard. The endpoint restores previous listener and blank-password policy values and removes its own local-subnet Domain/Private firewall rules when the lease expires.
 
 ## Migrations

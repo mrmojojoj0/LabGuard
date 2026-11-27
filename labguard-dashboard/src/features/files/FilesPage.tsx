@@ -12,6 +12,7 @@ import type { FileDeliveryRecord, FileUploadRecord } from "../../lib/types";
 type QueuedFile = { key: string; file: File; error?: string };
 const ACCEPTED_FILES = ".exe,.msi,.msix,.appx,.zip";
 const MAX_BATCH_FILES = 50;
+let nextQueueFileId = 0;
 
 function formatSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -110,7 +111,11 @@ export function FilesPage() {
       toast(`Select up to ${MAX_BATCH_FILES} files per batch.`, "error");
       return;
     }
-    setQueue((current) => [...current, ...incoming.map((file) => ({ key: crypto.randomUUID(), file }))]);
+    const queuedFiles = incoming.map((file) => ({
+      key: `queued-file-${++nextQueueFileId}`,
+      file,
+    }));
+    setQueue((current) => [...current, ...queuedFiles]);
   };
   const startUpload = (items = queue) => {
     if (!items.length || upload.isPending) return;

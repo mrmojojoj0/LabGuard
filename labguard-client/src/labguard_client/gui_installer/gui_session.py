@@ -50,7 +50,10 @@ def run_gui_worker_in_active_session(config: dict, *, timeout_seconds: int) -> d
 
         working_dir = Path(user_profile) / "Downloads" / "LabGuard"
         working_dir.mkdir(parents=True, exist_ok=True)
-        staged_script = working_dir / "LabGuard-GUI-Automation.py"
+        job_id = str(UUID(config["job"]["job_id"]))
+        worker_dir = Path(user_temp) / "LabGuard-GUI-Workers" / job_id
+        worker_dir.mkdir(parents=True, exist_ok=True)
+        staged_script = worker_dir / "LabGuard-GUI-Automation.py"
         source_script = Path(__file__).with_name("gui_automation.py")
         if not source_script.is_file():
             raise PackageManagerUnavailable("gui_automation_script_unavailable")
@@ -62,7 +65,6 @@ def run_gui_worker_in_active_session(config: dict, *, timeout_seconds: int) -> d
             raise PackageManagerUnavailable("gui_python_runtime_unavailable")
         shutil.copyfile(source_script, staged_script)
 
-        job_id = str(UUID(config["job"]["job_id"]))
         result_path = Path(user_temp) / f"LabGuard-GUI-{job_id}.json"
         result_path.unlink(missing_ok=True)
         encoded = base64.urlsafe_b64encode(json.dumps(config, separators=(",", ":")).encode("utf-8")).decode("ascii")

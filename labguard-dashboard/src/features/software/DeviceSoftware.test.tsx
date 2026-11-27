@@ -59,12 +59,11 @@ describe("device software inventory", () => {
     expect(screen.getByText(/Last complete:/).parentElement?.textContent).toContain("Never");
   });
 
-  it("hides installed applications without an exact supported package identity", async () => {
+  it("shows GUI Uninstall for a Windows registry entry without a catalog match", async () => {
     renderPanel();
-    expect(await screen.findByText("No supported applications on this page")).toBeTruthy();
-    expect(screen.queryByText("Editor")).toBeNull();
-    expect(screen.queryByText(/Unavailable: no exact supported package identity/)).toBeNull();
-    expect(screen.queryByRole("button", { name: "Uninstall" })).toBeNull();
+    expect(await screen.findByRole("button", { name: "GUI Uninstall" })).toBeTruthy();
+    await userEvent.setup().click(screen.getByRole("button", { name: "GUI Uninstall" }));
+    expect(await screen.findByText(/safely verify and uninstall the live Windows registry entry/)).toBeTruthy();
   });
 
   it("installs a verified WinGet package directly to the current device", async () => {

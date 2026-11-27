@@ -19,7 +19,7 @@ export function PageHeader({
     <div className="mb-6 flex items-end justify-between gap-5 max-[680px]:flex-col max-[680px]:items-start">
       <div>
         {eyebrow && (
-          <p className="text-[9px] font-bold tracking-[1.4px] text-[var(--color-muted)]">
+          <p className="text-[12px] font-bold tracking-[1.4px] text-[var(--color-muted)]">
             {eyebrow}
           </p>
         )}
@@ -27,7 +27,7 @@ export function PageHeader({
           {title}
         </h1>
         {description && (
-          <div className="text-xs leading-relaxed text-[var(--color-muted)]">
+          <div className="text-s leading-relaxed text-[var(--color-muted)]">
             {description}
           </div>
         )}

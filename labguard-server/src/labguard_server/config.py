@@ -40,6 +40,7 @@ class Settings:
     llm_model: str | None = None
     llm_api_key: str | None = None
     llm_timeout_seconds: int = 30
+    gui_llm_model: str | None = None
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -77,6 +78,7 @@ class Settings:
             camera_event_retention_days=int(os.getenv("CAMERA_EVENT_RETENTION_DAYS", "30")),
             llm_base_url=os.getenv("LLM_BASE_URL") or None,
             llm_model=os.getenv("LLM_MODEL") or None,
+            gui_llm_model=os.getenv("GUI_LLM_MODEL") or None,
             llm_api_key=os.getenv("LLM_API_KEY") or None,
             llm_timeout_seconds=int(os.getenv("LLM_TIMEOUT_SECONDS", "30")),
         )
@@ -117,6 +119,10 @@ class Settings:
             raise RuntimeError("LLM_TIMEOUT_SECONDS must be between 5 and 120")
         if bool(self.llm_base_url) != bool(self.llm_model):
             raise RuntimeError("LLM_BASE_URL and LLM_MODEL must be configured together")
+        if self.gui_llm_model and not self.llm_base_url:
+            raise RuntimeError("GUI_LLM_MODEL requires the shared LLM endpoint to be configured")
+        if self.gui_llm_model and len(self.gui_llm_model) > 128:
+            raise RuntimeError("GUI_LLM_MODEL must be bounded to 128 characters")
         if self.llm_base_url:
             parsed = urlsplit(self.llm_base_url)
             if (parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username

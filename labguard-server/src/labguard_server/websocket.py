@@ -19,7 +19,8 @@ from labguard_server.schemas import SoftwareJobEventIn
 from labguard_server.schemas import GuiObservationIn, GuiActionResultIn
 from labguard_server.software_jobs import (dispatch_pending_software_jobs, record_software_job_event,
                                            software_job_allows_inventory)
-from labguard_server.software_knowledge import decide_gui_action, record_gui_action_result
+from labguard_server.gui_agent.service import (decide_gui_action_for_job,
+    record_gui_action_result_for_job)
 from labguard_server.rdp_access import record_rdp_access_result
 from labguard_server.schemas import RdpAccessResultIn
 from labguard_server.process_management import record_process_result
@@ -83,39 +84,6 @@ def _software_job_allows_inventory(factory, device_id, job_id):
 def _persist_software_job_event(factory, device_id, sequence, event_type, payload):
     with factory() as db:
         return record_software_job_event(db, device_id, sequence, event_type, payload)
-
-
-def _decide_gui_action(factory, device_id, settings, observation):
-    from labguard_server.models import FileDelivery, FileUpload, SoftwareCatalogPackage, SoftwareJob
-    with factory() as db:
-        job = db.get(SoftwareJob, observation.job_id)
-        if job is None or job.device_id != device_id or job.status != "RUNNING" or job.package_manager != "GUI":
-            return None
-        if observation.operation != job.action or observation.package_id != job.package_id:
-            return None
-        if job.action == "INSTALL":
-            delivery = db.scalar(select(FileDelivery).where(FileDelivery.software_job_id == job.id))
-            upload = db.get(FileUpload, delivery.file_upload_id) if delivery else None
-            if upload is None or observation.installer_identity != upload.original_filename:
-                return None
-        elif job.action == "UNINSTALL":
-            package = db.get(SoftwareCatalogPackage, job.catalog_package_id) if job.catalog_package_id else None
-            target = json.loads(job.gui_target_json) if job.gui_target_json else None
-            if (package is None or not package.approved or package.package_manager != "GUI"
-                    or target is None or observation.installer_identity != target.get("name")
-                    or observation.installer_identity.casefold() != package.display_name.casefold()):
-                return None
-        return decide_gui_action(db, settings, observation)
-
-
-def _record_gui_action_result(factory, device_id, result):
-    from labguard_server.models import SoftwareJob
-    with factory() as db:
-        job = db.get(SoftwareJob, result.job_id)
-        if job is None or job.device_id != device_id or job.status != "RUNNING" or job.package_manager != "GUI":
-            return False
-        return record_gui_action_result(db, result.fingerprint,
-            success=result.success and result.expected_transition)
 
 
 def _persist_rdp_result(factory, device_id, sequence, payload):
@@ -406,6 +374,31 @@ async def agent_session(websocket: WebSocket):
         await dispatch_pending_process_requests(websocket.app, device_id)
         await dispatch_pending_deliveries(websocket.app, device_id)
 
+        gui_decision_tasks: set[asyncio.Task] = set()
+
+        async def resolve_gui_observation(event_id, observation):
+            logger = logging.getLogger("labguard_server.websocket")
+            try:
+                decision = await asyncio.to_thread(decide_gui_action_for_job,
+                    websocket.app.state.session_factory, device_id,
+                    websocket.app.state.settings, observation)
+            except Exception:
+                logger.exception("Failed resolving GUI action observation")
+                decision = None
+
+            if decision is None:
+                payload = {"event_id": str(event_id), "accepted": False,
+                           "reason": "gui_job_unavailable"}
+            else:
+                payload = {"event_id": str(event_id), "accepted": True,
+                           "gui_action": decision["action"],
+                           "fingerprint": decision["fingerprint"],
+                           "knowledge_reused": decision["reused"]}
+            try:
+                await _send(websocket, device_id, "server.ack", payload)
+            except Exception:
+                logger.debug("Could not send GUI decision acknowledgment", exc_info=True)
+
         while True:
             raw = await websocket.receive_text()
             try:
@@ -624,25 +617,19 @@ async def agent_session(websocket: WebSocket):
                     continue
                 try:
                     await asyncio.to_thread(_record, device_id, event.sequence, event.type, websocket)
-                    decision = await asyncio.to_thread(_decide_gui_action,
-                        websocket.app.state.session_factory, device_id, websocket.app.state.settings,
-                        observation)
                 except HTTPException:
                     await websocket.close(code=4401, reason="device_not_authorized_or_replayed")
                     return
                 except Exception:
                     logging.getLogger("labguard_server.websocket").exception(
-                        "Failed resolving GUI action observation")
-                    decision = None
-                if decision is None:
+                        "Failed recording GUI action observation")
                     await _send(websocket, device_id, "server.ack", {
                         "event_id": str(event.event_id), "accepted": False,
-                        "reason": "gui_job_unavailable"})
-                else:
-                    await _send(websocket, device_id, "server.ack", {
-                        "event_id": str(event.event_id), "accepted": True,
-                        "gui_action": decision["action"], "fingerprint": decision["fingerprint"],
-                        "knowledge_reused": decision["reused"]})
+                        "reason": "gui_observation_storage_error"})
+                    continue
+                task = asyncio.create_task(resolve_gui_observation(event.event_id, observation))
+                gui_decision_tasks.add(task)
+                task.add_done_callback(gui_decision_tasks.discard)
                 continue
             if event.type == "client.gui.action_result":
                 try:
@@ -660,7 +647,7 @@ async def agent_session(websocket: WebSocket):
                     continue
                 try:
                     await asyncio.to_thread(_record, device_id, event.sequence, event.type, websocket)
-                    accepted = await asyncio.to_thread(_record_gui_action_result,
+                    accepted = await asyncio.to_thread(record_gui_action_result_for_job,
                         websocket.app.state.session_factory, device_id, gui_result)
                 except HTTPException:
                     await websocket.close(code=4401, reason="device_not_authorized_or_replayed")

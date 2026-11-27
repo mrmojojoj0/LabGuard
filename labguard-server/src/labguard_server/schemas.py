@@ -887,9 +887,12 @@ class GuiObservationIn(BaseModel):
     operation: Literal["INSTALL", "UNINSTALL"]
     package_id: StrictStr = Field(min_length=1, max_length=256)
     installer_identity: StrictStr = Field(min_length=1, max_length=256)
+    software_name: StrictStr | None = Field(default=None, max_length=256)
+    installation_scope: Literal["MACHINE", "USER"] | None = None
     window_title: StrictStr = Field(max_length=256)
     page_text: StrictStr = Field(max_length=2000)
     previous_action: StrictStr | None = Field(default=None, max_length=128)
+    previous_action_result: Literal["transitioned", "selection_confirmed", "no_transition"] | None = None
     controls: list[GuiControlObservation] = Field(max_length=64)
 
     @model_validator(mode="after")

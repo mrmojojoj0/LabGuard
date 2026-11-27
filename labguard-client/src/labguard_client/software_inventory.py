@@ -6,12 +6,14 @@ import getpass
 import hashlib
 import json
 import logging
+import ntpath
 import os
 import platform
 import re
 import shutil
 import subprocess
 import getpass
+from pathlib import Path
 from typing import Any
 from labguard_client.winget_discovery import (
     WingetExecutableNotFound,
@@ -165,10 +167,9 @@ def reconcile_inventory_entries(entries: list[dict[str, Any]]) -> list[dict[str,
             if merged.get(field) in (None, "UNKNOWN") and reg.get(field) not in (None, "UNKNOWN"):
                 merged[field] = reg[field]
         merged["discovery_sources"] = sources
-        merged["entry_key"] = _make_entry(name=merged["name"], version=merged["version"],
-            publisher=merged["publisher"], architecture=merged["architecture"],
-            install_date=merged["install_date"], install_location=merged["install_location"],
-            package_id=merged["package_id"], source="WINGET", scope=merged["installation_scope"])["entry_key"]
+        # Preserve the Windows registry key because it is the live identity used
+        # to verify and launch a registry-based uninstaller.
+        merged["entry_key"] = reg["entry_key"]
         merges[win["entry_key"]] = merged
         consumed.add(reg["entry_key"])
     result = [merges.get(item["entry_key"], item) for item in records if item["entry_key"] not in consumed]
@@ -240,6 +241,17 @@ def _registry_entries(winreg, errors: list[str]) -> list[dict[str, Any]]:
                                     package_id=_clean(value("PackageId") or value("ProductId"), 256),
                                     source="WINDOWS_REGISTRY", scope=scope,
                                 )
+                                raw_uninstall = value("UninstallString")
+                                if isinstance(raw_uninstall, str):
+                                    candidate = raw_uninstall.strip()
+                                    if candidate.startswith('"'):
+                                        end = candidate.find('"', 1)
+                                        candidate = candidate[1:end] if end > 1 else ""
+                                    elif ntpath.dirname(candidate):
+                                        executable_match = re.search(r"(?i)^(.+\.exe)(?:\s|$)", candidate)
+                                        candidate = executable_match.group(1) if executable_match else ""
+                                    if re.fullmatch(r"(?i)uninstall(?:er)?\.exe|uninst(?:aller|000)?\.exe", ntpath.basename(candidate)):
+                                        item["_standard_uninstaller"] = candidate
                                 # Keep only a validated MSI product code for the interactive
                                 # GUI uninstall path. Never collect or execute registry command strings.
                                 if value("WindowsInstaller") == 1 and re.fullmatch(
@@ -413,6 +425,7 @@ def collect_software_inventory(*, winreg_module=None, which=shutil.which, run=_r
     entries = reconcile_inventory_entries(entries)
     for item in entries:
         item.pop("_msi_product_code", None)
+        item.pop("_standard_uninstaller", None)
     unique = {item["entry_key"]: item for item in entries}
     if len(unique) > MAX_ENTRIES:
         errors.append("inventory_entry_limit_exceeded")
@@ -438,6 +451,60 @@ def registered_msi_product_code(entry_key: str, *, winreg_module=None) -> str | 
             code = item.get("_msi_product_code")
             return code if isinstance(code, str) and re.fullmatch(
                 r"\{[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}\}", code) else None
+    return None
+
+
+def registered_standard_uninstaller(entry_key: str, *, winreg_module=None) -> str | None:
+    """Resolve a fixed standard uninstaller filename inside the live install location."""
+    if winreg_module is None:
+        try:
+            import winreg as winreg_module
+        except ImportError:
+            return None
+    errors: list[str] = []
+    for item in _registry_entries(winreg_module, errors):
+        if item.get("entry_key") != entry_key:
+            continue
+        registered = item.pop("_standard_uninstaller", None)
+        if isinstance(registered, str):
+            try:
+                resolved = Path(registered).resolve(strict=True)
+                if (resolved.is_file() and not resolved.is_symlink()
+                        and resolved.suffix.lower() == ".exe"
+                        and re.fullmatch(r"(?i)uninstall(?:er)?\.exe|uninst(?:aller|000)?\.exe",
+                                         resolved.name)):
+                    return str(resolved)
+            except (OSError, RuntimeError):
+                pass
+        install_location = item.get("install_location")
+        if not isinstance(install_location, str) or not install_location.strip():
+            return None
+        try:
+            root = Path(install_location).resolve(strict=True)
+            if not root.is_dir():
+                return None
+        except (OSError, RuntimeError):
+            return None
+        names = ("uninstall.exe", "uninstaller.exe", "uninst.exe", "unins000.exe")
+        candidates = [root / name for name in names]
+        candidates.extend(sorted(root.glob("*uninstall*.exe"), key=lambda path: path.name.casefold())[:8])
+        candidates.extend(sorted(root.glob("unins*.exe"), key=lambda path: path.name.casefold())[:8])
+        seen: set[Path] = set()
+        matches: list[Path] = []
+        for candidate in candidates:
+            try:
+                resolved = candidate.resolve(strict=True)
+                if resolved in seen or not resolved.is_file():
+                    continue
+                seen.add(resolved)
+                if resolved.parent != root:
+                    continue
+                matches.append(resolved)
+            except (OSError, RuntimeError):
+                continue
+        if len(matches) == 1:
+            return str(matches[0])
+        return None
     return None
 
 

@@ -55,7 +55,8 @@ class SoftwareJobOffer:
         required = {"job_id", "action", "package_id", "package_manager", "version",
                     "installation_scope", "source", "source_url", "expires_at", "timeout_seconds"}
         if not isinstance(payload, dict) or not required.issubset(payload) or set(payload) - required - {
-                "installer_filename", "installer_sha256", "gui_package_identity", "gui_target"}:
+                "installer_filename", "installer_sha256", "gui_package_identity", "gui_target",
+                "verify_inventory"}:
             raise ValueError("Invalid software job fields")
         try:
             from uuid import UUID

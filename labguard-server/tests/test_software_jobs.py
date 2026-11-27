@@ -10,7 +10,7 @@ from sqlalchemy import select
 from labguard_client.identity import DeviceIdentity
 from labguard_server.models import AuditEvent, FileDelivery, SoftwareInventoryItem, SoftwareJob
 from labguard_server.schemas import SoftwareJobEventIn
-from labguard_server.software_jobs import dispatch_software_job, record_software_job_event
+from labguard_server.software_jobs import dispatch_software_job, job_offer_payload, record_software_job_event
 from tests.conftest import login
 
 
@@ -195,6 +195,33 @@ def test_uninstall_rejects_unmatched_registry_item(client):
             "installation_scope": "MACHINE"})
     assert response.status_code == 409
     assert "uninstall_unsupported" in response.text
+
+
+def test_direct_registry_uninstall_does_not_require_catalog(client):
+    device_id = enrolled_device(client, "UNINSTALL-DIRECT-REGISTRY-PC")
+    with client.app.state.session_factory() as db:
+        item = SoftwareInventoryItem(device_id=device_id, entry_key="1" * 64, product_key="2" * 64,
+            name="CodeBlocks", version="20.03", publisher="Code::Blocks", architecture="x64",
+            install_date=None, install_location=None, package_id=None, source="WINDOWS_REGISTRY",
+            discovery_sources=["WINDOWS_REGISTRY"], installation_scope="MACHINE", is_present=True)
+        db.add(item)
+        db.commit()
+        item_id = item.id
+    csrf = login(client)
+    response = client.post(f"/api/v1/devices/{device_id}/software/jobs",
+        headers={"X-CSRF-Token": csrf}, json={"action": "UNINSTALL",
+            "inventory_item_id": str(item_id)})
+    assert response.status_code == 202, response.text
+    assert response.json()["action"] == "UNINSTALL"
+    with client.app.state.session_factory() as db:
+        job = db.get(SoftwareJob, UUID(response.json()["id"]))
+        assert job is not None
+        assert job.package_manager == "GUI"
+        assert job.package_id == "1" * 64
+        assert job.source == "REGISTRY_GUI"
+        payload = job_offer_payload(job, client.app)
+        assert payload["gui_target"]["name"] == "CodeBlocks"
+        assert payload["gui_package_identity"]["display_name"] == "CodeBlocks"
 
 
 def test_direct_winget_install_validates_identity_persists_audits_and_queues_offline(client, monkeypatch):

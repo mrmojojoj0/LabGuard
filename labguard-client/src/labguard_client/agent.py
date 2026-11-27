@@ -27,7 +27,8 @@ from websockets.asyncio.client import ClientConnection, connect
 from labguard_client.identity import DeviceIdentity
 from labguard_client.instance import IdentityProcessLock
 from labguard_client.telemetry import active_windows_username, collect_network_interfaces, collect_system_telemetry
-from labguard_client.software_inventory import batch_entries, collect_software_inventory, inventory_digest, registered_msi_product_code
+from labguard_client.software_inventory import (batch_entries, collect_software_inventory, inventory_digest,
+                                                 registered_msi_product_code, registered_standard_uninstaller)
 from labguard_client.software_management import (PackageManagerUnavailable, SoftwareJobOffer,
                                                  UnsupportedExecutionContext, execute_package_job)
 from labguard_client.rdp_access import cleanup_expired_rdp_access, prepare_rdp_access
@@ -36,7 +37,7 @@ from labguard_client.peripherals import collect_peripherals
 from labguard_client.screenshot_capture import capture_screenshot
 from labguard_client.file_delivery import receive_file_delivery
 from labguard_client.file_delivery import _download_profile
-from labguard_client.gui_session import run_gui_worker_in_active_session
+from labguard_client.gui_installer.gui_session import run_gui_worker_in_active_session
 from labguard_client.network_events import WfpEventReader
 
 
@@ -717,7 +718,9 @@ class AgentClient:
         gui_identity = filename
         worker_config = {"timeout_seconds": offer.timeout_seconds,
             "job": {"job_id": offer.job_id, "action": offer.action,
-                "package_id": offer.package_id}}
+                "package_id": offer.package_id,
+                "installation_scope": offer.installation_scope,
+                "gui_package_identity": offer.gui_package_identity}}
         if offer.action == "INSTALL":
             if not filename or Path(filename).name != filename:
                 raise PackageManagerUnavailable("gui_job_identity_invalid")
@@ -741,9 +744,13 @@ class AgentClient:
             if target.get("entry_key") != offer.package_id:
                 raise PackageManagerUnavailable("gui_uninstall_target_invalid")
             product_code = await asyncio.to_thread(registered_msi_product_code, offer.package_id)
-            if not product_code:
-                raise PackageManagerUnavailable("gui_uninstall_unsupported")
-            worker_config["msi_product_code"] = product_code
+            if product_code:
+                worker_config["msi_product_code"] = product_code
+            else:
+                uninstaller = await asyncio.to_thread(registered_standard_uninstaller, offer.package_id)
+                if not uninstaller:
+                    raise PackageManagerUnavailable("gui_uninstall_unsupported")
+                worker_config["uninstaller_path"] = uninstaller
             gui_identity = str(target.get("name") or "")
             if not gui_identity:
                 raise PackageManagerUnavailable("gui_uninstall_target_invalid")
@@ -784,21 +791,40 @@ class AgentClient:
                                 or observation.get("installer_identity") != gui_identity):
                             await send_line(writer, {"accepted": False})
                             continue
-                        response = await self._send_session_event(ws, "client.gui.observation",
-                            observation, pending, send_lock, timeout=130)
+                        try:
+                            # Bound the entire handoff, including send-lock
+                            # acquisition and WebSocket send, not just the ack.
+                            response = await asyncio.wait_for(
+                                self._send_session_event(ws, "client.gui.observation",
+                                    observation, pending, send_lock, timeout=170),
+                                timeout=175)
+                        except asyncio.TimeoutError:
+                            logger.warning("GUI observation handoff timed out job=%s",
+                                           offer.job_id)
+                            raise
+                        gui_action = response.get("gui_action")
+                        logger.info("GUI observation response received job=%s accepted=%s action=%s reason=%s",
+                            offer.job_id, response.get("accepted"),
+                            gui_action.get("kind") if isinstance(gui_action, dict) else None,
+                            gui_action.get("reason") if isinstance(gui_action, dict) else None)
                         if response.get("accepted"):
-                            gui_action = response.get("gui_action")
-                            waiting_for_action = (not isinstance(gui_action, dict)
-                                or gui_action.get("kind") != "CLICK")
+                            action_kind = gui_action.get("kind") if isinstance(gui_action, dict) else None
+                            waiting_for_action = action_kind != "CLICK"
                             if not waiting_for_action:
                                 progress["actions"] += 1
+                            progress_message = {
+                                "WAIT": "Waiting for the application to finish processing",
+                                "FINISH": "Verifying the software installation",
+                                "ASK_USER": "The installer needs user input",
+                                "MANUAL": "The installer needs manual review",
+                            }.get(action_kind)
+                            if progress_message is None:
+                                progress_message = ("Reviewing uninstaller window"
+                                    if offer.action == "UNINSTALL" else "Reviewing installer window")
                             await self._send_session_event(ws, "client.job.progress", {
                                 "job_id": offer.job_id,
                                 "progress_percent": min(85, 10 + progress["actions"] * 10),
-                                "progress_message": ("No safe button selected; checking again in 10 seconds"
-                                    if waiting_for_action else
-                                    "Reviewing uninstaller window" if offer.action == "UNINSTALL"
-                                    else "Reviewing installer window")}, pending, send_lock)
+                                "progress_message": progress_message}, pending, send_lock)
                         await send_line(writer, {"accepted": bool(response.get("accepted")),
                             "action": response.get("gui_action"),
                             "fingerprint": response.get("fingerprint"),
@@ -814,7 +840,10 @@ class AgentClient:
                         await send_line(writer, {"accepted": bool(response.get("accepted"))})
                     else:
                         await send_line(writer, {"accepted": False})
-            except (asyncio.TimeoutError, ConnectionError, ValueError, TypeError, json.JSONDecodeError):
+            except asyncio.TimeoutError:
+                logger.warning("GUI local bridge timed out waiting for the server decision for job %s",
+                               offer.job_id)
+            except (ConnectionError, ValueError, TypeError, json.JSONDecodeError):
                 logger.info("GUI local bridge ended for job %s", offer.job_id)
             except Exception:
                 logger.exception("GUI local bridge failed for job %s", offer.job_id)

@@ -5,8 +5,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { SoftwarePage } from "./SoftwarePage";
 
-const mocks = vi.hoisted(() => ({ summary: vi.fn(), list: vi.fn(), installations: vi.fn(), devices: vi.fn(), catalog: vi.fn(), createCatalogPackage: vi.fn(), approveCatalogPackage: vi.fn(), revokeCatalogPackage: vi.fn(), toast: vi.fn() }));
-vi.mock("./api", () => ({ softwareApi: { summary: mocks.summary, list: mocks.list, installations: mocks.installations, catalog: mocks.catalog, createCatalogPackage: mocks.createCatalogPackage, approveCatalogPackage: mocks.approveCatalogPackage, revokeCatalogPackage: mocks.revokeCatalogPackage } }));
+const mocks = vi.hoisted(() => ({ summary: vi.fn(), list: vi.fn(), installations: vi.fn(), devices: vi.fn(), catalog: vi.fn(), createCatalogPackage: vi.fn(), approveCatalogPackage: vi.fn(), revokeCatalogPackage: vi.fn(), jobs: vi.fn(), createJob: vi.fn(), toast: vi.fn() }));
+vi.mock("./api", () => ({ softwareApi: { summary: mocks.summary, list: mocks.list, installations: mocks.installations, catalog: mocks.catalog, createCatalogPackage: mocks.createCatalogPackage, approveCatalogPackage: mocks.approveCatalogPackage, revokeCatalogPackage: mocks.revokeCatalogPackage, jobs: mocks.jobs, createJob: mocks.createJob } }));
 vi.mock("../devices/api", () => ({ devicesApi: { list: mocks.devices } }));
 vi.mock("../auth/AuthProvider", () => ({ useAuth: () => ({ admin: { role: "SUPER_ADMIN" } }) }));
 vi.mock("../../components/Toast", () => ({ useToast: () => mocks.toast }));
@@ -24,6 +24,8 @@ beforeEach(() => {
   });
   mocks.devices.mockResolvedValue([{ id: "pc-1", assigned_name: "Lab PC 01", hostname: "LAB-PC-01" }]);
   mocks.catalog.mockResolvedValue([]);
+  mocks.jobs.mockResolvedValue({ items: [], total: 0, offset: 0, limit: 100 });
+  mocks.createJob.mockResolvedValue({ id: "job-1" });
   mocks.list.mockResolvedValue({
     items: [{ software_key: "a".repeat(64), name: "Editor", publisher: "Acme", installation_count: 2, device_count: 2, source: "WINDOWS_REGISTRY" }],
     total: 1, offset: 0, limit: 50,
@@ -53,5 +55,25 @@ describe("software inventory page", () => {
     mocks.list.mockRejectedValueOnce(new Error("server unavailable"));
     renderPage();
     expect(await screen.findByText(/could not be loaded/i)).toBeTruthy();
+  });
+
+  it("offers the GUI uninstall action for a matching approved catalog package", async () => {
+    mocks.catalog.mockResolvedValue([{
+      id: "gui-package-1", display_name: "Editor", package_id: "setup.exe",
+      package_manager: "GUI", publisher: "Acme", description: null,
+      version_policy: "LATEST", approved_version: null, supported_scopes: ["MACHINE"],
+      installer_file_id: "file-1", approval_status: "APPROVED", approved: true,
+    }]);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Editor" }));
+    await user.click(await screen.findByRole("button", { name: "GUI Uninstall" }));
+    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Confirm uninstallation" }));
+    expect(mocks.createJob).toHaveBeenCalledWith("pc-1", {
+      action: "UNINSTALL",
+      inventory_item_id: "row-1",
+      catalog_package_id: "gui-package-1",
+    });
   });
 });

@@ -15,7 +15,10 @@ from labguard_client.software_management import (
 from labguard_client.agent import AgentClient
 from labguard_client.identity import DeviceIdentity
 from labguard_client.software_management import PackageResult
-from labguard_client.gui_automation import _safe_click
+from labguard_client.gui_automation import (
+    _refresh_process_tree, _resolve_action_sequence, _safe_click,
+    _visible_top_level_windows, _window_is_visible,
+)
 
 
 def offer_payload(**overrides):
@@ -100,9 +103,150 @@ def test_gui_worker_button_allowlist_is_operation_specific():
 
     assert _safe_click(Button("Next"), {"operation": "INSTALL"})
     assert _safe_click(Button("Install"), {"operation": "INSTALL"})
+    assert not _safe_click(Button("I Accept"), {"operation": "INSTALL"})
     assert not _safe_click(Button("Yes"), {"operation": "INSTALL"})
     assert not _safe_click(Button("Install"), {"operation": "UNINSTALL"})
     assert _safe_click(Button("Uninstall"), {"operation": "UNINSTALL"})
+
+
+def test_gui_worker_allows_only_approved_unselected_install_toggles():
+    class Toggle:
+        def __init__(self, kind, text, state=0):
+            self.element_info = type("Element", (), {"control_type": kind})()
+            self.text = text
+            self.state = state
+
+        def window_text(self):
+            return self.text
+
+        def is_enabled(self):
+            return True
+
+        def is_visible(self):
+            return True
+
+        def get_toggle_state(self):
+            return self.state
+
+        def is_selected(self):
+            return bool(self.state)
+
+    install = {"operation": "INSTALL"}
+    path_label = "Adds Copilot to PATH and downloads about 132 MB from GitHub after Visual Studio Code is installed."
+    assert _safe_click(Toggle("CheckBox", path_label), install, True)
+    assert _safe_click(Toggle("RadioButton", "I accept the agreement"), install, True)
+    assert not _safe_click(Toggle("RadioButton", "I do not accept the agreement"), install, True)
+    assert not _safe_click(Toggle("CheckBox", "Install a toolbar"), install, True)
+    assert not _safe_click(Toggle("RadioButton", "Install for all users"), install, True)
+    assert not _safe_click(Toggle("CheckBox", path_label, 1), install, True)
+    assert not _safe_click(Toggle("CheckBox", path_label), install, False)
+
+
+def test_gui_worker_resolves_ordered_toggle_and_button_actions():
+    class Control:
+        def __init__(self, kind, text, state=0):
+            self.element_info = type("Element", (), {"control_type": kind})()
+            self.text = text
+            self.state = state
+
+        def window_text(self):
+            return self.text
+
+        def is_enabled(self):
+            return True
+
+        def is_visible(self):
+            return True
+
+        def get_toggle_state(self):
+            return self.state
+
+        def is_selected(self):
+            return bool(self.state)
+
+    class Window:
+        def __init__(self, controls):
+            self.controls = controls
+
+        def descendants(self):
+            return self.controls
+
+    controls = [
+        Control("CheckBox", "Adds Copilot to PATH and downloads about 132 MB from GitHub after Visual Studio Code is installed."),
+        Control("Button", "Install"),
+    ]
+    sequence = _resolve_action_sequence(Window(controls), {
+        "kind": "CLICK",
+        "actions": [
+            {"control_id": "c0", "control_type": "CheckBox",
+                "label": "Adds Copilot to PATH and downloads about 132 MB from GitHub after Visual Studio Code is installed.",
+                "selected": True},
+            {"control_id": "c1", "control_type": "Button", "label": "Install"},
+        ],
+    }, {"operation": "INSTALL"})
+    assert [item["control_type"] for item in sequence] == [
+        "CheckBox", "Button"]
+
+
+def test_gui_worker_keeps_tracking_descendants_after_launcher_exits():
+    class Process:
+        def __init__(self, pid, children=()):
+            self.pid = pid
+            self.children_list = list(children)
+            self.running = True
+
+        def is_running(self):
+            return self.running
+
+        def children(self, recursive=False):
+            if not recursive:
+                return list(self.children_list)
+            descendants = []
+            for child in self.children_list:
+                descendants.append(child)
+                descendants.extend(child.children(recursive=True))
+            return descendants
+
+    launcher = Process(10)
+    installer = Process(11)
+    ui_process = Process(12)
+    launcher.children_list.append(installer)
+    installer.children_list.append(ui_process)
+    tracked = {launcher.pid: launcher}
+    psutil = types.SimpleNamespace(Error=RuntimeError)
+
+    assert _refresh_process_tree(psutil, tracked) == {10, 11, 12}
+
+    launcher.running = False
+    helper_process = Process(13)
+    ui_process.children_list.append(helper_process)
+    assert _refresh_process_tree(psutil, tracked) == {11, 12, 13}
+
+
+def test_gui_window_discovery_uses_native_visibility(monkeypatch):
+    class Window:
+        def __init__(self, handle):
+            self.handle = handle
+
+        def is_visible(self):
+            return False
+
+    class Desktop:
+        def window(self, handle):
+            return types.SimpleNamespace(wrapper_object=lambda: Window(handle))
+
+    def enumerate_windows(callback, data):
+        callback(101, data)
+        callback(102, data)
+
+    monkeypatch.setitem(sys.modules, "win32gui", types.SimpleNamespace(
+        EnumWindows=enumerate_windows, IsWindowVisible=lambda handle: handle == 101))
+
+    windows = _visible_top_level_windows(Desktop())
+
+    assert [window.handle for window in windows] == [101]
+    assert _window_is_visible(windows[0])
+    assert not windows[0].is_visible()
 
 
 def test_package_manager_discovery_uses_known_paths_without_path(tmp_path):
