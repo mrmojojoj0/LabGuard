@@ -12,6 +12,7 @@ dependencies = [
   "websockets>=15,<16",
   "psutil>=6,<8",
   "Pillow>=10,<13",
+  "setuptools",
 ]
 
 [project.optional-dependencies]

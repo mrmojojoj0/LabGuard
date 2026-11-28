@@ -141,28 +141,32 @@ export function DashboardPage() {
               className="flex flex-col rounded-2xl border border-[var(--color-border)] shadow-sm"
               key={card.label}
             >
-              <div className="flex items-center gap-4">
-                <div
-                  className={`grid p-2 shrink-0 place-items-center rounded-lg ${tone}`}
-                >
-                  <Icon size={20} />
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center gap-3">
+                  <div
+                    className={`grid p-1 shrink-0 place-items-center rounded-lg ${tone}`}
+                  >
+                    <Icon size={20} />
+                  </div>
+                  <div>
+                    <p className="text-base font-semibold text-[var(--color-foreground)]">
+                      {card.label}
+                    </p>
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <p className="text-base font-bold text-[var(--color-foreground)]">
-                    {card.label}
-                  </p>
-                  <p className="mt-1 text-xs leading-relaxed text-[var(--color-muted)]">
+                <div>
+                  <p className="text-xs leading-relaxed text-[var(--color-muted)]">
                     {card.description}
                   </p>
                 </div>
               </div>
-              <div className="mt-4 flex items-center justify-between">
-                <strong className="text-2xl font-bold tracking-tight text-[var(--color-foreground)]">
+              <div className="mt-2 flex items-center justify-between">
+                <strong className="text-xl font-bold tracking-tight text-[var(--color-foreground)]">
                   {loading ? "—" : (card.value ?? 0)}
                 </strong>
                 <span className="h-10 w-px shrink-0 bg-[var(--color-border)]" />
                 <span
-                  className={`inline-flex  min-w-0 items-center gap-2 border rounded-[8px] px-2 py-2 text-xs font-semibold ${badgeTone}`}
+                  className={`inline-flex  min-w-0 items-center gap-1 border rounded-[8px] px-1.5 py-1.5 text-xs font-semibold ${badgeTone}`}
                 >
                   {card.tone === "blue" ? (
                     <Check size={16} />
@@ -210,7 +214,7 @@ export function DashboardPage() {
                 className="flex flex-col gap-1.5 border-b border-[var(--color-border)] p-2 last:border-0 sm:border-b-0 sm:border-r sm:last:border-0"
                 key={label}
               >
-                <span className="text-[8px] text-[var(--color-muted)]">
+                <span className="text-sm text-[var(--color-muted)]">
                   {label}
                 </span>
                 <strong className="text-base font-bold text-[var(--color-foreground)]">
