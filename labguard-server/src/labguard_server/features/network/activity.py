@@ -10,11 +10,6 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
-
-from labguard_server.core.models import Device, DeviceTelemetryLatest
-
 _CACHE_TTL_SECONDS = 6 * 60 * 60
 _ERROR_CACHE_TTL_SECONDS = 60
 _MAX_LOOKUPS_PER_RESPONSE = 40
@@ -24,20 +19,23 @@ _ipinfo_cache: dict[str, tuple[float, dict | None]] = {}
 _logger = logging.getLogger("labguard_server.features.network.activity")
 
 
-def network_activity(db: Session, ipinfo_token: str | None) -> dict:
-    pairs = db.execute(
-        select(Device, DeviceTelemetryLatest)
-        .join(DeviceTelemetryLatest, DeviceTelemetryLatest.device_id == Device.id)
-    ).all()
+def network_activity(live_telemetry: dict, active_device_ids: set, ipinfo_token: str | None,
+                     devices_by_id: dict[str, dict] | None = None) -> dict:
     records = []
-    for device, latest in pairs:
-        for connection in latest.network_connections or []:
+    devices_by_id = devices_by_id or {}
+    for device_id in active_device_ids:
+        entry = live_telemetry.get(str(device_id))
+        snapshot = entry.get("snapshot") if entry else None
+        if snapshot is None:
+            continue
+        device = devices_by_id.get(str(device_id), {})
+        for connection in snapshot.get("network_connections") or []:
             remote_ip = connection.get("remote_ip")
             if not isinstance(remote_ip, str) or not _is_public_ip(remote_ip):
                 continue
             records.append({
-                "device_id": str(device.id),
-                "device_name": device.assigned_name or device.hostname,
+                "device_id": str(device_id),
+                "device_name": device.get("assigned_name") or device.get("hostname"),
                 "observed_at": connection.get("observed_at"),
                 "direction": connection.get("direction"),
                 "protocol": connection.get("protocol"),

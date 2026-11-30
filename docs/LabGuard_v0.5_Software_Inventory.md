@@ -10,9 +10,9 @@ Inventory extends the existing ticket-authenticated WSS protocol; envelope schem
 
 Complete unchanged scans send only the digest and refresh the last-success timestamp. A server-issued server.software_inventory.refresh carries a request UUID. The WSS handler accepts that UUID only when it matches the pending administrator request for that authenticated device. The client responds with a full scan. Collection runs independently from heartbeat processing.
 
-## Persistence and API
+## Live inventory and API
 
-Alembic migration 0004_software_inventory adds collection records, unique per-collection batch receipts, and per-device software entry rows. Stable per-device entry keys update observed rows. A complete scan marks previously present entries not seen in that scan as absent; a partial scan never reconciles absence. This is evidence of “not observed,” not proof of an uninstall. Entry history remains until device removal. Collection/batch history is retained for 90 days by default.
+The server assembles inventory batches in process memory for the active authenticated agent session. It clears the inventory on disconnect or server restart and does not store installed software in the database. The final Alembic baseline omits the former collection, batch receipt, and software entry tables. A complete scan replaces the list; partial scans preserve the previous complete list. A missing item is evidence of “not observed,” not proof of an uninstall.
 
 Viewer+ roles can read:
 
@@ -23,6 +23,6 @@ Viewer+ roles can read:
 
 LAB_ADMIN+ with CSRF can request an online scan using POST /api/v1/devices/{device_id}/software/refresh. Each request is audited and per-device cooldown is 300 seconds by default. Offline devices return HTTP 409. Inventory becomes stale after seven days by default. The admin SSE stream emits a metrics-free software.inventory invalidation when a collection completes.
 
-Settings: SOFTWARE_INVENTORY_REFRESH_COOLDOWN_SECONDS, SOFTWARE_INVENTORY_STALE_AFTER_SECONDS, and SOFTWARE_INVENTORY_RETENTION_DAYS.
+Settings: SOFTWARE_INVENTORY_REFRESH_COOLDOWN_SECONDS and SOFTWARE_INVENTORY_STALE_AFTER_SECONDS.
 
 This milestone does not add installation, uninstallation, updates, deployment, or arbitrary execution.

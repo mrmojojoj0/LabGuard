@@ -79,8 +79,10 @@ export function DeviceDetailPage() {
   const telemetry = useQuery({
     queryKey: ["telemetry", id],
     queryFn: () => devicesApi.telemetry(id),
-    refetchInterval: 10_000,
+    enabled: statuses.data?.connected === true,
+    refetchInterval: statuses.data?.connected ? 10_000 : false,
   });
+  const liveSnapshot = statuses.data?.connected ? telemetry.data?.snapshot : null;
   const device = devices.data?.find((d) => d.id === id);
   const deleteDevice = useMutation({
     mutationFn: () => devicesApi.remove(id),
@@ -276,7 +278,7 @@ export function DeviceDetailPage() {
                     [
                       "Username",
                       shortWindowsUsername(
-                        telemetry.data?.snapshot?.operating_system.username,
+                        liveSnapshot?.operating_system.username,
                       ) ?? undefined,
                     ],
                     ["Assigned name", device.assigned_name ?? "Not assigned"],
@@ -330,19 +332,19 @@ export function DeviceDetailPage() {
                     server heartbeat receipt.
                   </div>
                 </Panel>
-                <OperatingSystemUptime data={telemetry.data?.snapshot} />
+                <OperatingSystemUptime data={liveSnapshot} />
                 <div className="min-[981px]:col-span-2">
                   <DeviceResourceWarnings
                     deviceId={id}
-                    snapshot={telemetry.data?.snapshot}
-                    showProcessMemory={canManageLabs(admin?.role)}
+                    snapshot={liveSnapshot}
+                    showProcessMemory={canManageLabs(admin?.role) && statuses.data?.connected === true}
                   />
                 </div>
               </div>
             ) : tab === "Software" ? (
-              <DeviceSoftware id={id} />
+              <DeviceSoftware id={id} isOnline={statuses.data?.connected === true} />
             ) : tab === "Hardware" ? (
-              <SystemTelemetry id={id} />
+              <SystemTelemetry id={id} isOnline={statuses.data?.connected === true} />
             ) : tab === "Network" ? (
               <div className="grid gap-4">
                 <NetworkInterfaces
@@ -351,7 +353,7 @@ export function DeviceDetailPage() {
                 />
                 <DeviceNetworkEvents deviceId={id} />
                 <NetworkActivity
-                  data={telemetry.data?.snapshot}
+                  data={liveSnapshot}
                   deviceId={id}
                 />
               </div>
@@ -370,7 +372,7 @@ export function DeviceDetailPage() {
                 <DeviceProcesses
                   deviceId={id}
                   totalMemoryBytes={
-                    telemetry.data?.snapshot?.memory.total_bytes
+                    liveSnapshot?.memory.total_bytes
                   }
                 />
               ) : (
@@ -381,7 +383,7 @@ export function DeviceDetailPage() {
                 </Panel>
               )
             ) : tab === "Peripheral activity" ? (
-              <PeripheralActivity deviceId={id} />
+              <PeripheralActivity deviceId={id} isOnline={statuses.data?.connected === true} />
             ) : tab === "Screenshots" ? (
               <DeviceScreenshotPanel deviceId={id} />
             ) : (

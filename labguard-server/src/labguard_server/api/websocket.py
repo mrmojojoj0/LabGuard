@@ -12,19 +12,25 @@ from labguard_server.core.models import DeviceProcessRequest, now_utc
 from labguard_server.core.services import claim_device_ticket, record_agent_event
 from labguard_server.core.schemas import (TelemetrySnapshotIn, LiveNetworkInterfacesResultIn,
                                      DeviceShutdownResultIn, DeviceRestartResultIn)
-from labguard_server.features.telemetry.service import consume_rejected_telemetry_sequence, purge_expired_telemetry, record_telemetry
+from labguard_server.features.telemetry.service import (clear_live_telemetry, consume_rejected_telemetry_sequence,
+    consume_live_report_sequence, record_telemetry)
 from labguard_server.core.schemas import SoftwareInventoryBatchIn
-from labguard_server.features.software.live_inventory import accept_batch
+from labguard_server.features.software.live_inventory import accept_batch, clear_device as clear_live_software
 from labguard_server.core.schemas import SoftwareJobEventIn
 from labguard_server.core.schemas import GuiObservationIn, GuiActionResultIn
 from labguard_server.features.software.jobs import (dispatch_pending_software_jobs, record_software_job_event,
                                            software_job_allows_inventory)
+from labguard_server.features.software.gui_interactions import (
+    handle_observation as handle_gui_observation,
+    record_action_result as record_gui_action_result,
+)
 from labguard_server.features.remote_access.access import record_rdp_access_result
 from labguard_server.core.schemas import RdpAccessResultIn
 from labguard_server.features.processes.management import record_process_result
 from labguard_server.core.schemas import ProcessResultIn
 from labguard_server.core.schemas import PeripheralSnapshotIn
-from labguard_server.features.peripherals.activity import record_peripheral_snapshot
+from labguard_server.features.peripherals.activity import (clear_live_peripherals,
+    record_peripheral_snapshot)
 from labguard_server.core.schemas import ScreenshotChunkIn, ScreenshotCaptureFailedIn
 from labguard_server.core.schemas import FileDeliveryResultIn
 from labguard_server.features.files.deliveries import dispatch_pending_deliveries, record_delivery_result
@@ -69,11 +75,6 @@ def _record(device_id: UUID, sequence: int, event_type: str, websocket: WebSocke
         return received_at
 
 
-def _persist_telemetry(factory, device_id, sequence, payload, minimum_interval, retention_days):
-    with factory() as db:
-        return record_telemetry(db, device_id, sequence, payload, minimum_interval, retention_days)
-
-
 def _software_job_allows_inventory(factory, device_id, job_id):
     with factory() as db:
         return software_job_allows_inventory(db, device_id, job_id)
@@ -100,11 +101,6 @@ def _persist_exam_browser_scan(factory, device_id, sequence, payload):
         return record_browser_scan(db, device_id, payload)
 
 
-def _persist_peripheral_snapshot(factory, device_id, sequence, payload):
-    with factory() as db:
-        return record_peripheral_snapshot(db, device_id, sequence, payload)
-
-
 def _persist_wfp_batch(factory, device_id, sequence, payload):
     with factory() as db:
         return record_wfp_batch(db, device_id, sequence, payload)
@@ -121,6 +117,11 @@ def _persist_screenshot_event(factory, settings, device_id, sequence, event_type
 def _consume_invalid_telemetry(factory, device_id, sequence):
     with factory() as db:
         consume_rejected_telemetry_sequence(db, device_id, sequence)
+
+
+def _consume_live_report_sequence(factory, device_id, sequence):
+    with factory() as db:
+        consume_live_report_sequence(db, device_id, sequence)
 
 
 def _parse(text: str) -> ClientEnvelope:
@@ -170,6 +171,27 @@ async def send_software_job_offer(application, device_id: UUID, payload: dict) -
         return True
     except (RuntimeError, WebSocketDisconnect):
         return False
+
+
+async def send_gui_action(application, device_id: UUID, payload: dict) -> bool:
+    websocket = application.state.active_devices.get(device_id)
+    if websocket is None:
+        return False
+    try:
+        await _send(websocket, device_id, "server.gui.action", payload)
+        return True
+    except (RuntimeError, WebSocketDisconnect):
+        return False
+
+
+async def dispatch_pending_gui_actions(application, device_id: UUID) -> None:
+    from labguard_server.features.software.gui_interactions import pending_actions_for_device
+
+    with application.state.session_factory() as db:
+        actions = pending_actions_for_device(db, device_id)
+    for action in actions:
+        if not await send_gui_action(application, device_id, action):
+            return
 
 
 async def send_rdp_access_request(application, device_id: UUID, payload: dict) -> bool:
@@ -338,6 +360,9 @@ async def agent_session(websocket: WebSocket):
             await previous.close(code=4001, reason="connection_replaced")
         except RuntimeError:
             pass
+    clear_live_telemetry(websocket.app.state.live_telemetry, device_id)
+    clear_live_peripherals(websocket.app.state.live_peripherals, device_id)
+    clear_live_software(websocket.app.state.live_software_inventory, device_id)
     active[device_id] = websocket
     websocket.app.state.active_device_send_locks[device_id] = asyncio.Lock()
     websocket.app.state.admin_events.publish({"type": "device.connection", "device_id": str(device_id), "connected": True})
@@ -369,6 +394,7 @@ async def agent_session(websocket: WebSocket):
                     "offline_after_seconds": settings.offline_after_seconds, "protocol_version": 1})
         await _send(websocket, device_id, "server.ack", {"event_type": "client.hello", "accepted": True, "server_time": now_utc().isoformat()})
         await dispatch_pending_software_jobs(websocket.app, device_id)
+        await dispatch_pending_gui_actions(websocket.app, device_id)
         await dispatch_pending_process_requests(websocket.app, device_id)
         await dispatch_pending_deliveries(websocket.app, device_id)
 
@@ -381,6 +407,9 @@ async def agent_session(websocket: WebSocket):
                 return
             if event.device_id != device_id:
                 await websocket.close(code=4401, reason="authenticated_device_mismatch")
+                return
+            if active.get(device_id) is not websocket:
+                await websocket.close(code=4001, reason="connection_replaced")
                 return
             if event.type not in {"client.heartbeat", "client.telemetry", "client.software_inventory",
                                   "client.job.accepted", "client.job.started", "client.job.progress",
@@ -444,17 +473,17 @@ async def agent_session(websocket: WebSocket):
                         "accepted": False, "reason": "invalid_telemetry"})
                     continue
                 try:
-                    received_at, reason = await asyncio.to_thread(_persist_telemetry,
-                        websocket.app.state.session_factory, device_id, event.sequence, payload,
-                        websocket.app.state.settings.telemetry_min_interval_seconds,
-                        websocket.app.state.settings.telemetry_retention_days)
+                    await asyncio.to_thread(_consume_live_report_sequence,
+                        websocket.app.state.session_factory, device_id, event.sequence)
+                    received_at = record_telemetry(websocket.app.state.live_telemetry, device_id, payload)
+                    reason = None
                 except HTTPException:
                     await websocket.close(code=4401, reason="device_not_authorized_or_replayed")
                     return
                 except Exception:
-                    logging.getLogger("labguard_server.api.websocket").exception("Failed storing device telemetry")
+                    logging.getLogger("labguard_server.api.websocket").exception("Failed processing live device telemetry")
                     await _send(websocket, device_id, "server.ack", {"event_id": str(event.event_id),
-                        "accepted": False, "reason": "telemetry_storage_error"})
+                        "accepted": False, "reason": "telemetry_report_error"})
                     continue
                 accepted = received_at is not None
                 if accepted:
@@ -478,16 +507,18 @@ async def agent_session(websocket: WebSocket):
                         "accepted": False, "reason": "invalid_peripheral_snapshot"})
                     continue
                 try:
-                    received_at, changed, reason = await asyncio.to_thread(
-                        _persist_peripheral_snapshot, websocket.app.state.session_factory,
-                        device_id, event.sequence, snapshot)
+                    await asyncio.to_thread(_consume_live_report_sequence,
+                        websocket.app.state.session_factory, device_id, event.sequence)
+                    received_at, changed = record_peripheral_snapshot(
+                        websocket.app.state.live_peripherals, device_id, snapshot)
+                    reason = None
                 except HTTPException:
                     await websocket.close(code=4401, reason="device_not_authorized_or_replayed")
                     return
                 except Exception:
                     logging.getLogger("labguard_server.api.websocket").exception(
-                        "Failed storing peripheral snapshot")
-                    received_at, changed, reason = None, 0, "peripheral_storage_error"
+                        "Failed processing live peripheral snapshot")
+                    received_at, changed, reason = None, 0, "peripheral_report_error"
                 accepted = received_at is not None
                 if accepted:
                     websocket.app.state.admin_events.publish({"type": "device.peripherals",
@@ -576,7 +607,7 @@ async def agent_session(websocket: WebSocket):
                 continue
             if event.type == "client.gui.observation":
                 try:
-                    GuiObservationIn.model_validate(event.payload)
+                    observation = GuiObservationIn.model_validate(event.payload)
                 except ValidationError:
                     try:
                         await asyncio.to_thread(_consume_invalid_telemetry,
@@ -595,19 +626,41 @@ async def agent_session(websocket: WebSocket):
                     return
                 except Exception:
                     logging.getLogger("labguard_server.api.websocket").exception(
-                        "Failed recording GUI action observation")
+                        "Failed recording GUI interaction observation")
                     await _send(websocket, device_id, "server.ack", {
                         "event_id": str(event.event_id), "accepted": False,
                         "reason": "gui_observation_storage_error"})
                     continue
-                await _send(websocket, device_id, "server.ack", {
-                    "event_id": str(event.event_id), "accepted": True,
-                    "gui_action": {"kind": "MANUAL",
-                        "reason": "GUI installer automation is temporarily disabled; continue manually."}})
+                try:
+                    def resolve_observation():
+                        with websocket.app.state.session_factory() as db:
+                            return handle_gui_observation(db, device_id, observation)
+                    gui_action = await asyncio.to_thread(resolve_observation)
+                    if gui_action.get("kind") == "MANUAL":
+                        websocket.app.state.admin_events.publish({
+                            "type": "gui.interaction.request",
+                            "device_id": str(device_id),
+                            "job_id": str(observation.job_id),
+                            "request_id": gui_action.get("request_id"),
+                        })
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id), "accepted": True,
+                        "gui_action": gui_action})
+                except HTTPException as exc:
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id), "accepted": False,
+                        "reason": exc.detail.get("code", "gui_observation_rejected")
+                        if isinstance(exc.detail, dict) else "gui_observation_rejected"})
+                except Exception:
+                    logging.getLogger("labguard_server.api.websocket").exception(
+                        "Failed processing GUI interaction observation")
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id), "accepted": False,
+                        "reason": "gui_observation_processing_error"})
                 continue
             if event.type == "client.gui.action_result":
                 try:
-                    GuiActionResultIn.model_validate(event.payload)
+                    action_result = GuiActionResultIn.model_validate(event.payload)
                 except ValidationError:
                     try:
                         await asyncio.to_thread(_consume_invalid_telemetry,
@@ -624,9 +677,26 @@ async def agent_session(websocket: WebSocket):
                 except HTTPException:
                     await websocket.close(code=4401, reason="device_not_authorized_or_replayed")
                     return
-                await _send(websocket, device_id, "server.ack", {
-                    "event_id": str(event.event_id), "accepted": False,
-                    "reason": "gui_automation_deprecated"})
+                try:
+                    def resolve_action_result():
+                        with websocket.app.state.session_factory() as db:
+                            return record_gui_action_result(db, device_id, action_result)
+                    result = await asyncio.to_thread(resolve_action_result)
+                    if result.get("accepted") and result.get("validated"):
+                        websocket.app.state.admin_events.publish({
+                            "type": "gui.interaction.validated",
+                            "device_id": str(device_id),
+                            "job_id": str(action_result.job_id),
+                            "fingerprint": action_result.fingerprint,
+                        })
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id), **result})
+                except Exception:
+                    logging.getLogger("labguard_server.api.websocket").exception(
+                        "Failed processing GUI interaction result")
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id), "accepted": False,
+                        "reason": "gui_action_result_processing_error"})
                 continue
             if event.type.startswith("client.job."):
                 try:
@@ -868,6 +938,9 @@ async def agent_session(websocket: WebSocket):
         if active.get(device_id) is websocket:
             active.pop(device_id, None)
             websocket.app.state.active_device_send_locks.pop(device_id, None)
+            clear_live_telemetry(websocket.app.state.live_telemetry, device_id)
+            clear_live_peripherals(websocket.app.state.live_peripherals, device_id)
+            clear_live_software(websocket.app.state.live_software_inventory, device_id)
             websocket.app.state.admin_events.publish({"type": "device.connection", "device_id": str(device_id), "connected": False})
 
 
@@ -883,16 +956,3 @@ async def status_monitor(application):
                 application.state.admin_events.publish({"type": "device.status", "device_id": str(device_id),
                     "previous_state": previous, "agent_state": desired, "changed_at": changed_at.isoformat()})
             refresh_device_states(db, settings.delayed_after_seconds, settings.offline_after_seconds, emit_change)
-
-
-async def telemetry_retention_monitor(application):
-    settings = application.state.settings
-    while True:
-        try:
-            def purge():
-                with application.state.session_factory() as db:
-                    purge_expired_telemetry(db, settings.telemetry_retention_days)
-            await asyncio.to_thread(purge)
-        except Exception:
-            logging.getLogger("labguard_server.features.telemetry.service").exception("Telemetry retention cleanup failed")
-        await asyncio.sleep(3600)

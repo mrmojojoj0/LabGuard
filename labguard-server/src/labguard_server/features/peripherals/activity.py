@@ -1,126 +1,75 @@
+"""Process-local live peripheral snapshots and active-session change history."""
 from __future__ import annotations
 
-from datetime import timedelta
-from uuid import UUID
+import threading
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
 
-from fastapi import HTTPException
-from sqlalchemy import delete, select
-from sqlalchemy.orm import Session
-
-from labguard_server.core.models import (Device, DeviceCredential, DevicePeripheral,
-                                    DevicePeripheralEvent, DevicePeripheralSnapshot,
-                                    DeviceStatus, now_utc)
-from labguard_server.core.schemas import PeripheralSnapshotIn
-
-RETENTION_DAYS = 90
-STALE_AFTER_SECONDS = 90
+MAX_EVENTS_PER_DEVICE = 500
+_lock = threading.RLock()
 
 
-def record_peripheral_snapshot(db: Session, device_id: UUID, sequence: int,
-                               payload: PeripheralSnapshotIn):
-    status = db.scalar(select(DeviceStatus).where(DeviceStatus.device_id == device_id).with_for_update())
-    device = db.get(Device, device_id)
-    credential = db.scalar(select(DeviceCredential).where(DeviceCredential.device_id == device_id))
-    if (status is None or device is None or credential is None or credential.revoked_at is not None
-            or not device.enabled or device.enrollment_state != "APPROVED"):
-        raise HTTPException(status_code=401, detail={"code": "device_unavailable", "message": "Device is no longer authorized"})
-    if sequence <= status.last_sequence:
-        return None, 0, "replayed_sequence"
-
-    now = now_utc()
-    status.last_sequence = sequence
-    collected_at = payload.collected_at.astimezone(now.tzinfo)
-    if collected_at > now + timedelta(minutes=5):
-        db.commit()
-        return None, 0, "collection_time_in_future"
-
-    current = {row.device_key: row for row in db.scalars(
-        select(DevicePeripheral).where(DevicePeripheral.device_id == device_id).with_for_update()).all()}
-    reported = {item.device_key: item for item in payload.peripherals}
-    changed = 0
-    for key, item in reported.items():
-        row = current.get(key)
-        if row is None:
-            row = DevicePeripheral(device_id=device_id, device_key=key, name=item.name,
-                                   category=item.category, is_storage=item.is_storage,
-                                   connected=True, first_seen_at=now, last_seen_at=now, changed_at=now)
-            db.add(row)
-            _add_event(db, device_id, item, "CONNECTED", now)
-            changed += 1
-        else:
-            if not row.connected:
-                row.connected = True
-                row.changed_at = now
-                _add_event(db, device_id, item, "CONNECTED", now)
-                changed += 1
-            row.name = item.name
-            row.category = item.category
-            row.is_storage = item.is_storage
-            row.last_seen_at = now
-
-    for key, row in current.items():
-        if row.connected and key not in reported:
-            row.connected = False
-            row.changed_at = now
-            _add_event(db, device_id, row, "DISCONNECTED", now)
-            changed += 1
-
-    state = db.get(DevicePeripheralSnapshot, device_id)
-    if state is None:
-        db.add(DevicePeripheralSnapshot(device_id=device_id, collected_at=collected_at, received_at=now))
-    else:
-        state.collected_at = collected_at
-        state.received_at = now
-    db.execute(delete(DevicePeripheralEvent).where(
-        DevicePeripheralEvent.device_id == device_id,
-        DevicePeripheralEvent.occurred_at < now - timedelta(days=RETENTION_DAYS),
-    ))
-    db.commit()
-    return now, changed, None
+def record_peripheral_snapshot(cache: dict, device_id: UUID, payload) -> tuple[datetime, int]:
+    received_at = datetime.now(UTC)
+    key = str(device_id)
+    with _lock:
+        previous = cache.get(key)
+        old_items = {item["device_key"]: item for item in previous["connected"]} if previous else {}
+        connected = []
+        events = list(previous["events"]) if previous else []
+        current_items = {item.device_key: item for item in payload.peripherals}
+        for device_key, item in current_items.items():
+            old = old_items.get(device_key)
+            connected.append({
+                "device_key": device_key,
+                "name": item.name,
+                "category": item.category,
+                "is_storage": item.is_storage,
+                "first_seen_at": old["first_seen_at"] if old else received_at.isoformat(),
+                "last_seen_at": received_at.isoformat(),
+            })
+            if old is None:
+                events.append(_event(device_key, item.name, item.category, item.is_storage,
+                                     "CONNECTED", received_at))
+        for device_key, old in old_items.items():
+            if device_key not in current_items:
+                events.append(_event(device_key, old["name"], old["category"], old["is_storage"],
+                                     "DISCONNECTED", received_at))
+        changed = len(old_items.keys() ^ current_items.keys())
+        cache[key] = {"observed_at": received_at.isoformat(), "connected": connected,
+                      "events": events[-MAX_EVENTS_PER_DEVICE:]}
+    return received_at, changed
 
 
-def _add_event(db: Session, device_id: UUID, item, action: str, now) -> None:
-    db.add(DevicePeripheralEvent(device_id=device_id, device_key=item.device_key,
-        name=item.name, category=item.category, is_storage=item.is_storage,
-        action=action, occurred_at=now))
-
-
-def peripheral_activity(db: Session, device_id: UUID, limit: int = 100):
-    from labguard_server.core.models import Device
-
-    if db.get(Device, device_id) is None:
-        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "Device not found"})
-    state = db.get(DevicePeripheralSnapshot, device_id)
-    now = now_utc()
-    received = state.received_at if state is not None else None
-    current = db.scalars(select(DevicePeripheral).where(
-        DevicePeripheral.device_id == device_id, DevicePeripheral.connected.is_(True)
-    ).order_by(DevicePeripheral.is_storage.desc(), DevicePeripheral.name)).all()
-    events = db.scalars(select(DevicePeripheralEvent).where(
-        DevicePeripheralEvent.device_id == device_id
-    ).order_by(DevicePeripheralEvent.occurred_at.desc()).limit(limit)).all()
+def peripheral_activity(cache: dict, device_id: UUID, *, online: bool, limit: int = 100) -> dict:
+    with _lock:
+        current = cache.get(str(device_id)) if online else None
+        connected = list(current["connected"]) if current else []
+        observed_at = current["observed_at"] if current else None
+        events = list(current["events"][-limit:]) if current else []
+    stale = observed_at is None or (datetime.now(UTC) - _as_utc(observed_at)).total_seconds() > 90
     return {
         "device_id": str(device_id),
-        "observed_at": received.isoformat() if received else None,
-        "stale": received is None or (now - _utc(received)).total_seconds() > STALE_AFTER_SECONDS,
-        "stale_after_seconds": STALE_AFTER_SECONDS,
-        "connected": [_current_out(row) for row in current],
-        "events": [_event_out(row) for row in events],
+        "observed_at": observed_at,
+        "stale": stale,
+        "stale_after_seconds": 90,
+        "connected": connected,
+        "events": events,
     }
 
 
-def _current_out(row: DevicePeripheral):
-    return {"device_key": row.device_key, "name": row.name, "category": row.category,
-            "is_storage": row.is_storage, "first_seen_at": row.first_seen_at.isoformat(),
-            "last_seen_at": row.last_seen_at.isoformat()}
+def clear_live_peripherals(cache: dict, device_id: UUID) -> None:
+    with _lock:
+        cache.pop(str(device_id), None)
 
 
-def _event_out(row: DevicePeripheralEvent):
-    return {"id": str(row.id), "device_key": row.device_key, "name": row.name,
-            "category": row.category, "is_storage": row.is_storage,
-            "action": row.action, "occurred_at": row.occurred_at.isoformat()}
+def _event(device_key: str, name: str, category: str, is_storage: bool,
+           action: str, occurred_at: datetime) -> dict:
+    return {"id": str(uuid4()), "device_key": device_key, "name": name,
+            "category": category, "is_storage": is_storage, "action": action,
+            "occurred_at": occurred_at.isoformat()}
 
 
-def _utc(value):
-    from datetime import UTC
-    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+def _as_utc(value: str) -> datetime:
+    result = datetime.fromisoformat(value)
+    return result.replace(tzinfo=UTC) if result.tzinfo is None else result.astimezone(UTC)

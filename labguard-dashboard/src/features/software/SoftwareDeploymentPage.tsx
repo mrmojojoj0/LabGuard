@@ -101,7 +101,7 @@ export function SoftwareDeploymentPage() {
     }
   }, [submittedJobsReady.map((job) => job.id).join(","), qc, toast]);
   return <>
-    <PageHeader eyebrow="SOFTWARE OPERATIONS" title="Software Deployment" description="Search WinGet or choose an approved Chocolatey package, then queue it for selected PCs or an entire lab. GUI installers and LLM-assisted commands are temporarily disabled." />
+    <PageHeader eyebrow="SOFTWARE OPERATIONS" title="Software Deployment" description="Search WinGet or choose an approved Chocolatey package, then queue it for selected PCs or an entire lab. Uploaded GUI installers are available from an individual device's Software page; GUI fleet deployment and LLM-assisted commands are unsupported." />
     <Panel className="mb-4">
       <PanelTitle>Search WinGet and install</PanelTitle>
       {!canDeploy ? <p className="pt-3 text-[10px] text-[var(--color-muted)]">Software installation requires lab-admin access.</p> : <>

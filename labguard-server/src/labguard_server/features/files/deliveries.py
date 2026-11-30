@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import secrets
 from datetime import timedelta, timezone
+from pathlib import Path
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -86,6 +87,48 @@ def create_deliveries(db: Session, upload_id: UUID, device_ids: list[UUID], admi
     })
     db.commit()
     return rows
+
+
+def create_software_job_delivery(db: Session, upload_id: UUID, device_id: UUID,
+                                 admin_id: UUID, software_job_id: UUID) -> FileDelivery:
+    upload = db.scalar(select(FileUpload).where(
+        FileUpload.id == upload_id,
+    ).with_for_update())
+    upload_expires = upload.expires_at if upload else now_utc()
+    if upload_expires.tzinfo is None:
+        upload_expires = upload_expires.replace(tzinfo=timezone.utc)
+    if (upload is None or upload.status != "UPLOADED"
+            or upload_expires <= now_utc()
+            or Path(upload.original_filename).suffix.casefold() not in {".exe", ".msi", ".msix"}
+            or _upload_sha256(upload) is None):
+        raise HTTPException(status_code=409, detail={
+            "code": "installer_file_unavailable",
+            "message": "The uploaded installer is no longer available.",
+        })
+    active = db.scalar(select(FileDelivery.id).where(
+        FileDelivery.file_upload_id == upload_id,
+        FileDelivery.device_id == device_id,
+        FileDelivery.status.in_(("PENDING", "TRANSFERRING")),
+    ).with_for_update().limit(1))
+    if active is not None:
+        raise HTTPException(status_code=409, detail={
+            "code": "delivery_already_active",
+            "message": "This installer is already being delivered to the device.",
+        })
+    now = now_utc()
+    row = FileDelivery(
+        id=uuid4(),
+        file_upload_id=upload_id,
+        device_id=device_id,
+        requested_by=admin_id,
+        software_job_id=software_job_id,
+        status="PENDING",
+        attempts=0,
+        created_at=now,
+        expires_at=min(upload_expires, now + DELIVERY_TTL),
+    )
+    db.add(row)
+    return row
 
 
 def _delivery_offer(db: Session, delivery_id: UUID, device_id: UUID) -> dict | None:

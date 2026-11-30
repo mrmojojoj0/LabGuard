@@ -7,6 +7,20 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from labguard_server.core.db import Base
 
 
+# Legacy ORM mappings remain available to older code, but these tables are not
+# part of the final persisted schema; their live contents stay process-local.
+SESSION_ONLY_TABLES = frozenset({
+    "device_telemetry_latest",
+    "telemetry_samples",
+    "device_peripheral_snapshots",
+    "device_peripherals",
+    "device_peripheral_events",
+    "software_inventory_collections",
+    "software_inventory_batch_receipts",
+    "software_inventory_items",
+})
+
+
 def now_utc() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -293,6 +307,9 @@ class SoftwareJob(Base):
     device_id: Mapped[UUID] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"), index=True)
     catalog_package_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("software_catalog_packages.id", ondelete="SET NULL"), index=True)
+    installer_file_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("file_uploads.id", ondelete="SET NULL",
+                   name="fk_software_jobs_installer_file_id"), index=True)
     requested_by: Mapped[UUID | None] = mapped_column(ForeignKey("administrators.id", ondelete="SET NULL"))
     action: Mapped[str] = mapped_column(String(16))
     package_id: Mapped[str] = mapped_column(String(256))
@@ -355,6 +372,35 @@ class GuiActionKnowledge(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class GuiInteractionRequest(Base):
+    __tablename__ = "gui_interaction_requests"
+    __table_args__ = (
+        UniqueConstraint("job_id", "session_id", "capture_id",
+                         name="uq_gui_interaction_job_session_capture"),
+        Index("ix_gui_interaction_device_status_created",
+              "device_id", "status", "created_at"),
+        Index("ix_gui_interaction_fingerprint_status",
+              "fingerprint", "status"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    job_id: Mapped[UUID] = mapped_column(ForeignKey("software_jobs.id", ondelete="CASCADE"), index=True)
+    device_id: Mapped[UUID] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"), index=True)
+    session_id: Mapped[str] = mapped_column(String(36))
+    capture_id: Mapped[str] = mapped_column(String(64))
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    request_reason: Mapped[str] = mapped_column(String(32))
+    installer_identity_json: Mapped[str] = mapped_column(Text)
+    snapshot_json: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), default="PENDING", index=True)
+    decision_json: Mapped[str | None] = mapped_column(Text)
+    result_json: Mapped[str | None] = mapped_column(Text)
+    requested_by: Mapped[UUID | None] = mapped_column(ForeignKey("administrators.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    validated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class DeviceAuthChallenge(Base):

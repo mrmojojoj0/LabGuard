@@ -6,7 +6,7 @@ import { canManageLabs } from "../auth/api";
 import { useAuth } from "../auth/AuthProvider";
 import { DeviceRdpAccess } from "./DeviceRdpAccess";
 import { devicesApi } from "./api";
-import type { Device, DeviceStatus, PeripheralActivity, PeripheralEvent } from "../../lib/types";
+import type { Device, DeviceStatus, PeripheralActivity } from "../../lib/types";
 
 function displayName(device: Device) {
   return device.assigned_name || device.hostname;
@@ -49,11 +49,8 @@ export function UsbMonitoringPage() {
   });
   const connectedCount = (activity.data ?? []).reduce((sum, result) => sum + (result.activity?.connected.length ?? 0), 0);
   const externalDriveCount = (activity.data ?? []).reduce((sum, result) => sum + (result.activity?.connected.filter((item) => item.is_storage).length ?? 0), 0);
-  const events = (activity.data ?? []).flatMap((result) => (result.activity?.events ?? []).map((item) => ({ ...item, deviceName: displayName(result.device) })))
-    .sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at)).slice(0, 300);
-
   return <>
-    <PageHeader eyebrow="MONITORING" title="USB Monitoring" description="Connected peripherals and connection history across enrolled devices. Refreshes every 10 seconds." />
+    <PageHeader eyebrow="MONITORING" title="USB Monitoring" description="Currently connected peripherals across enrolled devices. Live snapshots are available while the agent is online." />
     {devices.isError && <QueryError error={devices.error} />}
     {devices.isLoading || activity.isLoading ? <Skeleton rows={6} /> : activity.data && <div className="grid gap-4">
       <div className="grid gap-3 sm:grid-cols-3">
@@ -92,22 +89,8 @@ export function UsbMonitoringPage() {
         })}
         {!activity.data.length && <p className="py-5 text-center text-[10px] text-[var(--color-muted)]">No enrolled devices found.</p>}
       </Panel>
-      <Panel>
-        <PanelTitle>Recent connection history</PanelTitle>
-        {events.length ? <div className="mt-2 overflow-x-auto"><table className="w-full min-w-[700px] text-left text-[10px]">
-          <thead><tr className="border-b border-[var(--color-border)] text-[var(--color-muted)]"><th className="p-2">Device</th><th className="p-2">Peripheral</th><th className="p-2">Category</th><th className="p-2">Activity</th><th className="p-2">Time</th></tr></thead>
-          <tbody>{events.map((item) => <PeripheralHistoryRow item={item} key={item.id} />)}</tbody>
-        </table></div> : <p className="py-6 text-center text-[10px] text-[var(--color-muted)]">No peripheral changes have been reported yet.</p>}
-      </Panel>
     </div>}
   </>;
-}
-
-function PeripheralHistoryRow({ item }: { item: PeripheralEvent & { deviceName: string } }) {
-  return <tr className="border-b border-[var(--color-border)] last:border-0">
-    <td className="p-2">{item.deviceName}</td><td className="p-2">{item.name}</td><td className="p-2">{peripheralLabel(item.category)}</td>
-    <td className="p-2">{item.action === "CONNECTED" ? "Connected" : "Disconnected"}</td><td className="whitespace-nowrap p-2">{new Date(item.occurred_at).toLocaleString()}</td>
-  </tr>;
 }
 
 export function FleetRemoteAccessPage() {

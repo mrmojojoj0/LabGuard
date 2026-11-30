@@ -21,6 +21,7 @@ import {
   Headphones,
   Laptop,
   Menu,
+  Monitor,
   Moon,
   Network,
   Package,
@@ -52,6 +53,7 @@ import { ScreenshotMonitoringPage } from "../features/devices/ScreenshotMonitori
 import { ExamsPage } from "../features/exams/ExamsPage";
 import { CamerasPage } from "../features/cameras/CamerasPage";
 import { FilesPage } from "../features/files/FilesPage";
+import { GuiPreviewPage } from "../features/gui-preview/GuiPreviewPage";
 import type { Device } from "../lib/types";
 
 type Nav = {
@@ -92,6 +94,7 @@ const groups: { title: string; items: Nav[] }[] = [
     title: "SYSTEM",
     items: [
       { label: "Audit Logs", path: "/audit", icon: FileClock },
+      { label: "GUI Component Preview", path: "/gui-preview", icon: Monitor },
       { label: "Settings", path: "/settings", icon: Settings },
     ],
   },
@@ -328,7 +331,24 @@ function AdminEventBridge() {
     });
     const refresh = () => {
       void queryClient.invalidateQueries({ queryKey: ["statuses"] });
+      void queryClient.invalidateQueries({ queryKey: ["device-status"] });
       void queryClient.invalidateQueries({ queryKey: ["devices"] });
+      void queryClient.invalidateQueries({ queryKey: ["telemetry"] });
+      void queryClient.invalidateQueries({ queryKey: ["telemetry-history"] });
+      void queryClient.invalidateQueries({ queryKey: ["device-peripherals"] });
+      void queryClient.invalidateQueries({ queryKey: ["device-software"] });
+      void queryClient.invalidateQueries({ queryKey: ["software"] });
+      void queryClient.invalidateQueries({ queryKey: ["software-summary"] });
+    };
+    const refreshConnection = (event: MessageEvent<string>) => {
+      const data = JSON.parse(event.data) as { device_id?: string };
+      if (data.device_id) {
+        void queryClient.resetQueries({ queryKey: ["telemetry", data.device_id] });
+        void queryClient.resetQueries({ queryKey: ["telemetry-history", data.device_id] });
+        void queryClient.resetQueries({ queryKey: ["device-peripherals", data.device_id] });
+        void queryClient.resetQueries({ queryKey: ["device-software", data.device_id] });
+      }
+      refresh();
     };
     const refreshTelemetry = () => {
       void queryClient.invalidateQueries({ queryKey: ["telemetry"] });
@@ -355,7 +375,7 @@ function AdminEventBridge() {
       if (data.device_id) void queryClient.invalidateQueries({ queryKey: ["software-jobs", data.device_id] });
     };
     stream.addEventListener("device.status", refresh);
-    stream.addEventListener("device.connection", refresh);
+    stream.addEventListener("device.connection", refreshConnection);
     stream.addEventListener("device.telemetry", refreshTelemetry);
     stream.addEventListener("device.peripherals", refreshPeripherals);
     stream.addEventListener("device.screenshot", () => {
@@ -441,6 +461,7 @@ function RoutedShell() {
           />
           <Route path="/screenshots" element={<ScreenshotMonitoringPage />} />
           <Route path="/files" element={<FilesPage />} />
+          <Route path="/gui-preview" element={<GuiPreviewPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Shell>

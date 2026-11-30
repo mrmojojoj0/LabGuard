@@ -6,17 +6,20 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import MetaData, engine_from_config, pool
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from labguard_server.core.config import Settings
 from labguard_server.core.db import Base
-from labguard_server.core import models  # noqa: F401
+from labguard_server.core import models
 
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
-target_metadata = Base.metadata
+target_metadata = MetaData()
+for table in Base.metadata.sorted_tables:
+    if table.name not in models.SESSION_ONLY_TABLES:
+        table.to_metadata(target_metadata)
 
 
 def run_migrations_offline():

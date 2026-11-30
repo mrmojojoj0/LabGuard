@@ -3,18 +3,21 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Loading, Panel, PanelTitle, QueryError } from "../../components/ui";
 import { useToast } from "../../components/Toast";
 import type { SoftwareCatalogPackage, WingetDiscoveryResult } from "../../lib/types";
+import { filesApi } from "../files/api";
 import { softwareApi } from "./api";
 import { displayJobProgressMessage } from "./jobProgress";
 
 type Selection =
   | { kind: "WINGET"; pkg: WingetDiscoveryResult }
-  | { kind: "CHOCO"; pkg: SoftwareCatalogPackage };
+  | { kind: "CHOCO"; pkg: SoftwareCatalogPackage }
+  | { kind: "GUI"; file: File };
 
 const inputClass = "h-9 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[10px] text-[var(--color-foreground)]";
 
 export function DeviceSoftwareInstaller({ deviceId }: { deviceId: string }) {
   const toast = useToast();
   const qc = useQueryClient();
+  const guiInstallerInput = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [searchedQuery, setSearchedQuery] = useState("");
   const [scope, setScope] = useState<"MACHINE" | "USER">("MACHINE");
@@ -41,13 +44,22 @@ export function DeviceSoftwareInstaller({ deviceId }: { deviceId: string }) {
     refetchInterval: 3000,
   });
   const createJob = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       if (!selection) throw new Error("Choose an installer first.");
       if (selection.kind === "WINGET") return softwareApi.createJob(deviceId, {
         action: "INSTALL", package_manager: "WINGET", package_id: selection.pkg.package_id,
         source: "winget", installation_scope: scope,
         ...(selection.pkg.version ? { version: selection.pkg.version } : {}),
       });
+      if (selection.kind === "GUI") {
+        const [upload] = await filesApi.upload([selection.file], () => {});
+        if (!upload || upload.status !== "UPLOADED" || !upload.id) {
+          throw new Error(upload?.message ?? upload?.error_code ?? "Installer upload did not complete.");
+        }
+        return softwareApi.createJob(deviceId, {
+          action: "INSTALL", installer_file_id: upload.id, installation_scope: "MACHINE",
+        });
+      }
       return softwareApi.createJob(deviceId, { action: "INSTALL", catalog_package_id: selection.pkg.id,
         installation_scope: "MACHINE" });
     },
@@ -75,7 +87,7 @@ export function DeviceSoftwareInstaller({ deviceId }: { deviceId: string }) {
   return <>
     <Panel className="mb-4">
       <PanelTitle>Install software on this device</PanelTitle>
-      <p className="mb-2 text-[9px] text-[var(--color-muted)]">Search WinGet or use an approved Chocolatey package. GUI installers and uploaded installers are temporarily disabled.</p>
+      <p className="mb-2 text-[9px] text-[var(--color-muted)]">Search WinGet, use an approved Chocolatey package, or run an uploaded installer in the logged-in Windows session. New installer screens require human approval.</p>
       <form className="my-3 flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); setSearchedQuery(query.trim()); search.mutate(query.trim()); }}>
         <input className={`${inputClass} min-w-64 flex-1`} aria-label="Device WinGet search" placeholder="Search package name" value={query} onChange={(event) => setQuery(event.target.value)} maxLength={128} required />
         <Button disabled={!query.trim() || search.isPending}>{search.isPending ? "Searching…" : "Search WinGet"}</Button>
@@ -95,6 +107,17 @@ export function DeviceSoftwareInstaller({ deviceId }: { deviceId: string }) {
           <Button onClick={() => setSelection({ kind: "CHOCO", pkg })}>Install Chocolatey package</Button>
         </div>)}
       </div> : <p className="text-[9px] text-[var(--color-muted)]">No approved Chocolatey packages are available.</p>}
+      <div className="mt-4 border-t border-[var(--color-border)] pt-3">
+        <p className="mb-2 text-[10px] font-semibold text-[var(--color-foreground)]">Run an uploaded GUI installer</p>
+        <p className="mb-2 text-[9px] text-[var(--color-muted)]">EXE, MSI, or MSIX only. The installer opens visibly on the device; GUI uninstall is not supported.</p>
+        <input ref={guiInstallerInput} className="hidden" type="file" accept=".exe,.msi,.msix"
+          onChange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = "";
+            if (file) setSelection({ kind: "GUI", file });
+          }} />
+        <Button onClick={() => guiInstallerInput.current?.click()}>Choose installer file</Button>
+      </div>
     </Panel>
     <Panel className="mb-4">
       <PanelTitle>Recent jobs for this device</PanelTitle>
@@ -111,8 +134,8 @@ export function DeviceSoftwareInstaller({ deviceId }: { deviceId: string }) {
       <section className="w-full max-w-lg rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-2xl" role="alertdialog" aria-modal="true" aria-labelledby="device-install-title">
         <h2 id="device-install-title" className="text-lg font-bold text-[var(--color-foreground)]">Confirm installation</h2>
         {selection.kind === "WINGET" && details.isLoading ? <Loading label="Verifying exact WinGet package?" /> : selection.kind === "WINGET" && details.isError ? <QueryError error={details.error} /> : <>
-          <p className="my-3 text-[11px] text-[var(--color-muted)]">{selection.kind === "WINGET" ? `${details.data?.display_name} · ${selection.pkg.package_id} · ${selection.pkg.version || details.data?.version || "latest"}` : `${selection.pkg.display_name} · ${selection.pkg.package_id} · ${selection.pkg.version_policy}`}</p>
-          {selection.kind === "WINGET" ? <label className="text-[10px] text-[var(--color-muted)]">Installation scope <select aria-label="Device installation scope" className={`${inputClass} ml-2`} value={scope} onChange={(event) => setScope(event.target.value as "MACHINE" | "USER")}><option value="MACHINE">Machine</option><option value="USER">Current user (foreground agent only)</option></select></label> : <p className="text-[10px] text-[var(--color-muted)]">Installation scope: machine</p>}
+          <p className="my-3 text-[11px] text-[var(--color-muted)]">{selection.kind === "WINGET" ? `${details.data?.display_name} · ${selection.pkg.package_id} · ${selection.pkg.version || details.data?.version || "latest"}` : selection.kind === "CHOCO" ? `${selection.pkg.display_name} · ${selection.pkg.package_id} · ${selection.pkg.version_policy}` : `${selection.file.name} · uploaded installer`}</p>
+          {selection.kind === "WINGET" ? <label className="text-[10px] text-[var(--color-muted)]">Installation scope <select aria-label="Device installation scope" className={`${inputClass} ml-2`} value={scope} onChange={(event) => setScope(event.target.value as "MACHINE" | "USER")}><option value="MACHINE">Machine</option><option value="USER">Current user (foreground agent only)</option></select></label> : <p className="text-[10px] text-[var(--color-muted)]">GUI installers run in the current interactive Windows session.</p>}
         </>}
         {createJob.isError && <div role="alert" className="mt-3 text-[10px] text-red-700">{createJob.error.message}</div>}
         <div className="mt-5 flex justify-end gap-2"><Button disabled={createJob.isPending} onClick={() => setSelection(null)}>Cancel</Button><Button className="bg-[var(--color-primary)] text-white" disabled={(selection.kind === "WINGET" && (details.isLoading || details.isError)) || createJob.isPending} onClick={() => createJob.mutate()}>{createJob.isPending ? "Submitting…" : "Confirm installation"}</Button></div>

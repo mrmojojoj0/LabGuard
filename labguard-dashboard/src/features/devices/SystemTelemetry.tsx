@@ -302,25 +302,27 @@ function MetricChart({
         />
       </svg>
       <small className="mt-1 block text-[8px] text-[var(--color-muted)]">
-        Recent reports · last {values.length}
+        Last {values.length} reports (max 120)
       </small>
     </div>
   );
 }
 
-export function SystemTelemetry({ id }: { id: string }) {
+export function SystemTelemetry({ id, isOnline }: { id: string; isOnline: boolean }) {
   const latest = useQuery({
     queryKey: ["telemetry", id],
     queryFn: () => devicesApi.telemetry(id),
-    refetchInterval: 30_000,
+    enabled: isOnline,
+    refetchInterval: isOnline ? 10_000 : false,
   });
   const history = useQuery({
     queryKey: ["telemetry-history", id],
     queryFn: () => devicesApi.telemetryHistory(id),
-    refetchInterval: 30_000,
+    enabled: isOnline,
+    refetchInterval: isOnline ? 10_000 : false,
   });
-  const data = latest.data?.snapshot;
-  const samples: TelemetrySample[] = history.data?.samples ?? [];
+  const data = isOnline ? latest.data?.snapshot : null;
+  const samples: TelemetrySample[] = isOnline ? history.data?.samples ?? [] : [];
   const totalBytes =
     data?.storage_partitions.reduce((sum, item) => sum + item.total_bytes, 0) ??
     0;
@@ -328,32 +330,33 @@ export function SystemTelemetry({ id }: { id: string }) {
     data?.storage_partitions.reduce((sum, item) => sum + item.used_bytes, 0) ??
     0;
   const diskPercent = totalBytes ? (usedBytes / totalBytes) * 100 : null;
-  if (latest.isError)
+  if (isOnline && latest.isError)
     return (
       <Panel>
-        <PanelTitle>System telemetry</PanelTitle>
+        <PanelTitle>System overview (resource usage)</PanelTitle>
         <QueryError error={latest.error} />
       </Panel>
     );
-  if (latest.isLoading)
+  if (isOnline && latest.isLoading)
     return (
       <Panel>
-        <PanelTitle>System telemetry</PanelTitle>
+        <PanelTitle>System overview (resource usage)</PanelTitle>
         <Skeleton rows={4} />
       </Panel>
     );
   if (!data)
     return (
       <Panel>
-        <PanelTitle>System telemetry</PanelTitle>
+        <PanelTitle>System overview (resource usage)</PanelTitle>
         <div className="flex flex-col items-center gap-2 p-6 text-center text-[var(--color-muted)]">
           <Activity size={18} className="text-[var(--color-primary)]" />
           <strong className="text-[10px] text-[var(--color-foreground)]">
-            Waiting for the first telemetry report
+            {isOnline ? "Waiting for telemetry data" : "System resource data is available when the device is online"}
           </strong>
           <span className="text-[9px]">
-            Metrics appear after the agent connects and completes its initial
-            collection.
+            {isOnline
+              ? "Metrics appear after the agent sends its next system report."
+              : "Telemetry is kept in memory only for the active agent session."}
           </span>
         </div>
       </Panel>
@@ -370,7 +373,7 @@ export function SystemTelemetry({ id }: { id: string }) {
             </span>
           }
         >
-          System overview
+          System overview (resource usage)
         </PanelTitle>
         <div className="mb-3.5 mt-[-5px] text-[9px] text-[var(--color-muted)]">
           Last update received {new Date(data.received_at).toLocaleString()}
@@ -430,7 +433,7 @@ export function SystemTelemetry({ id }: { id: string }) {
             </small>
           </div>
         </div>
-        {history.isError && <QueryError error={history.error} />}
+        {isOnline && history.isError && <QueryError error={history.error} />}
         <div className="mt-3 grid gap-2.5 sm:grid-cols-3">
           <MetricChart
             title="CPU"

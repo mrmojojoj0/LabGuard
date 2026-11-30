@@ -92,7 +92,7 @@ class SoftwareJobOffer:
                     raise ValueError("Invalid GUI installer job")
                 filename = payload["installer_filename"]
                 if (Path(filename).name != filename or filename in {".", ".."}
-                        or Path(filename).suffix.lower() not in {".exe", ".msi"}
+                        or Path(filename).suffix.lower() not in {".exe", ".msi", ".msix"}
                         or any(char in filename for char in ("/", "\\", ":", "\x00"))):
                     raise ValueError("Invalid GUI installer filename")
             elif (source != "REGISTRY_GUI" or not isinstance(target, dict)

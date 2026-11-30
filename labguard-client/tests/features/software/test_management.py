@@ -59,6 +59,8 @@ def test_gui_job_offer_accepts_catalog_and_direct_upload_identities():
         "gui_package_identity": {"display_name": "Installer", "publisher": None,
             "verify_inventory": False}})
     assert direct_upload.gui_package_identity["verify_inventory"] is False
+    msix_upload = SoftwareJobOffer.parse({**gui, "installer_filename": "ApprovedSetup.msix"})
+    assert msix_upload.installer_filename == "ApprovedSetup.msix"
     with pytest.raises(ValueError):
         SoftwareJobOffer.parse({**gui, "installer_filename": "..\\evil.exe"})
     with pytest.raises(ValueError):

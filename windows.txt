@@ -1,0 +1,2 @@
+C:\WINDOWS\System32\cmd.exe - python gui_hwnd.py --window-title "Android Studio Setup" --output windows.txt	0x90862
+Android Studio Setup	0x3D0C64

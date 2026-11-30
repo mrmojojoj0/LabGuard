@@ -18,9 +18,7 @@ class Settings:
     offline_after_seconds: float = 60.0
     device_challenge_ttl_seconds: int = 30
     device_ticket_ttl_seconds: int = 30
-    telemetry_retention_days: int = 30
     telemetry_stale_after_seconds: int = 120
-    telemetry_min_interval_seconds: float = 10.0
     software_inventory_refresh_cooldown_seconds: int = 300
     software_inventory_min_interval_seconds: float = 10.0
     software_inventory_stale_after_seconds: int = 604800
@@ -51,9 +49,7 @@ class Settings:
             offline_after_seconds=float(os.getenv("DEVICE_OFFLINE_AFTER_SECONDS", "60")),
             device_challenge_ttl_seconds=int(os.getenv("DEVICE_CHALLENGE_TTL_SECONDS", "30")),
             device_ticket_ttl_seconds=int(os.getenv("DEVICE_TICKET_TTL_SECONDS", "30")),
-            telemetry_retention_days=int(os.getenv("TELEMETRY_RETENTION_DAYS", "30")),
             telemetry_stale_after_seconds=int(os.getenv("TELEMETRY_STALE_AFTER_SECONDS", "120")),
-            telemetry_min_interval_seconds=float(os.getenv("TELEMETRY_MIN_INTERVAL_SECONDS", "10")),
             software_inventory_refresh_cooldown_seconds=int(os.getenv("SOFTWARE_INVENTORY_REFRESH_COOLDOWN_SECONDS", "300")),
             software_inventory_min_interval_seconds=float(os.getenv("SOFTWARE_INVENTORY_MIN_INTERVAL_SECONDS", "10")),
             software_inventory_stale_after_seconds=int(os.getenv("SOFTWARE_INVENTORY_STALE_AFTER_SECONDS", "604800")),
@@ -83,9 +79,8 @@ class Settings:
             raise RuntimeError("Require 0 < heartbeat interval < delayed threshold < offline threshold")
         if self.device_challenge_ttl_seconds < 1 or self.device_ticket_ttl_seconds < 1:
             raise RuntimeError("Device challenge and ticket TTLs must be positive")
-        if not (1 <= self.telemetry_retention_days <= 3650 and 1 <= self.telemetry_stale_after_seconds <= 86400
-                and 1 <= self.telemetry_min_interval_seconds <= 3600):
-            raise RuntimeError("Telemetry retention, stale threshold, and minimum interval are outside supported bounds")
+        if not 1 <= self.telemetry_stale_after_seconds <= 86400:
+            raise RuntimeError("Telemetry stale threshold is outside supported bounds")
         if not (30 <= self.software_inventory_refresh_cooldown_seconds <= 86400
                 and 1 <= self.software_inventory_min_interval_seconds <= 60
                 and 3600 <= self.software_inventory_stale_after_seconds <= 2_592_000

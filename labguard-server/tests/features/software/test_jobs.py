@@ -1,5 +1,7 @@
 import asyncio
-from uuid import UUID
+import json
+from datetime import timedelta
+from uuid import UUID, uuid4
 
 from alembic import command
 from alembic.config import Config
@@ -8,8 +10,17 @@ from sqlalchemy import create_engine, inspect
 from sqlalchemy import select
 
 from labguard_client.core.identity import DeviceIdentity
-from labguard_server.core.models import AuditEvent, FileDelivery, SoftwareInventoryItem, SoftwareJob
-from labguard_server.core.schemas import SoftwareJobEventIn
+from labguard_server.core.models import (
+    AuditEvent,
+    FileDelivery,
+    GuiActionKnowledge,
+    GuiInteractionRequest,
+    SoftwareInventoryItem,
+    SoftwareJob,
+    now_utc,
+)
+from labguard_server.core.schemas import GuiActionResultIn, SoftwareJobEventIn
+from labguard_server.features.software.gui_interactions import record_action_result
 from labguard_server.features.software.jobs import dispatch_software_job, job_offer_payload, record_software_job_event
 from tests.conftest import login
 
@@ -20,18 +31,19 @@ def test_software_jobs_migration_downgrade_and_upgrade_sqlite(tmp_path, monkeypa
     config = Config(str(Path(__file__).parents[3] / "alembic.ini"))
     config.set_main_option("script_location", str(Path(__file__).parents[3] / "migrations"))
     command.upgrade(config, "head")
-    command.downgrade(config, "0004_software_inventory")
+    command.downgrade(config, "0026_live_system_inventory")
     with create_engine(database_url).connect() as connection:
         tables = inspect(connection).get_table_names()
-        assert "software_jobs" not in tables
-        assert "software_catalog_packages" not in tables
-        assert "job_id" not in {column["name"] for column in inspect(connection).get_columns("software_inventory_collections")}
+        assert "gui_interaction_requests" not in tables
+        assert "installer_file_id" in {
+            column["name"] for column in inspect(connection).get_columns("software_jobs")
+        }
     command.upgrade(config, "head")
     with create_engine(database_url).connect() as connection:
-        assert "software_jobs" in inspect(connection).get_table_names()
-        assert "job_id" in {column["name"] for column in inspect(connection).get_columns("software_inventory_collections")}
-        assert "approval_status" in {column["name"] for column in inspect(connection).get_columns("software_catalog_packages")}
-        assert "discovery_sources" in {column["name"] for column in inspect(connection).get_columns("software_inventory_items")}
+        assert "gui_interaction_requests" in inspect(connection).get_table_names()
+        assert "installer_file_id" in {
+            column["name"] for column in inspect(connection).get_columns("software_jobs")
+        }
 
 
 def enrolled_device(client, name="SOFTWARE-JOBS-PC"):
@@ -116,6 +128,123 @@ def test_uploaded_gui_installer_can_be_queued_without_catalog_approval(client, m
         delivery = db.scalar(select(FileDelivery).where(FileDelivery.software_job_id == job.id))
         assert job.package_manager == "GUI" and job.source == "UPLOADED_INSTALLER"
         assert delivery is not None and str(delivery.file_upload_id) == file_id
+
+
+def test_gui_interaction_request_accepts_ordered_decision(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "profile"))
+    device_id = enrolled_device(client, "GUI-INTERACTION-PC")
+    csrf = login(client)
+    headers = {"X-CSRF-Token": csrf}
+    uploaded = client.post("/api/v1/files/upload", headers=headers,
+        files={"files": ("My Installer.exe", b"MZ test installer", "application/octet-stream")})
+    file_id = uploaded.json()[0]["id"]
+    queued = client.post(f"/api/v1/devices/{device_id}/software/jobs", headers=headers,
+        json={"action": "INSTALL", "installer_file_id": file_id})
+    assert queued.status_code == 202, queued.text
+    job_id = UUID(queued.json()["id"])
+    request_id, session_id = uuid4(), uuid4()
+    fingerprint = "a" * 64
+    snapshot = {
+        "window_title": "Setup",
+        "component_tree": {
+            "type": "Window",
+            "children": [
+                {"control_id": "root/0", "type": "CheckBox",
+                 "text": "Desktop shortcut", "selection_state": "unchecked",
+                 "enabled": True, "children": []},
+                {"control_id": "root/1", "type": "Button",
+                 "text": "Next", "enabled": True, "children": []},
+            ],
+        },
+    }
+    with client.app.state.session_factory() as db:
+        job = db.get(SoftwareJob, job_id)
+        job.status = "RUNNING"
+        db.add(GuiInteractionRequest(
+            id=request_id,
+            job_id=job_id,
+            device_id=device_id,
+            session_id=str(session_id),
+            capture_id="capture-1",
+            fingerprint=fingerprint,
+            request_reason="unfamiliar_ui",
+            installer_identity_json=json.dumps({
+                "filename": "My Installer.exe",
+                "sha256": "b" * 64,
+            }),
+            snapshot_json=json.dumps(snapshot),
+            status="PENDING",
+            created_at=now_utc(),
+            expires_at=now_utc() + timedelta(minutes=5),
+        ))
+        db.commit()
+
+    pending = client.get("/api/v1/software/gui/interactions", headers=headers)
+    assert pending.status_code == 200
+    assert [item["id"] for item in pending.json()["items"]] == [str(request_id)]
+
+    decision_payload = {
+        "schema_version": 1,
+        "request_id": str(request_id),
+        "job_id": str(job_id),
+        "session_id": str(session_id),
+        "capture_id": "capture-1",
+        "ui_signature": fingerprint,
+        "interaction_sequence": [
+            {"sequence": 1, "control_id": "root/0", "control_type": "CheckBox",
+             "text": "Desktop shortcut", "current_state": "unchecked",
+             "action": "set_state", "desired_state": "checked"},
+            {"sequence": 2, "control_id": "root/1", "control_type": "Button",
+             "text": "Next", "current_state": "enabled", "action": "click"},
+        ],
+        "expected_transition": True,
+        "status": "approved",
+    }
+    decision = client.post(
+        f"/api/v1/software/gui/interactions/{request_id}/decision",
+        headers=headers,
+        json=decision_payload,
+    )
+    assert decision.status_code == 200, decision.text
+    assert decision.json()["status"] == "RESPONDED"
+    assert decision.json()["dispatched"] is False
+
+    duplicate = client.post(
+        f"/api/v1/software/gui/interactions/{request_id}/decision",
+        headers=headers,
+        json=decision_payload,
+    )
+    assert duplicate.status_code == 409
+
+    invalid_result = GuiActionResultIn(
+        job_id=job_id,
+        request_id=request_id,
+        session_id=session_id,
+        fingerprint=fingerprint,
+        success=True,
+        expected_transition=True,
+        post_signature=fingerprint,
+    )
+    with client.app.state.session_factory() as db:
+        rejected = record_action_result(db, device_id, invalid_result)
+        assert rejected == {
+            "accepted": False,
+            "reason": "gui_transition_not_observed",
+        }
+        assert db.get(GuiInteractionRequest, request_id).status == "RESPONDED"
+        assert db.scalar(select(GuiActionKnowledge).where(
+            GuiActionKnowledge.fingerprint == fingerprint,
+        )) is None
+
+    validated_result = invalid_result.model_copy(update={"post_signature": "c" * 64})
+    with client.app.state.session_factory() as db:
+        accepted = record_action_result(db, device_id, validated_result)
+        assert accepted == {"accepted": True, "validated": True}
+        assert db.get(GuiInteractionRequest, request_id).status == "VALIDATED"
+        knowledge = db.scalar(select(GuiActionKnowledge).where(
+            GuiActionKnowledge.fingerprint == fingerprint,
+        ))
+        assert knowledge.validation_status == "VALID"
 
 
 def test_job_rejects_unapproved_package_and_invalid_identifiers(client):

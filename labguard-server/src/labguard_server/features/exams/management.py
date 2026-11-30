@@ -9,7 +9,7 @@ from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 
 from labguard_server.core.models import (AuditEvent, Device, DevicePosition, DeviceStatus, Exam,
-                                    ExamViolation, Room, ScreenshotCapture, DevicePeripheralEvent,
+                                    ExamViolation, Room, ScreenshotCapture,
                                     DeviceWfpEvent, now_utc)
 from labguard_server.core.schemas import ExamCreate, ExamBrowserScanIn
 
@@ -208,8 +208,8 @@ def record_health_violations(db: Session) -> tuple[list[tuple[UUID, UUID]], list
     return added, captures
 
 
-def scan_policy_violations(db: Session) -> tuple[list[tuple[UUID, UUID]], list[dict]]:
-    """Match observed WFP and USB events against configured exam policies."""
+def scan_policy_violations(db: Session, live_peripherals: dict | None = None) -> tuple[list[tuple[UUID, UUID]], list[dict]]:
+    """Match live-session USB events and retained WFP events against exam policies."""
     now = now_utc()
     created: list[tuple[UUID, UUID]] = []
     captures: list[dict] = []
@@ -221,14 +221,15 @@ def scan_policy_violations(db: Session) -> tuple[list[tuple[UUID, UUID]], list[d
             continue
         candidates: list[tuple[str, UUID, str, dict, datetime]] = []
         if policy.get("block_usb_storage"):
-            rows = db.scalars(select(DevicePeripheralEvent).where(
-                DevicePeripheralEvent.device_id.in_(devices),
-                DevicePeripheralEvent.occurred_at >= _aware(exam.starts_at),
-                DevicePeripheralEvent.occurred_at <= now,
-                DevicePeripheralEvent.is_storage.is_(True),
-                DevicePeripheralEvent.action == "CONNECTED").order_by(DevicePeripheralEvent.occurred_at).limit(500)).all()
-            candidates.extend((f"usb:{row.id}", row.device_id, "USB_STORAGE_CONNECTED",
-                {"name": row.name, "category": row.category}, _aware(row.occurred_at)) for row in rows)
+            live_peripherals = live_peripherals or {}
+            for device_id in devices:
+                snapshot = live_peripherals.get(str(device_id), {})
+                for row in snapshot.get("events", []):
+                    occurred_at = _aware(datetime.fromisoformat(row["occurred_at"]))
+                    if (occurred_at >= _aware(exam.starts_at) and occurred_at <= now
+                            and row["is_storage"] and row["action"] == "CONNECTED"):
+                        candidates.append((f"usb:{row['id']}", device_id, "USB_STORAGE_CONNECTED",
+                            {"name": row["name"], "category": row["category"]}, occurred_at))
         if policy.get("network_mode") == "ALLOW_LIST":
             networks = [ip_network(value, strict=False) for value in policy.get("allowed_networks", [])]
             rows = db.scalars(select(DeviceWfpEvent).where(
@@ -303,7 +304,8 @@ async def exam_monitor(application):
         try:
             with application.state.session_factory() as db:
                 violations, health_captures = record_health_violations(db)
-                policy_violations, captures = scan_policy_violations(db)
+                policy_violations, captures = scan_policy_violations(
+                    db, application.state.live_peripherals)
                 changes = transition_schedules(db)
                 browser_targets = []
                 for exam in db.scalars(select(Exam).where(Exam.status == "ACTIVE")).all():

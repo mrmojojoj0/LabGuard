@@ -120,3 +120,99 @@ def status(cache: dict, device_id: UUID, stale_after_seconds: int = 48 * 3600) -
     result["stale"] = (datetime.now(UTC) - completed).total_seconds() > stale_after_seconds
     return result
 
+
+def clear_device(cache: dict, device_id: UUID) -> None:
+    """Forget a device's inventory as soon as its authenticated session ends."""
+    device_key = _device_key(device_id)
+    with _lock:
+        cache.pop(device_key, None)
+        pending = cache.get("_pending", {})
+        for collection_id, transfer in list(pending.items()):
+            if transfer.get("device_id") == device_key:
+                pending.pop(collection_id, None)
+
+
+def query_aggregates(cache: dict, active_device_ids: set[UUID], *, search=None, device_id=None,
+                     publisher=None, source=None, installation_scope=None, version=None,
+                     offset=0, limit=50):
+    rows = _active_items(cache, active_device_ids)
+    target_device = str(device_id) if device_id else None
+    def matches(item):
+        return ((not target_device or item["device_id"] == target_device)
+            and (not search or search.casefold() in item["name"].casefold() or
+                 search.casefold() in (item["publisher"] or "").casefold())
+            and (not publisher or publisher.casefold() in (item["publisher"] or "").casefold())
+            and (not source or item["source"] == source)
+            and (not installation_scope or item["installation_scope"] == installation_scope)
+            and (not version or item["version"] == version))
+    grouped = {}
+    for item in rows:
+        if not matches(item):
+            continue
+        group = grouped.setdefault(item["software_key"], {
+            "software_key": item["software_key"], "name": item["name"],
+            "publisher": item["publisher"], "installation_count": 0,
+            "device_ids": set(), "source": item["source"],
+        })
+        group["installation_count"] += 1
+        group["device_ids"].add(item["device_id"])
+    result = [{**group, "device_count": len(group["device_ids"])} for group in grouped.values()]
+    for item in result:
+        item.pop("device_ids", None)
+    result.sort(key=lambda item: (-item["installation_count"], item["name"].casefold()))
+    return result[offset:offset + limit], len(result)
+
+
+def query_installations(cache: dict, active_device_ids: set[UUID], software_key: str,
+                        devices_by_id: dict[str, dict], *, offset=0, limit=200):
+    rows = [item for item in _active_items(cache, active_device_ids)
+            if item["software_key"] == software_key]
+    rows.sort(key=lambda item: (item["name"].casefold(), item["device_id"], item["id"]))
+    result = []
+    for item in rows[offset:offset + limit]:
+        device = devices_by_id.get(item["device_id"], {})
+        result.append({**item, "device_name": device.get("assigned_name"),
+                       "hostname": device.get("hostname")})
+    return result, len(rows)
+
+
+def summary(cache: dict, active_device_ids: set[UUID], stale_after_seconds: int = 48 * 3600) -> dict:
+    with _lock:
+        inventories = [(device_id, cache.get(str(device_id))) for device_id in active_device_ids]
+        inventories = [(device_id, value) for device_id, value in inventories if value is not None]
+        values = [value for _, value in inventories]
+        pending_ids = {transfer["device_id"] for transfer in cache.get("_pending", {}).values()}
+    all_items = [item for value in values for item in value.get("items", [])]
+    now = datetime.now(UTC)
+    successful = [value for value in values if value.get("status") in {"COMPLETE", "PARTIAL", "UNCHANGED"}]
+    stale = 0
+    partial = 0
+    collecting = len(pending_ids.intersection(str(device_id) for device_id in active_device_ids))
+    for value in values:
+        completed = value.get("completed_at")
+        if completed and (now - _as_utc(completed)).total_seconds() > stale_after_seconds:
+            stale += 1
+        partial += value.get("status") == "PARTIAL"
+    most_common, _ = query_aggregates(cache, active_device_ids, limit=5)
+    return {
+        "unique_applications": len({item["software_key"] for item in all_items}),
+        "total_installations": len(all_items),
+        "devices_with_successful_inventory": len(successful),
+        "stale_devices": stale,
+        "never_reported_devices": max(0, len(active_device_ids) - len(values)),
+        "partial_devices": partial,
+        "collecting_devices": collecting,
+        "most_common": most_common,
+    }
+
+
+def _active_items(cache: dict, active_device_ids: set[UUID]) -> list[dict]:
+    with _lock:
+        return [dict(item) for device_id in active_device_ids
+                for item in cache.get(str(device_id), {}).get("items", [])]
+
+
+def _as_utc(value: str) -> datetime:
+    result = value if isinstance(value, datetime) else datetime.fromisoformat(value)
+    return result.replace(tzinfo=UTC) if result.tzinfo is None else result.astimezone(UTC)
+

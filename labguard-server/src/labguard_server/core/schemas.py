@@ -1,8 +1,9 @@
 from datetime import datetime
 from ipaddress import IPv4Address, IPv6Address
 from datetime import date
+import json
 import re
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -851,42 +852,101 @@ class SoftwareJobCreate(BaseModel):
         return self
 
 
-class GuiControlObservation(BaseModel):
+class GuiInteractionAction(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    sequence: StrictInt = Field(ge=1, le=250)
     control_id: StrictStr = Field(min_length=1, max_length=96)
-    control_type: Literal["Button", "CheckBox", "RadioButton", "Text", "Hyperlink"]
-    label: StrictStr = Field(max_length=200)
-    enabled: StrictBool
-    selected: StrictBool | None = None
+    control_type: Literal["Button", "CheckBox", "RadioButton"]
+    text: StrictStr = Field(max_length=500)
+    current_state: Literal[
+        "enabled", "disabled", "checked", "unchecked", "indeterminate",
+        "selected", "not selected", "unknown",
+    ]
+    action: Literal["none", "click", "set_state", "select"]
+    desired_state: Literal["checked", "unchecked", "selected"] | None = None
+
+    @model_validator(mode="after")
+    def action_matches_control(self):
+        if self.control_type == "Button":
+            if self.action not in {"none", "click"} or self.desired_state is not None:
+                raise ValueError("button actions must be none or click")
+            if self.current_state != "enabled" and self.action != "none":
+                raise ValueError("disabled buttons cannot be activated")
+        elif self.control_type == "CheckBox":
+            if self.action not in {"none", "set_state"}:
+                raise ValueError("checkbox actions must set their state")
+            if self.action == "set_state" and self.desired_state not in {"checked", "unchecked"}:
+                raise ValueError("checkbox actions require a checked or unchecked state")
+            if self.action == "none" and self.desired_state is not None:
+                raise ValueError("inactive checkbox actions cannot set a state")
+        else:
+            if self.action not in {"none", "select"}:
+                raise ValueError("radio actions must select an option")
+            if self.action == "select" and self.desired_state != "selected":
+                raise ValueError("radio actions must select the option")
+            if self.action == "none" and self.desired_state is not None:
+                raise ValueError("inactive radio actions cannot set a state")
+        return self
 
 
 class GuiObservationIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     job_id: UUID
-    operation: Literal["INSTALL", "UNINSTALL"]
-    package_id: StrictStr = Field(min_length=1, max_length=256)
-    installer_identity: StrictStr = Field(min_length=1, max_length=256)
-    software_name: StrictStr | None = Field(default=None, max_length=256)
-    installation_scope: Literal["MACHINE", "USER"] | None = None
-    window_title: StrictStr = Field(max_length=256)
-    page_text: StrictStr = Field(max_length=2000)
-    previous_action: StrictStr | None = Field(default=None, max_length=128)
-    controls: list[GuiControlObservation] = Field(max_length=64)
+    session_id: UUID
+    capture_id: StrictStr = Field(min_length=1, max_length=64)
+    ui_signature: StrictStr = Field(pattern=r"^[0-9a-f]{64}$")
+    installer_identity: dict[StrictStr, StrictStr | None]
+    snapshot: dict[str, Any]
+    reason: Literal["unfamiliar_ui", "validation_failed", "waiting_idle"]
 
     @model_validator(mode="after")
-    def controls_are_unique(self):
-        ids = [item.control_id for item in self.controls]
-        if len(ids) != len(set(ids)):
-            raise ValueError("control ids must be unique in an observation")
+    def snapshot_is_bounded(self):
+        if len(json.dumps(self.snapshot, separators=(",", ":"), ensure_ascii=True).encode("utf-8")) > 48 * 1024:
+            raise ValueError("GUI snapshot exceeds the size limit")
+        tree = self.snapshot.get("component_tree")
+        if not isinstance(tree, dict):
+            raise ValueError("GUI snapshot requires a component tree")
+        filename = self.installer_identity.get("filename")
+        digest = self.installer_identity.get("sha256")
+        if (not filename or not digest or not re.fullmatch(r"[0-9a-f]{64}", digest)):
+            raise ValueError("GUI snapshot requires a verified installer identity")
+        return self
+
+
+class GuiInteractionDecisionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    schema_version: Literal[1]
+    request_id: UUID
+    job_id: UUID
+    session_id: UUID
+    capture_id: StrictStr = Field(min_length=1, max_length=64)
+    ui_signature: StrictStr = Field(pattern=r"^[0-9a-f]{64}$")
+    interaction_sequence: list[GuiInteractionAction] = Field(max_length=250)
+    expected_transition: StrictBool
+    status: Literal["approved", "manual"]
+
+    @model_validator(mode="after")
+    def transition_matches_actions(self):
+        if any(item.control_type == "Button" and item.action == "click"
+               for item in self.interaction_sequence) and not self.expected_transition:
+            raise ValueError("button clicks require transition validation")
+        if self.status == "manual" and (
+                self.expected_transition
+                or any(item.action != "none" for item in self.interaction_sequence)):
+            raise ValueError("manual requests cannot include automated actions")
         return self
 
 
 class GuiActionResultIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     job_id: UUID
+    request_id: UUID | None = None
+    session_id: UUID | None = None
     fingerprint: StrictStr = Field(pattern=r"^[0-9a-f]{64}$")
     success: StrictBool
     expected_transition: StrictBool
+    post_signature: StrictStr | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    error_code: StrictStr | None = Field(default=None, max_length=64, pattern=r"^[a-z0-9_:-]+$")
 
 
 class SoftwareJobEventIn(BaseModel):

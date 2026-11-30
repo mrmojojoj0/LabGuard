@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import timedelta
+from pathlib import Path
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -10,8 +11,9 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from labguard_server.core.models import (Device, DeviceCredential, DeviceStatus, SoftwareCatalogPackage,
-                                   SoftwareInventoryItem, SoftwareJob, now_utc)
+                                   FileDelivery, FileUpload, SoftwareJob, now_utc)
 from labguard_server.core.schemas import SoftwareJobCreate, SoftwareJobEventIn
+from labguard_server.features.files.deliveries import create_software_job_delivery
 from labguard_server.features.software.discovery import PACKAGE_ID_RE
 
 ACTIVE_JOB_STATES = ("PENDING", "DISPATCHED", "RUNNING")
@@ -71,10 +73,6 @@ def clear_terminal_software_jobs(db: Session, *, device_id: UUID | None = None) 
 def create_software_job(db: Session, device_id: UUID, requested_by: UUID, body: SoftwareJobCreate,
                         *, choco_source_configured: bool, direct_winget: dict | None = None,
                         live_inventory_item=None) -> SoftwareJob:
-    if body.action == "INSTALL" and (
-            body.installer_file_id is not None or body.package_manager == "GUI"):
-        raise HTTPException(status_code=410, detail={"code": "gui_automation_deprecated",
-            "message": "GUI installer deployment is temporarily disabled."})
     status = db.scalar(select(DeviceStatus).where(DeviceStatus.device_id == device_id).with_for_update())
     device = db.get(Device, device_id)
     if device is None:
@@ -82,30 +80,53 @@ def create_software_job(db: Session, device_id: UUID, requested_by: UUID, body: 
     if status is None or not device.enabled or device.enrollment_state != "APPROVED":
         raise HTTPException(status_code=409, detail={"code": "device_unavailable", "message": "Device is not approved and enabled"})
     package = db.get(SoftwareCatalogPackage, body.catalog_package_id) if body.catalog_package_id else None
-    if body.action == "INSTALL" and package is not None and package.package_manager == "GUI":
-        raise HTTPException(status_code=410, detail={"code": "gui_automation_deprecated",
-            "message": "GUI installer deployment is temporarily disabled."})
     version = None
     inventory_item = None
+    installer_upload = None
     if body.action == "INSTALL":
         if package is not None:
             if not package.approved:
                 raise HTTPException(status_code=409, detail={"code": "package_not_approved", "message": "Select an approved catalog package"})
-            if package.package_manager == "CHOCO" and not choco_source_configured:
-                raise HTTPException(status_code=503, detail={"code": "chocolatey_source_unconfigured", "message": "Chocolatey source is not configured"})
-            if body.installation_scope not in package.supported_scopes:
-                raise HTTPException(status_code=422, detail={"code": "unsupported_scope", "message": "Package does not support that installation scope"})
-            if package.version_policy == "PINNED":
-                if body.version is not None and body.version != package.approved_version:
-                    raise HTTPException(status_code=422, detail={"code": "version_not_approved", "message": "Only the approved package version can be installed"})
-                version = package.approved_version
-            elif package.version_policy == "SELECTABLE":
-                if body.version is None:
-                    raise HTTPException(status_code=422, detail={"code": "version_required", "message": "Choose a package version"})
-                version = body.version
-            elif body.version is not None:
-                raise HTTPException(status_code=422, detail={"code": "version_not_selectable", "message": "This package is configured to use its latest version"})
-            package_id, manager, source = package.package_id, package.package_manager, package.source
+            if package.package_manager == "GUI":
+                if body.installation_scope not in package.supported_scopes:
+                    raise HTTPException(status_code=422, detail={"code": "unsupported_scope", "message": "Package does not support that installation scope"})
+                if package.version_policy == "PINNED":
+                    if body.version is not None and body.version != package.approved_version:
+                        raise HTTPException(status_code=422, detail={"code": "version_not_approved", "message": "Only the approved package version can be installed"})
+                    version = package.approved_version
+                elif package.version_policy == "SELECTABLE":
+                    if body.version is None:
+                        raise HTTPException(status_code=422, detail={"code": "version_required", "message": "Choose a package version"})
+                    version = body.version
+                elif body.version is not None:
+                    raise HTTPException(status_code=422, detail={"code": "version_not_selectable", "message": "This package is configured to use its latest version"})
+                if package.installer_file_id is None:
+                    raise HTTPException(status_code=409, detail={"code": "installer_file_unavailable", "message": "The catalog installer file is unavailable"})
+                installer_upload = db.get(FileUpload, package.installer_file_id)
+                if installer_upload is None:
+                    raise HTTPException(status_code=409, detail={"code": "installer_file_unavailable", "message": "The catalog installer file is unavailable"})
+                package_id, manager, source = package.package_id, "GUI", "UPLOADED_INSTALLER"
+            else:
+                if package.package_manager == "CHOCO" and not choco_source_configured:
+                    raise HTTPException(status_code=503, detail={"code": "chocolatey_source_unconfigured", "message": "Chocolatey source is not configured"})
+                if body.installation_scope not in package.supported_scopes:
+                    raise HTTPException(status_code=422, detail={"code": "unsupported_scope", "message": "Package does not support that installation scope"})
+                if package.version_policy == "PINNED":
+                    if body.version is not None and body.version != package.approved_version:
+                        raise HTTPException(status_code=422, detail={"code": "version_not_approved", "message": "Only the approved package version can be installed"})
+                    version = package.approved_version
+                elif package.version_policy == "SELECTABLE":
+                    if body.version is None:
+                        raise HTTPException(status_code=422, detail={"code": "version_required", "message": "Choose a package version"})
+                    version = body.version
+                elif body.version is not None:
+                    raise HTTPException(status_code=422, detail={"code": "version_not_selectable", "message": "This package is configured to use its latest version"})
+                package_id, manager, source = package.package_id, package.package_manager, package.source
+        elif body.installer_file_id is not None:
+            installer_upload = db.get(FileUpload, body.installer_file_id)
+            if installer_upload is None:
+                raise HTTPException(status_code=409, detail={"code": "installer_file_unavailable", "message": "The uploaded installer is unavailable"})
+            package_id, manager, source = str(installer_upload.id), "GUI", "UPLOADED_INSTALLER"
         else:
             if direct_winget is None or body.package_manager != "WINGET" or not body.package_id or not body.source:
                 raise HTTPException(status_code=422, detail={"code": "invalid_direct_package", "message": "A validated WinGet search result is required"})
@@ -121,31 +142,31 @@ def create_software_job(db: Session, device_id: UUID, requested_by: UUID, body: 
                 raise HTTPException(status_code=422, detail={"code": "unsupported_scope", "message": "WinGet scope is invalid"})
             package_id, manager, source = body.package_id, "WINGET", "WINGET_COMMUNITY"
     else:
-        inventory_item = db.get(SoftwareInventoryItem, body.inventory_item_id)
-        if inventory_item is None:
-            inventory_item = live_inventory_item
-        if inventory_item is None or inventory_item.device_id != device_id or not inventory_item.is_present:
+        inventory_item = live_inventory_item
+        if (inventory_item is None or inventory_item.get("id") != str(body.inventory_item_id)
+                or inventory_item.get("device_id") != str(device_id)):
             raise HTTPException(status_code=409, detail={"code": "installation_unavailable", "message": "The selected installation is no longer present on this device"})
-        if inventory_item.source == "WINDOWS_REGISTRY":
+        if inventory_item["source"] == "WINDOWS_REGISTRY":
             raise HTTPException(status_code=410, detail={"code": "gui_automation_deprecated",
                 "message": "GUI application uninstallation is temporarily disabled."})
-        elif inventory_item.source not in {"WINGET", "CHOCO"} or not inventory_item.package_id or not PACKAGE_ID_RE.fullmatch(inventory_item.package_id):
+        elif inventory_item["source"] not in {"WINGET", "CHOCO"} or not inventory_item.get("package_id") or not PACKAGE_ID_RE.fullmatch(inventory_item["package_id"]):
             raise HTTPException(status_code=409, detail={"code": "uninstall_unsupported", "message": "This inventory entry does not have a safely validated package identity"})
         else:
-            manager = "WINGET" if inventory_item.source == "WINGET" else "CHOCO"
-            package_id = inventory_item.package_id
+            manager = "WINGET" if inventory_item["source"] == "WINGET" else "CHOCO"
+            package_id = inventory_item["package_id"]
             source = "WINGET_COMMUNITY" if manager == "WINGET" else "CHOCO_CONFIGURED"
-        if (manager == "WINGET" and inventory_item.installation_scope not in {"MACHINE", "USER"}
-                or manager == "CHOCO" and inventory_item.installation_scope != "MACHINE"):
+        installation_scope = inventory_item["installation_scope"]
+        if (manager == "WINGET" and installation_scope not in {"MACHINE", "USER"}
+                or manager == "CHOCO" and installation_scope != "MACHINE"):
             raise HTTPException(status_code=409, detail={"code": "uninstall_unsupported", "message": "This installed scope is not supported by the package manager"})
         if package is not None:
             if not package.approved or package.package_manager != manager:
                 raise HTTPException(status_code=409, detail={"code": "package_not_approved", "message": "The selected catalog package is not available"})
             if package.package_id.casefold() != package_id.casefold():
                 raise HTTPException(status_code=409, detail={"code": "catalog_identity_mismatch", "message": "Installed package does not match the catalog identity"})
-            if inventory_item.installation_scope not in package.supported_scopes:
+            if installation_scope not in package.supported_scopes:
                 raise HTTPException(status_code=409, detail={"code": "unsupported_scope", "message": "This installed scope is not supported by the catalog package"})
-        if manager == "CHOCO" and (inventory_item.installation_scope != "MACHINE" or not choco_source_configured):
+        if manager == "CHOCO" and (installation_scope != "MACHINE" or not choco_source_configured):
             raise HTTPException(status_code=409, detail={"code": "uninstall_unsupported", "message": "Chocolatey uninstall requires a configured machine-scope installation"})
 
     active = db.scalar(select(SoftwareJob.id).where(
@@ -158,13 +179,18 @@ def create_software_job(db: Session, device_id: UUID, requested_by: UUID, body: 
     job = SoftwareJob(
         device_id=device_id, catalog_package_id=package.id if package else None, requested_by=requested_by,
         action=body.action, package_id=package_id, package_manager=manager,
+        installer_file_id=installer_upload.id if installer_upload else None,
         requested_version=version,
-        installation_scope=inventory_item.installation_scope if inventory_item else body.installation_scope,
+        installation_scope=inventory_item["installation_scope"] if inventory_item else body.installation_scope,
         source=source, status="PENDING", progress_percent=0,
         expires_at=now + timedelta(seconds=body.expires_in_seconds),
     )
     db.add(job)
     db.flush()
+    if installer_upload is not None:
+        delivery = create_software_job_delivery(
+            db, installer_upload.id, device_id, requested_by, job.id)
+        job.expires_at = min(job.expires_at, delivery.expires_at)
     return job
 
 
@@ -264,7 +290,7 @@ def expire_software_jobs(db: Session) -> int:
     return len(jobs)
 
 
-def job_offer_payload(job: SoftwareJob, application) -> dict:
+def job_offer_payload(job: SoftwareJob, application, db: Session | None = None) -> dict:
     settings = application.state.settings
     source_url = settings.chocolatey_source_url if job.package_manager == "CHOCO" else None
     payload = {
@@ -274,6 +300,24 @@ def job_offer_payload(job: SoftwareJob, application) -> dict:
         "source_url": source_url, "expires_at": job.expires_at.isoformat(),
         "timeout_seconds": settings.software_job_max_runtime_seconds,
     }
+    if job.package_manager == "GUI":
+        upload = db.get(FileUpload, job.installer_file_id) if db and job.installer_file_id else None
+        if upload is None or not upload.sha256:
+            raise HTTPException(status_code=409, detail={
+                "code": "installer_file_unavailable",
+                "message": "The installer file is no longer available.",
+            })
+        package = db.get(SoftwareCatalogPackage, job.catalog_package_id) if db and job.catalog_package_id else None
+        identity = {
+            "display_name": package.display_name if package else Path(upload.original_filename).stem[:256],
+            "publisher": package.publisher if package else None,
+            "verify_inventory": package is not None,
+        }
+        payload.update({
+            "installer_filename": upload.original_filename,
+            "installer_sha256": upload.sha256,
+            "gui_package_identity": identity,
+        })
     return payload
 
 
@@ -283,18 +327,27 @@ async def dispatch_software_job(application, job_id: UUID) -> bool:
         if job is None or job.status in TERMINAL_JOB_STATES:
             return False
         if job.package_manager == "GUI":
-            job.status = "FAILED"
-            job.completed_at = now_utc()
-            job.result_code = "gui_automation_deprecated"
-            job.result_summary = "GUI software automation is temporarily disabled."
-            job.error_message = "Review the installer or uninstaller manually; LabGuard did not continue automation."
-            device_id = job.device_id
-            db.commit()
-            events = getattr(application.state, "admin_events", None)
-            if events is not None:
-                events.publish({"type": "software.job", "job_id": str(job_id),
-                    "device_id": str(device_id), "status": "FAILED"})
-            return False
+            delivery = db.scalar(select(FileDelivery).where(
+                FileDelivery.software_job_id == job.id,
+            ).with_for_update())
+            if delivery is None or job.installer_file_id is None:
+                job.status = "FAILED"
+                job.completed_at = now_utc()
+                job.result_code = "installer_delivery_missing"
+                job.result_summary = "The uploaded installer was not available for delivery."
+                job.error_message = "The installer delivery record is missing."
+                db.commit()
+                return False
+            if delivery.status in {"FAILED", "EXPIRED"}:
+                job.status = "FAILED"
+                job.completed_at = now_utc()
+                job.result_code = "installer_delivery_failed"
+                job.result_summary = "The uploaded installer could not be delivered to the device."
+                job.error_message = delivery.result_code or "installer_delivery_failed"
+                db.commit()
+                return False
+            if delivery.status != "DELIVERED":
+                return False
         if application.state.active_devices.get(job.device_id) is None:
             return False
         if _is_expired(job.expires_at, now_utc()) and job.status in ("PENDING", "DISPATCHED"):
@@ -308,7 +361,7 @@ async def dispatch_software_job(application, job_id: UUID) -> bool:
         if job.status == "PENDING":
             job.status = "DISPATCHED"
             job.dispatched_at = now_utc()
-        payload = job_offer_payload(job, application)
+        payload = job_offer_payload(job, application, db)
         device_id = job.device_id
         db.commit()
     websocket = application.state.active_devices.get(device_id)

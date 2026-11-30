@@ -27,20 +27,29 @@ from labguard_server.core.schemas import FileUploadOut, FileDeliveryCreate, File
 from labguard_server.core.schemas import FileDeliveryResultIn
 from labguard_server.core.schemas import ExamCreate
 from labguard_server.core.schemas import LabCameraCreate, LabCameraPatch
+from labguard_server.core.schemas import GuiInteractionDecisionIn
 from labguard_server.core.security import csrf_protected, digest, require_role
 from labguard_server.core.services import (approve_device, audit, authenticate, create_enrollment_code, create_room,
                                       create_device_challenge, delete_device, issue_device_ticket, save_layout, submit_enrollment,
                                       update_room)
-from labguard_server.features.telemetry.service import latest_telemetry, telemetry_history, telemetry_summary
-from labguard_server.features.peripherals.activity import peripheral_activity as get_peripheral_activity
+from labguard_server.features.telemetry.service import (clear_live_telemetry, latest_telemetry,
+    telemetry_history, telemetry_summary)
+from labguard_server.features.peripherals.activity import (clear_live_peripherals,
+    peripheral_activity as get_peripheral_activity)
 from labguard_server.features.network.activity import network_activity
 from labguard_server.features.network.wfp import wfp_activity
 from labguard_server.features.network.activity import _is_public_ip, _lookup_ipinfo
-from labguard_server.features.software.inventory import (global_software_list,
-                                                software_installations, software_summary)
-from labguard_server.features.software.live_inventory import query_items as query_live_software_items, status as live_software_status
+from labguard_server.features.software.live_inventory import (
+    clear_device as clear_live_software_inventory,
+    query_aggregates as query_live_software_aggregates,
+    query_installations as query_live_software_installations,
+    query_items as query_live_software_items,
+    status as live_software_status,
+    summary as live_software_summary,
+)
 from labguard_server.api.websocket import request_software_inventory_refresh
 from labguard_server.api.websocket import send_rdp_access_request
+from labguard_server.api.websocket import send_gui_action
 from labguard_server.features.remote_access.access import create_rdp_access_request, expire_rdp_request, rdp_request_out
 from labguard_server.features.software.jobs import (catalog_out, create_software_job, dispatch_software_job,
                                            job_out, clear_terminal_software_jobs)
@@ -62,7 +71,11 @@ from labguard_server.features.cameras.monitoring import (camera_evidence_file, c
 from labguard_server.features.files.uploads import (MAX_BULK_FILES, delete_file_upload,
     download_file, list_file_uploads, store_upload)
 from labguard_server.features.files.deliveries import (create_deliveries,
-    dispatch_deliveries, download_delivery, list_deliveries, record_delivery_result)
+    dispatch_deliveries, dispatch_pending_deliveries, download_delivery, list_deliveries,
+    record_delivery_result)
+from labguard_server.features.software.gui_interactions import (
+    interaction_request_out, list_interaction_requests, submit_decision,
+)
 
 router = APIRouter(prefix="/api/v1")
 _login_failures: dict[str, list[float]] = {}
@@ -563,32 +576,45 @@ def get_agent_file_delivery(request: Request, db: Session = Depends(get_db)):
 def device_telemetry(device_id: UUID, request: Request, _admin=Depends(require_role("VIEWER")), db: Session = Depends(get_db)):
     if db.get(Device, device_id) is None:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "Device not found"})
-    return latest_telemetry(db, device_id, request.app.state.settings.telemetry_stale_after_seconds)
+    return latest_telemetry(request.app.state.live_telemetry, device_id,
+        online=device_id in request.app.state.active_devices,
+        stale_after_seconds=request.app.state.settings.telemetry_stale_after_seconds)
 
 
 @router.get("/devices/{device_id}/telemetry/history")
-def device_telemetry_history(device_id: UUID, request: Request, limit: int = Query(default=120, ge=1, le=500),
+def device_telemetry_history(device_id: UUID, request: Request, limit: int = Query(default=120, ge=1, le=120),
                              _admin=Depends(require_role("VIEWER")), db: Session = Depends(get_db)):
     if db.get(Device, device_id) is None:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "Device not found"})
     return {"device_id": str(device_id), "samples": telemetry_history(
-        db, device_id, limit, request.app.state.settings.telemetry_retention_days)}
+        request.app.state.live_telemetry, device_id,
+        online=device_id in request.app.state.active_devices, limit=limit)}
 
 
 @router.get("/devices/{device_id}/peripherals")
-def device_peripherals(device_id: UUID, limit: int = Query(default=100, ge=1, le=500),
+def device_peripherals(device_id: UUID, request: Request,
+                       limit: int = Query(default=100, ge=1, le=500),
                        _admin=Depends(require_role("VIEWER")), db: Session = Depends(get_db)):
-    return get_peripheral_activity(db, device_id, limit)
+    if db.get(Device, device_id) is None:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "Device not found"})
+    return get_peripheral_activity(request.app.state.live_peripherals, device_id,
+        online=device_id in request.app.state.active_devices, limit=limit)
 
 
 @router.get("/telemetry/summary")
 def telemetry_overview(request: Request, _admin=Depends(require_role("VIEWER")), db: Session = Depends(get_db)):
-    return telemetry_summary(db, request.app.state.settings.telemetry_stale_after_seconds)
+    return telemetry_summary(request.app.state.live_telemetry,
+        set(request.app.state.active_devices), request.app.state.settings.telemetry_stale_after_seconds)
 
 
 @router.get("/network/connections")
 def network_connections(request: Request, _admin=Depends(require_role("VIEWER")), db: Session = Depends(get_db)):
-    return network_activity(db, request.app.state.settings.ipinfo_token)
+    active_ids = set(request.app.state.active_devices)
+    devices = db.scalars(select(Device).where(Device.id.in_(active_ids))).all() if active_ids else []
+    devices_by_id = {str(device.id): {"assigned_name": device.assigned_name,
+                                     "hostname": device.hostname} for device in devices}
+    return network_activity(request.app.state.live_telemetry, active_ids,
+        request.app.state.settings.ipinfo_token, devices_by_id)
 
 
 @router.get("/network/events")
@@ -682,10 +708,12 @@ def device_software(device_id: UUID, request: Request, search: str | None = Quer
                     _admin=Depends(require_role("VIEWER")), db: Session = Depends(get_db)):
     if db.get(Device, device_id) is None:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "Device not found"})
-    items, total = query_live_software_items(request.app.state.live_software_inventory, device_id,
+    online = device_id in request.app.state.active_devices
+    live_inventory = request.app.state.live_software_inventory if online else {}
+    items, total = query_live_software_items(live_inventory, device_id,
         search=search, publisher=publisher, source=source,
         installation_scope=installation_scope, version=version, offset=offset, limit=limit)
-    return {"device_id": str(device_id), "collection": live_software_status(request.app.state.live_software_inventory, device_id,
+    return {"device_id": str(device_id), "collection": live_software_status(live_inventory, device_id,
             request.app.state.settings.software_inventory_stale_after_seconds),
             "items": items, "total": total, "offset": offset, "limit": limit}
 
@@ -715,21 +743,25 @@ async def refresh_device_software(device_id: UUID, request: Request,
 
 
 @router.get("/software")
-def list_software(search: str | None = Query(default=None, max_length=128), device_id: UUID | None = None,
+def list_software(request: Request, search: str | None = Query(default=None, max_length=128), device_id: UUID | None = None,
                   publisher: str | None = Query(default=None, max_length=128),
                   source: str | None = Query(default=None, pattern=r"^(WINDOWS_REGISTRY|WINGET|CHOCO)$"),
                   installation_scope: str | None = Query(default=None, pattern=r"^(MACHINE|USER|UNKNOWN)$"),
                   version: str | None = Query(default=None, max_length=128),
                   offset: int = Query(default=0, ge=0, le=1_000_000), limit: int = Query(default=50, ge=1, le=200),
-                  _admin=Depends(require_role("VIEWER")), db: Session = Depends(get_db)):
-    items, total = global_software_list(db, search=search, device_id=device_id, publisher=publisher,
-        source=source, installation_scope=installation_scope, version=version, offset=offset, limit=limit)
+                  _admin=Depends(require_role("VIEWER"))):
+    items, total = query_live_software_aggregates(request.app.state.live_software_inventory,
+        set(request.app.state.active_devices), search=search, device_id=device_id,
+        publisher=publisher, source=source, installation_scope=installation_scope,
+        version=version, offset=offset, limit=limit)
     return {"items": items, "total": total, "offset": offset, "limit": limit}
 
 
 @router.get("/software/summary")
-def software_inventory_overview(request: Request, _admin=Depends(require_role("VIEWER")), db: Session = Depends(get_db)):
-    return software_summary(db, request.app.state.settings.software_inventory_stale_after_seconds)
+def software_inventory_overview(request: Request, _admin=Depends(require_role("VIEWER"))):
+    return live_software_summary(request.app.state.live_software_inventory,
+        set(request.app.state.active_devices),
+        request.app.state.settings.software_inventory_stale_after_seconds)
 
 
 @router.post("/software/commands/preview")
@@ -936,14 +968,56 @@ def reject_software_catalog_package(package_id: UUID,
     return catalog_out(package)
 
 
+@router.get("/software/gui/interactions")
+def get_gui_interaction_requests(
+        status: str | None = Query(
+            default="PENDING",
+            pattern=r"^(PENDING|RESPONDED|VALIDATED|FAILED|EXPIRED)$"),
+        device_id: UUID | None = None,
+        limit: int = Query(default=50, ge=1, le=100),
+        _admin=Depends(require_role("VIEWER")),
+        db: Session = Depends(get_db)):
+    return {"items": list_interaction_requests(
+        db, status=status, device_id=device_id, limit=limit)}
+
+
+@router.post("/software/gui/interactions/{request_id}/decision")
+async def submit_gui_interaction_decision(
+        request_id: UUID, body: GuiInteractionDecisionIn, request: Request,
+        admin=Depends(require_role("LAB_ADMIN", csrf=True)),
+        db: Session = Depends(get_db)):
+    row = submit_decision(db, request_id, admin.id, body)
+    audit(db, admin.id, "software.gui_interaction_decided", "gui_interaction",
+          str(row.id), {
+              "job_id": str(row.job_id),
+              "device_id": str(row.device_id),
+              "ui_signature": row.fingerprint,
+              "status": body.status,
+              "action_count": sum(item.action != "none" for item in body.interaction_sequence),
+          })
+    db.commit()
+    payload = {
+        "request_id": str(row.id),
+        "job_id": str(row.job_id),
+        "session_id": row.session_id,
+        "capture_id": row.capture_id,
+        "ui_signature": row.fingerprint,
+        "decision": json.loads(row.decision_json or "{}"),
+    }
+    dispatched = await send_gui_action(request.app, row.device_id, payload)
+    request.app.state.admin_events.publish({
+        "type": "gui.interaction.decision",
+        "request_id": str(row.id),
+        "device_id": str(row.device_id),
+        "status": row.status,
+    })
+    return {**interaction_request_out(row), "dispatched": dispatched}
+
+
 @router.post("/devices/{device_id}/software/jobs", status_code=202)
 async def create_device_software_job(device_id: UUID, body: SoftwareJobCreate, request: Request,
                                      admin=Depends(require_role("LAB_ADMIN", csrf=True)),
                                      db: Session = Depends(get_db)):
-    if body.action == "INSTALL" and (
-            body.package_manager == "GUI" or body.installer_file_id is not None):
-        raise HTTPException(status_code=410, detail={"code": "gui_automation_deprecated",
-            "message": "GUI installer deployment is temporarily disabled."})
     direct_winget = None
     if body.action == "INSTALL" and body.catalog_package_id is None and body.installer_file_id is None:
         if body.package_manager != "WINGET" or body.source is None or body.source.casefold() != "winget" or body.package_id is None:
@@ -957,10 +1031,7 @@ async def create_device_software_job(device_id: UUID, body: SoftwareJobCreate, r
     if body.inventory_item_id is not None:
         for item in request.app.state.live_software_inventory.get(str(device_id), {}).get("items", []):
             if item["id"] == str(body.inventory_item_id):
-                from types import SimpleNamespace
-                live_item = SimpleNamespace(**item)
-                live_item.device_id = device_id
-                live_item.is_present = True
+                live_item = item
                 break
     job = create_software_job(db, device_id, admin.id, body,
         choco_source_configured=bool(request.app.state.settings.chocolatey_source_url),
@@ -971,6 +1042,8 @@ async def create_device_software_job(device_id: UUID, body: SoftwareJobCreate, r
         "installer_file_id": str(body.installer_file_id) if body.installer_file_id else None,
     })
     db.commit()
+    if job.package_manager == "GUI":
+        await dispatch_pending_deliveries(request.app, device_id)
     await dispatch_software_job(request.app, job.id)
     refreshed = db.get(SoftwareJob, job.id)
     request.app.state.admin_events.publish({"type": "software.job", "job_id": str(job.id),
@@ -1033,11 +1106,16 @@ def get_software_job(job_id: UUID, _admin=Depends(require_role("VIEWER")), db: S
 
 
 @router.get("/software/{software_key}/installations")
-def list_software_installations(software_key: str = Path(pattern=r"^[0-9a-f]{64}$"),
+def list_software_installations(request: Request, software_key: str = Path(pattern=r"^[0-9a-f]{64}$"),
                                 offset: int = Query(default=0, ge=0, le=1_000_000),
                                 limit: int = Query(default=200, ge=1, le=500),
                                 _admin=Depends(require_role("VIEWER")), db: Session = Depends(get_db)):
-    items, total = software_installations(db, software_key, offset=offset, limit=limit)
+    active_ids = set(request.app.state.active_devices)
+    devices = db.scalars(select(Device).where(Device.id.in_(active_ids))).all() if active_ids else []
+    devices_by_id = {str(device.id): {"assigned_name": device.assigned_name,
+                                     "hostname": device.hostname} for device in devices}
+    items, total = query_live_software_installations(request.app.state.live_software_inventory,
+        active_ids, software_key, devices_by_id, offset=offset, limit=limit)
     return {"items": items, "total": total, "offset": offset, "limit": limit}
 
 
@@ -1049,6 +1127,9 @@ async def remove_device(device_id: UUID, request: Request,
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "Device not found"})
     active = request.app.state.active_devices.get(device_id)
     delete_device(db, admin.id, device)
+    clear_live_telemetry(request.app.state.live_telemetry, device_id)
+    clear_live_peripherals(request.app.state.live_peripherals, device_id)
+    clear_live_software_inventory(request.app.state.live_software_inventory, device_id)
     if active is not None:
         if request.app.state.active_devices.get(device_id) is active:
             request.app.state.active_devices.pop(device_id, None)

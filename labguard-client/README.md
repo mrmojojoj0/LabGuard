@@ -9,7 +9,7 @@ Windows endpoint agent for authenticated device enrollment, heartbeat, telemetry
 - `platform/windows/` contains Windows Service, configuration, and security adapters.
 - `features/<feature>/` groups software, telemetry, network, peripherals, remote access, processes, files, and screenshots.
 - `tests/core/` and `tests/features/` mirror the client source areas.
-- `deprecated/` holds the disabled GUI installer worker and is excluded from client builds.
+- `deprecated/` holds the disabled legacy GUI installer worker and is excluded from client builds; the current human-approved flow is in `features/software/gui_automation.py`.
 
 LAB_ADMIN on-demand screenshot requests run a temporary hidden helper as LocalSystem in the active console session; it shows no window or notification and does not impersonate the logged-in user. The helper saves a downscaled JPEG to the system temporary directory, and the service uploads it in bounded chunks over the authenticated WebSocket. An active console session is required. Install updated client dependencies (including Pillow) on each endpoint. Server captures are automatically deleted after 24 hours and can be manually deleted in the dashboard.
 
@@ -112,13 +112,33 @@ Inventory reconciliation merges only unambiguous WinGet/Registry pairs using exa
 
 ## Peripheral activity
 
-On Windows, the agent polls the local Plug and Play inventory and reports changes for attached USB devices, USB external drives, input devices, Bluetooth devices, cameras/scanners, printers, and modems over the authenticated WSS session. Polling runs every five seconds and sends a full snapshot on change and every 30 seconds. The agent sends a bounded display name, broad device class, and a one-way hash of the PnP identifier; it does not send the raw identifier, serial number, drive contents, or file activity. The server reconciles snapshots into current presence and a 90-day connect/disconnect history, shown in the device's Peripheral activity tab. Changes that occur while the agent is disconnected are reflected from the next complete snapshot, with server receipt time.
+On Windows, the agent polls the local Plug and Play inventory and reports changes for attached USB devices, USB external drives, input devices, Bluetooth devices, cameras/scanners, printers, and modems over the authenticated WSS session. Polling runs every five seconds and sends a full snapshot on change and every 30 seconds. The agent sends a bounded display name, broad device class, and a one-way hash of the PnP identifier; it does not send the raw identifier, serial number, drive contents, or file activity. The server keeps current presence and recent connection changes in memory for the active authenticated session, then clears them on disconnect or server restart. No peripheral snapshots or history are stored in the database.
 
 ## Individual software jobs (v0.6)
 
 The agent accepts exact WinGet IDs selected through the server's fixed community-source search, plus existing approved Chocolatey jobs, over its existing authenticated WSS session. The server validates direct WinGet identity and selected version before persisting a job. Chocolatey requires the server's configured `CHOCOLATEY_SOURCE_URL`. Package manager invocations use fixed argument lists, no shell, bounded runtime/output, and a durable job journal. A fresh complete inventory scan verifies the requested install/uninstall before the agent reports success.
 
 Machine-scope jobs require an elevated administrator or LocalSystem. USER-scope WinGet installs remain supported only from a foreground interactive process. A LocalSystem service can perform an approved USER-scope WinGet uninstall by launching a fixed helper in the active console user's session. The helper accepts only the typed, exact package ID from the authenticated job, verifies the same package in that user's own complete inventory before uninstalling, and never accepts arbitrary commands or machine-scope work. It runs without a visible window, uses a bounded runtime, and is terminated with its child process if cancelled. If there is no active console user, the user's package cannot be verified, or the helper cannot report its result, the job fails safely. This targets the currently active console account; there is no user-selection or cross-session uninstall. Chocolatey remains machine-only and its existing approved catalog job path is unchanged. Uninstall is available only for a present inventory row with one exact supported package ID and scope; it no longer depends on a catalog approval. A complete fresh scan must verify the package is absent before success. Interactive-only uninstallers and incomplete scans fail safely. No registry uninstall command strings are run. Automated manager tests use mocked subprocesses; actual session-token, helper, WinGet and service behavior requires controlled Windows-host verification. See `../docs/LabGuard_Development_State.md` for remaining checks.
+
+## Human-approved GUI installer jobs
+
+Administrators can upload `.exe`, `.msi`, or `.msix` files from a device's Software page. The server verifies the upload, creates a device-bound file delivery, and offers the installer only after delivery completes. GUI installs run visibly on the active console user's desktop. When the agent is a Session 0 service, it launches a job-scoped Python worker with that user's Windows token and `winsta0\default` desktop; the service keeps the authenticated WebSocket, cache, and human-decision flow, exchanging bounded requests with the worker over authenticated loopback IPC. The service must be allowed to query the active console token and create a process as that user. With no active console user, missing Windows privileges, or worker communication errors, the job fails safely; GUI uninstall remains disabled. The installer hash is verified by both service and worker before launch, and the delivered file must be in the active user's `Downloads\LabGuard` folder. The client waits five seconds, captures the UIA control tree, and checks session, local-client, then validated shared interaction caches. An unfamiliar page appears under **GUI Component Preview** for an administrator to approve ordered button, checkbox, and radio actions. The client checks control identity and current state, executes actions once, waits after each state-changing action, and validates the resulting page before saving the decision for reuse. A failed or ambiguous action stops automation rather than retrying.
+
+Waiting-page keywords and activity thresholds are defined at the top of `src/labguard_client/features/software/gui_automation.py` and can be changed without editing the automation loop:
+
+| Setting | Default | Purpose |
+| --- | ---: | --- |
+| `WAIT_KEYWORDS` | `wait`, `installing`, `downloading` | Detect possible installer waiting pages |
+| `INITIAL_LAUNCH_DELAY` | 5 seconds | Delay before the first UI capture |
+| `SERVER_DATA_REQUEST_INTERVAL` | 5 seconds | Minimum interval between fresh human-decision requests |
+| `CLICK_ACTION_DELAY` | 5 seconds | Delay after a UI-changing action before inspecting again |
+| `PROCESS_MONITOR_INTERVAL` | 2 seconds | Process CPU and disk activity sampling interval |
+| `IDLE_WARNING_SECONDS` | 120 seconds | Mark a waiting page as potentially idle |
+| `USER_INTERACTION_TIMEOUT` | 300 seconds | Escalate an idle waiting page and bound human-response waits |
+| `CPU_ACTIVITY_THRESHOLD_SECONDS` | 0.1 seconds | Minimum CPU-time delta treated as activity |
+| `DISK_ACTIVITY_THRESHOLD_BYTES` | 1 byte | Minimum read or write delta treated as activity |
+
+CPU and disk values are measured as changes across samples; progress-bar movement is additional evidence, not a requirement. A waiting keyword alone does not mean work is progressing. Review pending requests promptly in the dashboard. The report remains a UI snapshot, not an installer screenshot, and retains accessible control state for review.
 
 ## Temporary RDP access
 

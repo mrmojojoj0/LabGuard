@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import concurrent.futures
+import functools
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -16,6 +19,7 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 from urllib.parse import urlsplit
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
@@ -27,7 +31,18 @@ from labguard_client.core.instance import IdentityProcessLock
 from labguard_client.features.telemetry.collector import active_windows_username, collect_network_interfaces, collect_system_telemetry
 from labguard_client.features.software.inventory import batch_entries, collect_software_inventory, inventory_digest
 from labguard_client.features.software.management import (PackageManagerUnavailable, SoftwareJobOffer,
-                                                 UnsupportedExecutionContext, execute_package_job)
+                                                 UnsupportedExecutionContext, execute_package_job,
+                                                 running_in_service_session)
+from labguard_client.features.software.gui_automation import (
+    CLICK_ACTION_DELAY, INITIAL_LAUNCH_DELAY, PROCESS_MONITOR_INTERVAL,
+    SERVER_DATA_REQUEST_INTERVAL, USER_INTERACTION_TIMEOUT, ActivitySample,
+    AutomationState, CapturedUI, GuiAutomationError, WaitingStateTracker,
+    has_meaningful_activity, has_wait_keyword, interactive_controls,
+    validate_interaction_response, validate_postcondition,
+)
+from labguard_client.features.software.gui_session import (
+    GuiAutomationSession, active_console_user_profile,
+)
 from labguard_client.features.remote_access.rdp import cleanup_expired_rdp_access, prepare_rdp_access
 from labguard_client.features.processes.control import MAX_PROCESSES, list_processes, terminate_process
 from labguard_client.features.peripherals.collector import collect_peripherals
@@ -131,7 +146,8 @@ class AgentClient:
                                  network_interface_requests: asyncio.Queue | None = None,
                                  shutdown_requests: asyncio.Queue | None = None,
                                  restart_requests: asyncio.Queue | None = None,
-                                 file_deliveries: asyncio.Queue | None = None):
+                                 file_deliveries: asyncio.Queue | None = None,
+                                 gui_actions: asyncio.Queue | None = None):
         while True:
             message = json.loads(await ws.recv())
             if message.get("type") == "server.software_job.offer":
@@ -223,6 +239,19 @@ class AgentClient:
                 except asyncio.QueueFull:
                     logging.getLogger("labguard_client").warning("File delivery queue is full")
                 continue
+            if message.get("type") == "server.gui.action":
+                if (message.get("protocol") != "labguard.agent"
+                        or message.get("schema_version") != 1
+                        or message.get("device_id") != self.identity.device_id
+                        or gui_actions is None
+                        or not isinstance(message.get("payload"), dict)):
+                    logging.getLogger("labguard_client").warning("Rejected GUI interaction action envelope")
+                    continue
+                try:
+                    gui_actions.put_nowait(message["payload"])
+                except asyncio.QueueFull:
+                    logging.getLogger("labguard_client").warning("GUI interaction action queue is full")
+                continue
             if message.get("type") == "server.screenshot.request":
                 if (message.get("protocol") != "labguard.agent"
                         or message.get("schema_version") != 1
@@ -288,6 +317,7 @@ class AgentClient:
         shutdown_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=1)
         restart_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=1)
         file_deliveries: asyncio.Queue[dict] = asyncio.Queue(maxsize=4)
+        gui_actions: asyncio.Queue[dict] = asyncio.Queue(maxsize=16)
         screenshot_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=8)
         exam_browser_scans: asyncio.Queue[dict] = asyncio.Queue(maxsize=1)
 
@@ -360,7 +390,7 @@ class AgentClient:
             while not stop.is_set():
                 payload = await job_offers.get()
                 try:
-                    await self._run_software_job(payload, ws, pending, send_lock)
+                    await self._run_software_job(payload, ws, pending, send_lock, gui_actions)
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
@@ -562,7 +592,7 @@ class AgentClient:
                 if await self._wait_or_stop(stop, 5):
                     break
 
-        tasks = [asyncio.create_task(self._read_session_acks(ws, pending, inventory_requests, job_offers, rdp_requests, process_requests, screenshot_requests, exam_browser_scans, network_interface_requests, shutdown_requests, restart_requests, file_deliveries)),
+        tasks = [asyncio.create_task(self._read_session_acks(ws, pending, inventory_requests, job_offers, rdp_requests, process_requests, screenshot_requests, exam_browser_scans, network_interface_requests, shutdown_requests, restart_requests, file_deliveries, gui_actions)),
                  asyncio.create_task(heartbeat_loop()), asyncio.create_task(telemetry_loop()),
                  asyncio.create_task(software_inventory_loop()),
                  asyncio.create_task(software_job_loop()), asyncio.create_task(rdp_access_loop()),
@@ -693,6 +723,601 @@ class AgentClient:
         temp.write_text(json.dumps({"version": 1, "jobs": bounded}, separators=(",", ":")), encoding="utf-8")
         temp.replace(path)
 
+    def _gui_cache_path(self):
+        state_file = getattr(self.identity, "state_file", None)
+        return state_file.parent / "gui-interaction-cache.json" if state_file else None
+
+    def _load_gui_interaction_cache(self) -> dict[str, dict]:
+        path = self._gui_cache_path()
+        if path is None:
+            return {}
+        try:
+            value = json.loads(path.read_text(encoding="utf-8"))
+            entries = value.get("entries", {}) if isinstance(value, dict) else {}
+            if not isinstance(entries, dict):
+                raise ValueError("invalid GUI cache entries")
+            return {
+                fingerprint: entry for fingerprint, entry in entries.items()
+                if isinstance(fingerprint, str)
+                and re.fullmatch(r"[0-9a-f]{64}", fingerprint)
+                and isinstance(entry, dict)
+                and entry.get("validation_status") == "VALID"
+                and isinstance(entry.get("response"), dict)
+            }
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError, json.JSONDecodeError, UnicodeDecodeError):
+            logging.getLogger("labguard_client").warning("Could not read validated GUI interaction cache")
+            return {}
+
+    def _save_gui_interaction_cache(self, entries: dict[str, dict]) -> None:
+        path = self._gui_cache_path()
+        if path is None:
+            logging.getLogger("labguard_client").warning(
+                "Could not persist GUI interactions without identity state")
+            return
+        recent = sorted(
+            entries.items(),
+            key=lambda item: str(item[1].get("last_used_at", "")),
+            reverse=True,
+        )[:500]
+        temp = path.with_suffix(path.suffix + ".tmp")
+        try:
+            temp.write_text(json.dumps(
+                {"version": 1, "entries": dict(recent)},
+                separators=(",", ":"),
+            ), encoding="utf-8")
+            temp.replace(path)
+        except OSError as exc:
+            logging.getLogger("labguard_client").warning(
+                "Could not persist validated GUI interaction cache (%s)", type(exc).__name__)
+
+    @staticmethod
+    def _verified_gui_installer_path(offer: SoftwareJobOffer) -> Path:
+        if not offer.installer_filename or not offer.installer_sha256:
+            raise GuiAutomationError("installer_identity_missing")
+        filename = offer.installer_filename
+        if (Path(filename).name != filename
+                or Path(filename).suffix.casefold() not in {".exe", ".msi", ".msix"}
+                or any(char in filename for char in ("/", "\\", ":", "\x00"))):
+            raise GuiAutomationError("installer_filename_invalid")
+        profile = (
+            active_console_user_profile() if running_in_service_session()
+            else Path(os.environ.get("USERPROFILE") or Path.home())
+        )
+        download_dir = profile / "Downloads" / "LabGuard"
+        installer_path = download_dir / filename
+        try:
+            if installer_path.is_symlink() or not installer_path.is_file():
+                raise GuiAutomationError("installer_file_unavailable")
+            resolved_dir = download_dir.resolve(strict=True)
+            resolved_path = installer_path.resolve(strict=True)
+            resolved_path.relative_to(resolved_dir)
+            digest = hashlib.sha256()
+            with resolved_path.open("rb") as stream:
+                while chunk := stream.read(1024 * 1024):
+                    digest.update(chunk)
+        except GuiAutomationError:
+            raise
+        except (OSError, ValueError) as exc:
+            raise GuiAutomationError("installer_file_unavailable") from exc
+        if not hmac.compare_digest(digest.hexdigest(), offer.installer_sha256):
+            raise GuiAutomationError("installer_integrity_check_failed")
+        return resolved_path
+
+    @staticmethod
+    def _gui_progress_values(snapshot: dict) -> tuple:
+        values = []
+
+        def visit(component):
+            if not isinstance(component, dict):
+                return
+            progress = component.get("progress")
+            if component.get("type") == "ProgressBar" and isinstance(progress, dict):
+                values.append((
+                    component.get("control_id"),
+                    progress.get("current"),
+                    progress.get("minimum"),
+                    progress.get("maximum"),
+                ))
+            for child in component.get("children", []):
+                visit(child)
+
+        visit(snapshot.get("component_tree"))
+        return tuple(values)
+
+    @staticmethod
+    def _compact_gui_snapshot(snapshot: dict) -> dict:
+        compact = json.loads(json.dumps(snapshot, ensure_ascii=True))
+
+        def trim(component):
+            if not isinstance(component, dict):
+                return
+            component_type = str(component.get("type", "")).casefold()
+            for field in ("name", "text"):
+                if isinstance(component.get(field), str):
+                    component[field] = component[field][:180]
+            if component_type not in {"button", "checkbox", "radiobutton", "text"}:
+                component.pop("value", None)
+            elif isinstance(component.get("value"), str):
+                component["value"] = component["value"][:180]
+            for field in ("automation_id", "class_name"):
+                if isinstance(component.get(field), str):
+                    component[field] = component[field][:120]
+            for child in component.get("children", []):
+                trim(child)
+
+        trim(compact.get("component_tree"))
+        if len(json.dumps(compact, separators=(",", ":"), ensure_ascii=True).encode("utf-8")) > 48 * 1024:
+            raise GuiAutomationError("ui_snapshot_too_large")
+        return compact
+
+    async def _run_gui_software_job(self, offer: SoftwareJobOffer, ws, pending,
+                                    send_lock, gui_actions: asyncio.Queue) -> dict:
+        logger = logging.getLogger("labguard_client")
+        if offer.action != "INSTALL":
+            raise GuiAutomationError("gui_uninstall_disabled")
+        if os.name != "nt":
+            raise GuiAutomationError("windows_interactive_session_required")
+        use_active_session = running_in_service_session()
+
+        installer_path = await asyncio.to_thread(self._verified_gui_installer_path, offer)
+        identity = dict(offer.gui_package_identity or {})
+        identity.update({
+            "package_id": offer.package_id,
+            "version": offer.version,
+            "filename": offer.installer_filename,
+            "sha256": offer.installer_sha256,
+        })
+        session_id = str(uuid4())
+        session_cache: dict[str, dict] = {}
+        local_cache = self._load_gui_interaction_cache()
+        handled_signatures: set[str] = set()
+        capture_number = 0
+        last_server_request_at: float | None = None
+        last_state: AutomationState | None = None
+        progress_percent = 1
+        last_button_text = ""
+        saw_completion_text = False
+        waiting_signature: str | None = None
+        waiting_tracker = WaitingStateTracker()
+        activity = ActivitySample(0.0, 0, 0)
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + offer.timeout_seconds
+
+        progress_for_state = {
+            AutomationState.LAUNCHING: 2,
+            AutomationState.INITIAL_DELAY: 5,
+            AutomationState.CAPTURING: 10,
+            AutomationState.CACHE_LOOKUP: 15,
+            AutomationState.EXECUTING_INTERACTIONS: 40,
+            AutomationState.WAITING: 55,
+            AutomationState.POTENTIALLY_IDLE: 65,
+            AutomationState.USER_INTERACTION_REQUIRED: 70,
+            AutomationState.VALIDATING: 85,
+            AutomationState.COMPLETED: 100,
+            AutomationState.FAILED: 90,
+        }
+
+        async def transition(state: AutomationState, evidence: str = "") -> None:
+            nonlocal last_state, progress_percent
+            if state == last_state:
+                return
+            last_state = state
+            progress_percent = max(progress_percent, progress_for_state[state])
+            logger.info("GUI installer state=%s at=%s evidence=%s",
+                        state.value, datetime.now(UTC).isoformat(), evidence[:200])
+            try:
+                ack = await self._send_session_event(ws, "client.job.progress", {
+                    "job_id": offer.job_id,
+                    "progress_percent": min(progress_percent, 99),
+                    "progress_message": f"{state.value}: {evidence}"[:256],
+                }, pending, send_lock)
+                if not ack.get("accepted"):
+                    logger.warning("GUI installer progress rejected (%s)", ack.get("reason", "unknown"))
+            except Exception as exc:
+                logger.warning("GUI installer progress could not be sent (%s)", type(exc).__name__)
+
+        def ui_call(executor, function, *args, **kwargs):
+            return loop.run_in_executor(
+                executor, functools.partial(function, *args, **kwargs))
+
+        async def capture(executor, gui_session: GuiAutomationSession,
+                          process_id: int, tracked):
+            try:
+                return await ui_call(executor, gui_session.capture, process_id, tracked)
+            except GuiAutomationError as exc:
+                if str(exc) == "installer_window_not_found":
+                    return None
+                raise
+
+        async def request_human_interaction(captured: CapturedUI, reason: str):
+            nonlocal capture_number, last_server_request_at
+            if last_server_request_at is not None:
+                elapsed = loop.time() - last_server_request_at
+                if elapsed < SERVER_DATA_REQUEST_INTERVAL:
+                    await asyncio.sleep(SERVER_DATA_REQUEST_INTERVAL - elapsed)
+            capture_number += 1
+            capture_id = f"capture-{capture_number:06d}"
+            snapshot = self._compact_gui_snapshot(captured.snapshot)
+            request_payload = {
+                "job_id": offer.job_id,
+                "session_id": session_id,
+                "capture_id": capture_id,
+                "ui_signature": captured.signature,
+                "installer_identity": {
+                    key: value for key, value in identity.items()
+                    if key in {"package_id", "display_name", "publisher", "version", "filename", "sha256"}
+                },
+                "snapshot": snapshot,
+                "reason": reason,
+            }
+            last_server_request_at = loop.time()
+            logger.info("GUI interaction request reason=%s signature=%s capture=%s",
+                        reason, captured.signature, capture_id)
+            ack = await self._send_session_event(
+                ws, "client.gui.observation", request_payload, pending, send_lock,
+                timeout=max(self.timeout, USER_INTERACTION_TIMEOUT),
+            )
+            if not ack.get("accepted"):
+                raise GuiAutomationError("gui_observation_rejected")
+            action_info = ack.get("gui_action")
+            if not isinstance(action_info, dict):
+                raise GuiAutomationError("gui_action_response_missing")
+            if action_info.get("kind") == "CACHED":
+                interaction = action_info.get("interaction")
+                if not isinstance(interaction, dict) or action_info.get("fingerprint") != captured.signature:
+                    raise GuiAutomationError("invalid_global_cache_response")
+                logger.info("GUI global cache hit fingerprint=%s", captured.signature)
+                return interaction, None, "GLOBAL"
+            if action_info.get("kind") == "DECISION":
+                interaction = action_info.get("interaction")
+                request_id = action_info.get("request_id")
+                if not isinstance(interaction, dict) or not isinstance(request_id, str):
+                    raise GuiAutomationError("invalid_replayed_gui_decision")
+                return interaction, request_id, "HUMAN"
+            if action_info.get("kind") != "MANUAL" or not isinstance(action_info.get("request_id"), str):
+                raise GuiAutomationError("invalid_gui_action_response")
+            request_id = action_info["request_id"]
+            await transition(AutomationState.USER_INTERACTION_REQUIRED, reason)
+            response_deadline = min(deadline, loop.time() + USER_INTERACTION_TIMEOUT)
+            while True:
+                remaining = response_deadline - loop.time()
+                if remaining <= 0:
+                    raise GuiAutomationError("user_interaction_timeout")
+                try:
+                    message = await asyncio.wait_for(gui_actions.get(), timeout=remaining)
+                except TimeoutError as exc:
+                    raise GuiAutomationError("user_interaction_timeout") from exc
+                if (message.get("job_id") != offer.job_id
+                        or message.get("request_id") != request_id
+                        or message.get("session_id") != session_id
+                        or message.get("capture_id") != capture_id
+                        or message.get("ui_signature") != captured.signature):
+                    logger.warning("Ignored stale or mismatched GUI interaction response")
+                    continue
+                interaction = message.get("decision")
+                if not isinstance(interaction, dict):
+                    raise GuiAutomationError("invalid_gui_action_response")
+                logger.info("GUI human decision received request=%s", request_id)
+                return interaction, request_id, "HUMAN"
+
+        async def report_action_result(request_id: str | None, fingerprint: str,
+                                       success: bool, expected_transition: bool,
+                                       post_signature: str | None, error_code: str | None):
+            payload = {
+                "job_id": offer.job_id,
+                "request_id": request_id,
+                "session_id": session_id,
+                "fingerprint": fingerprint,
+                "success": success,
+                "expected_transition": expected_transition,
+                "post_signature": post_signature,
+                "error_code": error_code,
+            }
+            try:
+                result_ack = await self._send_session_event(
+                    ws, "client.gui.action_result", payload, pending, send_lock)
+                if not result_ack.get("accepted"):
+                    logger.warning("GUI action result rejected (%s)",
+                                   result_ack.get("reason", "unknown"))
+            except Exception as exc:
+                logger.warning("GUI action result could not be sent (%s)", type(exc).__name__)
+
+        def completion_text(snapshot: dict) -> bool:
+            terms = []
+
+            def visit(component):
+                if not isinstance(component, dict):
+                    return
+                terms.append(str(component.get("text") or ""))
+                for child in component.get("children", []):
+                    visit(child)
+
+            visit(snapshot.get("component_tree"))
+            return bool(re.search(
+                r"\b(finished|installation complete|completed successfully|successfully installed)\b",
+                " ".join(terms), re.I))
+
+        async def completed_result(exit_code: int | None):
+            if exit_code != 0:
+                raise GuiAutomationError(
+                    f"installer_process_exit_{exit_code if exit_code is not None else 'unknown'}")
+            expected = identity.get("display_name")
+            if identity.get("verify_inventory") is True:
+                if not isinstance(expected, str) or not expected.strip():
+                    raise GuiAutomationError("inventory_identity_missing")
+                inventory = await asyncio.to_thread(collect_software_inventory)
+                if not any(
+                    str(item.get("name", "")).casefold() == expected.casefold()
+                    and (not identity.get("publisher")
+                         or str(item.get("publisher", "")).casefold()
+                         == str(identity["publisher"]).casefold())
+                    for item in inventory.entries
+                ):
+                    raise GuiAutomationError("inventory_verification_failed")
+            elif not saw_completion_text and last_button_text.casefold() not in {
+                "finish", "done", "exit", "close",
+            }:
+                raise GuiAutomationError("installer_completion_unverified")
+            await transition(AutomationState.COMPLETED, "installer process exited successfully")
+            return {
+                "status": "SUCCEEDED",
+                "result_code": "ui_completed",
+                "result_summary": "Installer completion was validated.",
+                "error_message": None,
+            }
+
+        async def run_response(executor, captured: CapturedUI, response: dict,
+                               request_id: str | None, source: str,
+                               *, waiting: bool) -> CapturedUI | None:
+            nonlocal last_button_text, saw_completion_text
+            try:
+                validate_interaction_response(response, captured.snapshot, captured.signature)
+                if response.get("status") != "approved":
+                    raise GuiAutomationError("manual_interaction_required")
+                sequence = response["interaction_sequence"]
+                actionable = [item for item in sequence if item["action"] != "none"]
+                if not actionable:
+                    if waiting:
+                        await report_action_result(
+                            request_id, captured.signature, True, False,
+                            captured.signature, None)
+                        return captured
+                    raise GuiAutomationError("no_interaction_selected")
+                if (any(item["control_type"] == "Button" and item["action"] == "click"
+                        for item in actionable)
+                        and not response["expected_transition"]):
+                    raise GuiAutomationError("button_transition_precondition_required")
+
+                await transition(AutomationState.EXECUTING_INTERACTIONS, f"source={source}")
+                current = captured
+                for index, action in enumerate(sequence):
+                    if action["action"] == "none":
+                        continue
+                    changed = await ui_call(
+                        executor, gui_session.apply, action, current.signature)
+                    if action["control_type"] == "Button":
+                        last_button_text = str(action.get("text") or "")
+                    if not changed:
+                        continue
+                    await asyncio.sleep(CLICK_ACTION_DELAY)
+                    current = await capture(
+                        executor, gui_session, process_id, activity.processes)
+                    if action["control_type"] in {"CheckBox", "RadioButton"}:
+                        observed = interactive_controls(
+                            current.snapshot.get("component_tree") if current else None)
+                        matches = [item for item in observed if item["control_id"] == action["control_id"]]
+                        if len(matches) != 1 or matches[0]["current_state"] != action["desired_state"]:
+                            raise GuiAutomationError("control_state_validation_failed")
+                    if current is None:
+                        if any(item["action"] != "none" for item in sequence[index + 1:]):
+                            raise GuiAutomationError("interaction_sequence_interrupted")
+                        break
+                    if (current.signature != captured.signature
+                            and any(item["action"] != "none" for item in sequence[index + 1:])):
+                        raise GuiAutomationError("interaction_sequence_interrupted")
+                    saw_completion_text = saw_completion_text or completion_text(current.snapshot)
+
+                after_signature = current.signature if current is not None else ""
+                if not validate_postcondition(
+                    captured.signature, after_signature, response["expected_transition"]):
+                    raise GuiAutomationError("expected_transition_not_observed")
+                await transition(AutomationState.VALIDATING, f"signature={after_signature or 'closed'}")
+                await report_action_result(
+                    request_id, captured.signature, True, response["expected_transition"],
+                    after_signature or None, None)
+                logger.info("GUI interaction validated source=%s fingerprint=%s post=%s",
+                            source, captured.signature, after_signature or "closed")
+                if current is not None and current.signature == captured.signature:
+                    handled_signatures.add(captured.signature)
+                if actionable and (response["expected_transition"] or not any(
+                    item["control_type"] == "Button" for item in actionable
+                )):
+                    cache_entry = {
+                        "validation_status": "VALID",
+                        "response": {
+                            "schema_version": 1,
+                            "status": "approved",
+                            "ui_signature": captured.signature,
+                            "expected_transition": response["expected_transition"],
+                            "interaction_sequence": sequence,
+                        },
+                        "created_at": datetime.now(UTC).isoformat(),
+                        "last_used_at": datetime.now(UTC).isoformat(),
+                    }
+                    session_cache[captured.signature] = cache_entry
+                    local_cache[captured.signature] = cache_entry
+                    self._save_gui_interaction_cache(local_cache)
+                return current
+            except GuiAutomationError as exc:
+                after_signature = current.signature if "current" in locals() and current else None
+                await report_action_result(
+                    request_id, captured.signature, False,
+                    bool(response.get("expected_transition")), after_signature, str(exc))
+                raise
+            except Exception as exc:
+                after_signature = current.signature if "current" in locals() and current else None
+                await report_action_result(
+                    request_id, captured.signature, False,
+                    bool(response.get("expected_transition")), after_signature,
+                    "control_action_failed")
+                raise GuiAutomationError("control_action_failed") from exc
+
+        await transition(AutomationState.LAUNCHING, installer_path.name)
+        if use_active_session:
+            logger.info("Starting installer UI worker in active console session job=%s",
+                        offer.job_id)
+        with concurrent.futures.ThreadPoolExecutor(
+                max_workers=1, thread_name_prefix="labguard-gui-installer") as executor:
+            gui_session = await ui_call(
+                executor,
+                GuiAutomationSession,
+                installer_path,
+                offer.installer_sha256,
+                identity,
+                use_active_session=use_active_session,
+            )
+            try:
+                process_id = await ui_call(executor, gui_session.launch)
+                activity = await ui_call(executor, gui_session.sample, process_id)
+                await transition(AutomationState.INITIAL_DELAY, f"{INITIAL_LAUNCH_DELAY}s")
+                await asyncio.sleep(INITIAL_LAUNCH_DELAY)
+                while loop.time() < deadline:
+                    activity = await ui_call(
+                        executor, gui_session.sample, process_id, activity.processes)
+                    if not activity.processes:
+                        exit_code = await ui_call(executor, gui_session.poll)
+                        if exit_code is not None:
+                            return await completed_result(exit_code)
+
+                    await transition(AutomationState.CAPTURING, "reading accessible installer controls")
+                    captured = await capture(
+                        executor, gui_session, process_id, activity.processes)
+                    if captured is None:
+                        await asyncio.sleep(PROCESS_MONITOR_INTERVAL)
+                        continue
+                    saw_completion_text = saw_completion_text or completion_text(captured.snapshot)
+
+                    is_waiting = has_wait_keyword(captured.snapshot)
+                    force_human = False
+                    reason = "unfamiliar_ui"
+                    if is_waiting:
+                        if captured.signature != waiting_signature:
+                            waiting_signature = captured.signature
+                            waiting_tracker = WaitingStateTracker()
+                        previous_activity = activity
+                        previous_progress = self._gui_progress_values(captured.snapshot)
+                        while True:
+                            await transition(AutomationState.WAITING, "waiting keyword detected")
+                            await asyncio.sleep(PROCESS_MONITOR_INTERVAL)
+                            activity = await ui_call(
+                                executor, gui_session.sample, process_id, activity.processes)
+                            if not activity.processes:
+                                exit_code = await ui_call(executor, gui_session.poll)
+                                if exit_code is not None:
+                                    return await completed_result(exit_code)
+                            next_capture = await capture(
+                                executor, gui_session, process_id, activity.processes)
+                            if next_capture is None:
+                                continue
+                            next_progress = self._gui_progress_values(next_capture.snapshot)
+                            progress_changed = next_progress != previous_progress
+                            meaningful = has_meaningful_activity(previous_activity, activity)
+                            state = waiting_tracker.update(
+                                loop.time(),
+                                waiting=has_wait_keyword(next_capture.snapshot),
+                                active=meaningful or progress_changed,
+                            )
+                            if next_capture.signature != captured.signature or not has_wait_keyword(next_capture.snapshot):
+                                waiting_signature = None
+                                captured = next_capture
+                                break
+                            if state == "POTENTIALLY_IDLE":
+                                await transition(
+                                    AutomationState.POTENTIALLY_IDLE,
+                                    f"idle_seconds={loop.time() - (waiting_tracker.idle_since if waiting_tracker.idle_since is not None else loop.time()):.0f}",
+                                )
+                            elif state == "USER_INTERACTION_REQUIRED":
+                                force_human = True
+                                reason = "waiting_idle"
+                                captured = next_capture
+                                break
+                            elif state == "WAITING":
+                                await transition(AutomationState.WAITING, "installer activity monitored")
+                            previous_activity = activity
+                            previous_progress = next_progress
+                        if not force_human:
+                            continue
+
+                    await transition(AutomationState.CACHE_LOOKUP, captured.signature)
+                    response = None
+                    source = ""
+                    request_id = None
+                    if not force_human and captured.signature not in handled_signatures:
+                        for candidate_source, cache in (
+                            ("SESSION", session_cache),
+                            ("LOCAL", local_cache),
+                        ):
+                            entry = cache.get(captured.signature)
+                            if not isinstance(entry, dict) or entry.get("validation_status") != "VALID":
+                                continue
+                            try:
+                                validate_interaction_response(
+                                    entry["response"], captured.snapshot, captured.signature)
+                            except (KeyError, GuiAutomationError):
+                                logger.warning("GUI %s cache preconditions did not match %s",
+                                               candidate_source.lower(), captured.signature)
+                                continue
+                            response = entry["response"]
+                            source = candidate_source
+                            entry["last_used_at"] = datetime.now(UTC).isoformat()
+                            logger.info("GUI %s cache hit fingerprint=%s",
+                                        candidate_source.lower(), captured.signature)
+                            break
+                    if response is None:
+                        response, request_id, source = await request_human_interaction(
+                            captured, reason)
+                        try:
+                            validate_interaction_response(response, captured.snapshot, captured.signature)
+                        except GuiAutomationError as exc:
+                            raise GuiAutomationError("human_decision_precondition_mismatch") from exc
+
+                    try:
+                        after = await run_response(
+                            executor, captured, response, request_id, source, waiting=is_waiting)
+                    except GuiAutomationError as exc:
+                        if str(exc) in {"manual_interaction_required", "no_interaction_selected"}:
+                            raise
+                        logger.warning("GUI interaction validation failed; requesting human review (%s)",
+                                       str(exc))
+                        fresh_capture = await capture(
+                            executor, gui_session, process_id, activity.processes)
+                        if fresh_capture is None:
+                            raise
+                        response, request_id, source = await request_human_interaction(
+                            fresh_capture, "validation_failed")
+                        try:
+                            validate_interaction_response(
+                                response, fresh_capture.snapshot, fresh_capture.signature)
+                        except GuiAutomationError as decision_error:
+                            raise GuiAutomationError(
+                                "human_decision_precondition_mismatch") from decision_error
+                        after = await run_response(
+                            executor, fresh_capture, response, request_id, source,
+                            waiting=has_wait_keyword(fresh_capture.snapshot))
+                    if after is None:
+                        activity = await ui_call(
+                            executor, gui_session.sample, process_id, activity.processes)
+                        continue
+                    if after.signature != captured.signature:
+                        waiting_signature = None
+                    if loop.time() >= deadline:
+                        break
+                raise GuiAutomationError("installer_timeout")
+            finally:
+                await ui_call(executor, gui_session.close)
+
     async def _send_job_terminal(self, job_id: str, state: dict, ws, pending, send_lock):
         success = state.get("status") == "SUCCEEDED"
         event_type = "client.job.completed" if success else "client.job.failed"
@@ -705,7 +1330,8 @@ class AgentClient:
             logging.getLogger("labguard_client").warning(
                 "Could not report software job result (%s)", type(exc).__name__)
 
-    async def _run_software_job(self, payload: dict, ws, pending, send_lock):
+    async def _run_software_job(self, payload: dict, ws, pending, send_lock,
+                                gui_actions: asyncio.Queue | None = None):
         logger = logging.getLogger("labguard_client")
         try:
             offer = SoftwareJobOffer.parse(payload)
@@ -752,12 +1378,45 @@ class AgentClient:
         self._save_job_journal(jobs)
 
         if offer.package_manager == "GUI":
-            failed = {"status": "FAILED", "result_code": "gui_automation_deprecated",
-                "result_summary": "GUI software automation is temporarily disabled.",
-                "error_message": "LabGuard did not open or control the installer or uninstaller."}
-            jobs[offer.job_id] = failed
+            try:
+                final = await self._run_gui_software_job(
+                    offer, ws, pending, send_lock, gui_actions or asyncio.Queue())
+            except asyncio.CancelledError:
+                raise
+            except GuiAutomationError as exc:
+                code = str(exc)[:64].lower()
+                if not re.fullmatch(r"[a-z0-9_:-]+", code):
+                    code = "gui_automation_error"
+                logger.warning("GUI installer job stopped (%s)", code)
+                final = {
+                    "status": "FAILED",
+                    "result_code": code,
+                    "result_summary": "The installer automation stopped without repeating an uncertain action.",
+                    "error_message": code,
+                }
+            except Exception as exc:
+                logger.exception("GUI installer job failed unexpectedly (%s)", type(exc).__name__)
+                final = {
+                    "status": "FAILED",
+                    "result_code": "gui_automation_error",
+                    "result_summary": "The installer automation could not be completed.",
+                    "error_message": "The client could not safely continue the GUI installer.",
+                }
+            if final.get("status") == "FAILED":
+                logger.info("GUI installer state=%s at=%s evidence=%s",
+                            AutomationState.FAILED.value, datetime.now(UTC).isoformat(),
+                            final.get("result_code"))
+                try:
+                    await self._send_session_event(ws, "client.job.progress", {
+                        "job_id": offer.job_id,
+                        "progress_percent": 90,
+                        "progress_message": f"{AutomationState.FAILED.value}: {final.get('result_code')}",
+                    }, pending, send_lock)
+                except Exception as exc:
+                    logger.warning("GUI failure state could not be sent (%s)", type(exc).__name__)
+            jobs[offer.job_id] = final
             self._save_job_journal(jobs)
-            await self._send_job_terminal(offer.job_id, failed, ws, pending, send_lock)
+            await self._send_job_terminal(offer.job_id, final, ws, pending, send_lock)
             return
 
         loop = asyncio.get_running_loop()

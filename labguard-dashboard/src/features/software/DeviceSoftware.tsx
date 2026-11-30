@@ -14,7 +14,7 @@ const TERMINAL_JOB_STATES = new Set(["SUCCEEDED", "FAILED", "CANCELLED", "EXPIRE
 const ACTIVE_JOB_STATES = new Set(["PENDING", "DISPATCHED", "RUNNING"]);
 const delay = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
-export function DeviceSoftware({ id }: { id: string }) {
+export function DeviceSoftware({ id, isOnline }: { id: string; isOnline: boolean }) {
   const qc = useQueryClient();
   const { admin } = useAuth();
   const toast = useToast();
@@ -29,7 +29,9 @@ export function DeviceSoftware({ id }: { id: string }) {
   const result = useQuery({
     queryKey,
     queryFn: () => softwareApi.device(id, { offset: page * pageSize, limit: pageSize }),
+    enabled: isOnline,
     refetchInterval: (query) => {
+      if (!isOnline) return false;
       const collecting = query.state.data?.collection.status === "IN_PROGRESS";
       const awaitingRefresh = refreshRequestedAt !== null && Date.now() - refreshRequestedAt < 2 * 60 * 1000;
       return collecting || awaitingRefresh ? 3000 : false;
@@ -60,6 +62,8 @@ export function DeviceSoftware({ id }: { id: string }) {
   const visibleItems = items;
   const selectedItems = visibleItems.filter((item) => selectedIds.has(item.id));
   const allSupportedSelected = supportedItems.length > 0 && supportedItems.every((item) => selectedIds.has(item.id));
+
+  if (!isOnline) return <Panel><PanelTitle>Installed software</PanelTitle><div className="p-5 text-center text-[10px] text-[var(--color-muted)]">Installed software is available while the device is online. Inventory is kept in memory for the active session.</div></Panel>;
 
   const toggleSelected = (item: SoftwareItem) => setSelectedIds((current) => {
     const next = new Set(current);

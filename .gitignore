@@ -25,3 +25,4 @@ labguard-server/data
 *.exe
 *.msi
 *.msix
+test

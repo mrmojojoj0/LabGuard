@@ -62,6 +62,9 @@ export const softwareApi = {
     action: "INSTALL"; package_manager: "WINGET"; package_id: string; source: "winget";
     installation_scope: "MACHINE" | "USER"; version?: string; expires_in_seconds?: number;
   } | {
+    action: "INSTALL"; installer_file_id: string;
+    installation_scope?: "MACHINE" | "USER"; expires_in_seconds?: number;
+  } | {
     action: "INSTALL"; catalog_package_id: string; installation_scope?: "MACHINE" | "USER";
     version?: string; expires_in_seconds?: number;
   } | {
