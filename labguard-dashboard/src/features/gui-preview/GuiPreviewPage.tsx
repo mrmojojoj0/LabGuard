@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { Button, PageHeader, Panel, PanelTitle } from "../../components/ui";
+import { GuiCacheManager } from "./GuiCacheManager";
 import { GuiInteractionInbox } from "./GuiInteractionInbox";
 
 const GUI_CAPTURE_URL = `${import.meta.env.BASE_URL}gui_components.json`;
@@ -257,6 +258,7 @@ export function GuiPreviewPage() {
       />
 
       <GuiInteractionInbox />
+      <GuiCacheManager />
 
       {error && (
         <div className="mb-4 flex items-start gap-2 rounded-lg border border-[var(--color-warning)]/30 bg-[var(--color-warning-soft)] px-3 py-2.5 text-[10px] text-[var(--color-foreground)]">

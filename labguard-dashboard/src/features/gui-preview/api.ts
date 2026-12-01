@@ -13,7 +13,11 @@ export type GuiInteractionRequest = {
     sha256: string;
   };
   snapshot: {
+    title?: string;
     window_title?: string;
+    component_count?: number;
+    component_limit_reached?: boolean;
+    component_data_compacted?: boolean;
     component_tree?: unknown;
   };
   status: string;
@@ -39,7 +43,45 @@ type GuiInteractionDecision = {
     desired_state?: "checked" | "unchecked" | "selected";
   }>;
   expected_transition: boolean;
-  status: "approved" | "manual";
+  status: "approved" | "manual" | "ignored";
+};
+
+export type GuiCacheAction = {
+  sequence: number;
+  control_id: string;
+  control_type: "Button" | "CheckBox" | "RadioButton";
+  text: string;
+  current_state: string;
+  action: "none" | "click" | "set_state" | "select";
+  desired_state?: "checked" | "unchecked" | "selected" | null;
+};
+
+export type GuiCacheEntry = {
+  fingerprint: string;
+  installer_identity?: Record<string, string | null> | null;
+  // Stored entries can predate the current cache schema or contain incomplete
+  // data, so consumers must validate the action before editing it.
+  action?: {
+    schema_version?: number;
+    status?: string;
+    ui_signature?: string;
+    expected_transition?: boolean;
+    interaction_sequence?: unknown;
+  } | null;
+  validation_status: "VALID" | "INVALID" | string;
+  success_count: number;
+  failure_count: number;
+  created_at: string;
+  last_used_at: string | null;
+  valid_until: string | null;
+};
+
+export type GuiCacheUpdate = {
+  schema_version: 1;
+  status: "approved";
+  ui_signature: string;
+  expected_transition: boolean;
+  interaction_sequence: GuiCacheAction[];
 };
 
 export const guiInteractionsApi = {
@@ -49,4 +91,27 @@ export const guiInteractionsApi = {
       `/software/gui/interactions/${requestId}/decision`,
       json("POST", decision),
     ),
+};
+
+export const guiCacheApi = {
+  list: (limit = 100, offset = 0, search = "") => {
+    const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    if (search.trim()) params.set("search", search.trim());
+    return api<{ items: GuiCacheEntry[]; total: number; all_total: number }>(
+      `/software/gui/cache?${params.toString()}`,
+    );
+  },
+  update: (fingerprint: string, action: GuiCacheUpdate) =>
+    api<GuiCacheEntry>(
+      `/software/gui/cache/${fingerprint}`,
+      json("PUT", action),
+    ),
+  remove: (fingerprint: string) => api<{ deleted: number }>(
+    `/software/gui/cache/${fingerprint}`,
+    json("DELETE"),
+  ),
+  clear: () => api<{ deleted: number }>(
+    "/software/gui/cache",
+    json("DELETE"),
+  ),
 };

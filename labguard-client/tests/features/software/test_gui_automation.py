@@ -41,7 +41,7 @@ def _response(snapshot, signature, *, expected_transition=True):
     }
 
 
-def test_signature_ignores_interactive_state_and_dynamic_progress():
+def test_signature_tracks_action_preconditions_but_ignores_dynamic_progress():
     identity = {"filename": "setup.exe", "sha256": "a" * 64}
     tree = {
         "type": "Window",
@@ -68,8 +68,17 @@ def test_signature_ignores_interactive_state_and_dynamic_progress():
 
     signature = gui.create_ui_signature("Setup", identity, tree)
 
-    assert signature == gui.create_ui_signature("Setup", identity, changed)
     assert signature == gui.create_ui_signature("Setup", identity, tree)
+    dynamic_only = {
+        **tree,
+        "text": "Setup v9.8.7",
+        "children": [
+            {**tree["children"][0], "bounds": {"left": 99}},
+            {**tree["children"][1], "progress": {"current": 80, "minimum": 0, "maximum": 100}},
+        ],
+    }
+    assert signature == gui.create_ui_signature("Setup", identity, dynamic_only)
+    assert signature != gui.create_ui_signature("Setup", identity, changed)
     assert signature != gui.create_ui_signature(
         "Setup", identity, {**tree, "children": [{**tree["children"][0], "text": "Different option"}]},
     )

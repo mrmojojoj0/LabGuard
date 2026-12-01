@@ -723,55 +723,6 @@ class AgentClient:
         temp.write_text(json.dumps({"version": 1, "jobs": bounded}, separators=(",", ":")), encoding="utf-8")
         temp.replace(path)
 
-    def _gui_cache_path(self):
-        state_file = getattr(self.identity, "state_file", None)
-        return state_file.parent / "gui-interaction-cache.json" if state_file else None
-
-    def _load_gui_interaction_cache(self) -> dict[str, dict]:
-        path = self._gui_cache_path()
-        if path is None:
-            return {}
-        try:
-            value = json.loads(path.read_text(encoding="utf-8"))
-            entries = value.get("entries", {}) if isinstance(value, dict) else {}
-            if not isinstance(entries, dict):
-                raise ValueError("invalid GUI cache entries")
-            return {
-                fingerprint: entry for fingerprint, entry in entries.items()
-                if isinstance(fingerprint, str)
-                and re.fullmatch(r"[0-9a-f]{64}", fingerprint)
-                and isinstance(entry, dict)
-                and entry.get("validation_status") == "VALID"
-                and isinstance(entry.get("response"), dict)
-            }
-        except FileNotFoundError:
-            return {}
-        except (OSError, ValueError, json.JSONDecodeError, UnicodeDecodeError):
-            logging.getLogger("labguard_client").warning("Could not read validated GUI interaction cache")
-            return {}
-
-    def _save_gui_interaction_cache(self, entries: dict[str, dict]) -> None:
-        path = self._gui_cache_path()
-        if path is None:
-            logging.getLogger("labguard_client").warning(
-                "Could not persist GUI interactions without identity state")
-            return
-        recent = sorted(
-            entries.items(),
-            key=lambda item: str(item[1].get("last_used_at", "")),
-            reverse=True,
-        )[:500]
-        temp = path.with_suffix(path.suffix + ".tmp")
-        try:
-            temp.write_text(json.dumps(
-                {"version": 1, "entries": dict(recent)},
-                separators=(",", ":"),
-            ), encoding="utf-8")
-            temp.replace(path)
-        except OSError as exc:
-            logging.getLogger("labguard_client").warning(
-                "Could not persist validated GUI interaction cache (%s)", type(exc).__name__)
-
     @staticmethod
     def _verified_gui_installer_path(offer: SoftwareJobOffer) -> Path:
         if not offer.installer_filename or not offer.installer_sha256:
@@ -829,26 +780,54 @@ class AgentClient:
     @staticmethod
     def _compact_gui_snapshot(snapshot: dict) -> dict:
         compact = json.loads(json.dumps(snapshot, ensure_ascii=True))
+        if "window_title" not in compact and isinstance(compact.get("title"), str):
+            compact["window_title"] = compact["title"]
 
         def trim(component):
             if not isinstance(component, dict):
                 return
-            component_type = str(component.get("type", "")).casefold()
-            for field in ("name", "text"):
+            for field, limit in (
+                ("name", 500),
+                ("text", 500),
+                ("value", 1000),
+                ("automation_id", 300),
+                ("class_name", 300),
+            ):
                 if isinstance(component.get(field), str):
-                    component[field] = component[field][:180]
-            if component_type not in {"button", "checkbox", "radiobutton", "text"}:
+                    component[field] = component[field][:limit]
+            value = component.get("value")
+            if isinstance(value, str) and value in (component.get("text"), component.get("name")):
                 component.pop("value", None)
-            elif isinstance(component.get("value"), str):
-                component["value"] = component["value"][:180]
-            for field in ("automation_id", "class_name"):
-                if isinstance(component.get(field), str):
-                    component[field] = component[field][:120]
             for child in component.get("children", []):
                 trim(child)
 
         trim(compact.get("component_tree"))
-        if len(json.dumps(compact, separators=(",", ":"), ensure_ascii=True).encode("utf-8")) > 48 * 1024:
+
+        def encoded_size() -> int:
+            return len(json.dumps(compact, separators=(",", ":"), ensure_ascii=True).encode("utf-8"))
+
+        if encoded_size() > 48 * 1024:
+            def reduce_for_limit(component):
+                if not isinstance(component, dict):
+                    return
+                component_type = str(component.get("type", "")).casefold()
+                for field in ("name", "text"):
+                    if isinstance(component.get(field), str):
+                        component[field] = component[field][:180]
+                if component_type in {"button", "checkbox", "radiobutton", "text"}:
+                    if isinstance(component.get("value"), str):
+                        component["value"] = component["value"][:180]
+                else:
+                    component.pop("value", None)
+                for field in ("automation_id", "class_name"):
+                    if isinstance(component.get(field), str):
+                        component[field] = component[field][:120]
+                for child in component.get("children", []):
+                    reduce_for_limit(child)
+
+            reduce_for_limit(compact.get("component_tree"))
+            compact["component_data_compacted"] = True
+        if encoded_size() > 48 * 1024:
             raise GuiAutomationError("ui_snapshot_too_large")
         return compact
 
@@ -871,8 +850,8 @@ class AgentClient:
         })
         session_id = str(uuid4())
         session_cache: dict[str, dict] = {}
-        local_cache = self._load_gui_interaction_cache()
         handled_signatures: set[str] = set()
+        ignored_signatures: set[str] = set()
         capture_number = 0
         last_server_request_at: float | None = None
         last_state: AutomationState | None = None
@@ -1073,7 +1052,21 @@ class AgentClient:
                                *, waiting: bool) -> CapturedUI | None:
             nonlocal last_button_text, saw_completion_text
             try:
-                validate_interaction_response(response, captured.snapshot, captured.signature)
+                validate_interaction_response(
+                    response,
+                    captured.snapshot,
+                    captured.signature,
+                    allow_cached_state_changes=source in {"SESSION", "GLOBAL"},
+                )
+                if response.get("status") == "ignored":
+                    if request_id is None:
+                        raise GuiAutomationError("ignored_decision_request_missing")
+                    ignored_signatures.add(captured.signature)
+                    await report_action_result(
+                        request_id, captured.signature, True, False,
+                        captured.signature, None)
+                    await transition(AutomationState.WAITING, "page ignored; monitoring without interaction")
+                    return captured
                 if response.get("status") != "approved":
                     raise GuiAutomationError("manual_interaction_required")
                 sequence = response["interaction_sequence"]
@@ -1090,11 +1083,22 @@ class AgentClient:
                         and not response["expected_transition"]):
                     raise GuiAutomationError("button_transition_precondition_required")
 
+                # Keep the server payload in captured order for validation, but
+                # perform state selections before the potentially page-changing click.
+                button_clicks = [
+                    item for item in actionable
+                    if item["control_type"] == "Button" and item["action"] == "click"
+                ]
+                if len(button_clicks) > 1:
+                    raise GuiAutomationError("multiple_button_clicks_unsupported")
+                execution_actions = [
+                    item for item in actionable
+                    if not (item["control_type"] == "Button" and item["action"] == "click")
+                ] + button_clicks
+
                 await transition(AutomationState.EXECUTING_INTERACTIONS, f"source={source}")
                 current = captured
-                for index, action in enumerate(sequence):
-                    if action["action"] == "none":
-                        continue
+                for index, action in enumerate(execution_actions):
                     changed = await ui_call(
                         executor, gui_session.apply, action, current.signature)
                     if action["control_type"] == "Button":
@@ -1111,11 +1115,11 @@ class AgentClient:
                         if len(matches) != 1 or matches[0]["current_state"] != action["desired_state"]:
                             raise GuiAutomationError("control_state_validation_failed")
                     if current is None:
-                        if any(item["action"] != "none" for item in sequence[index + 1:]):
+                        if execution_actions[index + 1:]:
                             raise GuiAutomationError("interaction_sequence_interrupted")
                         break
                     if (current.signature != captured.signature
-                            and any(item["action"] != "none" for item in sequence[index + 1:])):
+                            and execution_actions[index + 1:]):
                         raise GuiAutomationError("interaction_sequence_interrupted")
                     saw_completion_text = saw_completion_text or completion_text(current.snapshot)
 
@@ -1147,8 +1151,6 @@ class AgentClient:
                         "last_used_at": datetime.now(UTC).isoformat(),
                     }
                     session_cache[captured.signature] = cache_entry
-                    local_cache[captured.signature] = cache_entry
-                    self._save_gui_interaction_cache(local_cache)
                 return current
             except GuiAutomationError as exc:
                 after_signature = current.signature if "current" in locals() and current else None
@@ -1164,9 +1166,12 @@ class AgentClient:
                     "control_action_failed")
                 raise GuiAutomationError("control_action_failed") from exc
 
-        await transition(AutomationState.LAUNCHING, installer_path.name)
+        await transition(
+            AutomationState.LAUNCHING,
+            f"requesting elevated installer UI worker: {installer_path.name}",
+        )
         if use_active_session:
-            logger.info("Starting installer UI worker in active console session job=%s",
+            logger.info("Requesting UAC elevation for installer UI worker job=%s",
                         offer.job_id)
         with concurrent.futures.ThreadPoolExecutor(
                 max_workers=1, thread_name_prefix="labguard-gui-installer") as executor:
@@ -1198,6 +1203,9 @@ class AgentClient:
                         await asyncio.sleep(PROCESS_MONITOR_INTERVAL)
                         continue
                     saw_completion_text = saw_completion_text or completion_text(captured.snapshot)
+                    if captured.signature in ignored_signatures:
+                        await asyncio.sleep(PROCESS_MONITOR_INTERVAL)
+                        continue
 
                     is_waiting = has_wait_keyword(captured.snapshot)
                     force_human = False
@@ -1257,14 +1265,14 @@ class AgentClient:
                     if not force_human and captured.signature not in handled_signatures:
                         for candidate_source, cache in (
                             ("SESSION", session_cache),
-                            ("LOCAL", local_cache),
                         ):
                             entry = cache.get(captured.signature)
                             if not isinstance(entry, dict) or entry.get("validation_status") != "VALID":
                                 continue
                             try:
                                 validate_interaction_response(
-                                    entry["response"], captured.snapshot, captured.signature)
+                                    entry["response"], captured.snapshot, captured.signature,
+                                    allow_cached_state_changes=True)
                             except (KeyError, GuiAutomationError):
                                 logger.warning("GUI %s cache preconditions did not match %s",
                                                candidate_source.lower(), captured.signature)
@@ -1279,7 +1287,12 @@ class AgentClient:
                         response, request_id, source = await request_human_interaction(
                             captured, reason)
                         try:
-                            validate_interaction_response(response, captured.snapshot, captured.signature)
+                            validate_interaction_response(
+                                response,
+                                captured.snapshot,
+                                captured.signature,
+                                allow_cached_state_changes=source == "GLOBAL",
+                            )
                         except GuiAutomationError as exc:
                             raise GuiAutomationError("human_decision_precondition_mismatch") from exc
 

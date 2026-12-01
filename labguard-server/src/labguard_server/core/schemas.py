@@ -889,6 +889,15 @@ class GuiInteractionAction(BaseModel):
         return self
 
 
+class GuiActionKnowledgeUpdateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    schema_version: Literal[1]
+    status: Literal["approved"]
+    ui_signature: StrictStr = Field(pattern=r"^[0-9a-f]{64}$")
+    interaction_sequence: list[GuiInteractionAction] = Field(max_length=250)
+    expected_transition: StrictBool
+
+
 class GuiObservationIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     job_id: UUID
@@ -923,17 +932,17 @@ class GuiInteractionDecisionIn(BaseModel):
     ui_signature: StrictStr = Field(pattern=r"^[0-9a-f]{64}$")
     interaction_sequence: list[GuiInteractionAction] = Field(max_length=250)
     expected_transition: StrictBool
-    status: Literal["approved", "manual"]
+    status: Literal["approved", "manual", "ignored"]
 
     @model_validator(mode="after")
     def transition_matches_actions(self):
         if any(item.control_type == "Button" and item.action == "click"
                for item in self.interaction_sequence) and not self.expected_transition:
             raise ValueError("button clicks require transition validation")
-        if self.status == "manual" and (
+        if self.status in {"manual", "ignored"} and (
                 self.expected_transition
                 or any(item.action != "none" for item in self.interaction_sequence)):
-            raise ValueError("manual requests cannot include automated actions")
+            raise ValueError("manual and ignored decisions cannot include automated actions")
         return self
 
 

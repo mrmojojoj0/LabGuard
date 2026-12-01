@@ -14,7 +14,7 @@ from enum import StrEnum
 from typing import Any
 
 
-WAIT_KEYWORDS = ["wait", "installing", "downloading"]
+WAIT_KEYWORDS = ["wait"]
 INITIAL_LAUNCH_DELAY = 5
 SERVER_DATA_REQUEST_INTERVAL = 5
 CLICK_ACTION_DELAY = 5
@@ -104,63 +104,99 @@ def launch_installer(installer_path: Path) -> LaunchedInstaller:
         raise GuiAutomationError("windows_interactive_session_required")
     suffix = installer_path.suffix.casefold()
     if suffix == ".msi":
-        process = subprocess.Popen(
-            ["msiexec.exe", "/i", str(installer_path)],
-            cwd=str(installer_path.parent),
-            shell=False,
-        )
+        try:
+            process = subprocess.Popen(
+                ["msiexec.exe", "/i", str(installer_path)],
+                cwd=str(installer_path.parent),
+                shell=False,
+            )
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 740:
+                return _shell_execute_installer(
+                    Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "msiexec.exe",
+                    "runas",
+                    subprocess.list2cmdline(["/i", str(installer_path)]),
+                    working_directory=installer_path.parent,
+                )
+            raise GuiAutomationError(
+                f"installer_launch_failed_{getattr(exc, 'winerror', None) or exc.errno or 'unknown'}"
+            ) from exc
         return LaunchedInstaller(process.pid, process)
     if suffix == ".exe":
-        process = subprocess.Popen(
-            [str(installer_path)],
-            cwd=str(installer_path.parent),
-            shell=False,
-        )
+        try:
+            process = subprocess.Popen(
+                [str(installer_path)],
+                cwd=str(installer_path.parent),
+                shell=False,
+            )
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 740:
+                return _shell_execute_installer(installer_path, "runas")
+            raise GuiAutomationError(
+                f"installer_launch_failed_{getattr(exc, 'winerror', None) or exc.errno or 'unknown'}"
+            ) from exc
         return LaunchedInstaller(process.pid, process)
     if suffix == ".msix":
-        try:
-            import ctypes
-            from ctypes import wintypes
-
-            class ShellExecuteInfo(ctypes.Structure):
-                _fields_ = [
-                    ("cbSize", wintypes.DWORD),
-                    ("fMask", wintypes.ULONG),
-                    ("hwnd", wintypes.HWND),
-                    ("lpVerb", wintypes.LPCWSTR),
-                    ("lpFile", wintypes.LPCWSTR),
-                    ("lpParameters", wintypes.LPCWSTR),
-                    ("lpDirectory", wintypes.LPCWSTR),
-                    ("nShow", ctypes.c_int),
-                    ("hInstApp", wintypes.HINSTANCE),
-                    ("lpIDList", ctypes.c_void_p),
-                    ("lpClass", wintypes.LPCWSTR),
-                    ("hkeyClass", wintypes.HKEY),
-                    ("dwHotKey", wintypes.DWORD),
-                    ("hIcon", wintypes.HANDLE),
-                    ("hProcess", wintypes.HANDLE),
-                ]
-
-            info = ShellExecuteInfo()
-            info.cbSize = ctypes.sizeof(info)
-            info.fMask = 0x00000040
-            info.lpVerb = "open"
-            info.lpFile = str(installer_path)
-            info.lpDirectory = str(installer_path.parent)
-            info.nShow = 1
-            if not ctypes.windll.shell32.ShellExecuteExW(ctypes.byref(info)):
-                raise OSError(ctypes.get_last_error())
-            process_id = ctypes.windll.kernel32.GetProcessId(info.hProcess)
-            if not info.hProcess or not process_id:
-                if info.hProcess:
-                    ctypes.windll.kernel32.CloseHandle(info.hProcess)
-                raise GuiAutomationError("msix_installer_process_unavailable")
-            return LaunchedInstaller(int(process_id), handle=info.hProcess)
-        except GuiAutomationError:
-            raise
-        except (AttributeError, OSError) as exc:
-            raise GuiAutomationError("msix_shell_integration_unavailable") from exc
+        return _shell_execute_installer(installer_path, "open")
     raise GuiAutomationError("unsupported_gui_installer_type")
+
+
+def _shell_execute_installer(installer_path: Path, verb: str,
+                             parameters: str | None = None,
+                             *, working_directory: Path | None = None) -> LaunchedInstaller:
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class ShellExecuteInfo(ctypes.Structure):
+            _fields_ = [
+                ("cbSize", wintypes.DWORD),
+                ("fMask", wintypes.ULONG),
+                ("hwnd", wintypes.HWND),
+                ("lpVerb", wintypes.LPCWSTR),
+                ("lpFile", wintypes.LPCWSTR),
+                ("lpParameters", wintypes.LPCWSTR),
+                ("lpDirectory", wintypes.LPCWSTR),
+                ("nShow", ctypes.c_int),
+                ("hInstApp", wintypes.HINSTANCE),
+                ("lpIDList", ctypes.c_void_p),
+                ("lpClass", wintypes.LPCWSTR),
+                ("hkeyClass", wintypes.HKEY),
+                ("dwHotKey", wintypes.DWORD),
+                ("hIcon", wintypes.HANDLE),
+                ("hProcess", wintypes.HANDLE),
+            ]
+
+        info = ShellExecuteInfo()
+        info.cbSize = ctypes.sizeof(info)
+        info.fMask = 0x00000040
+        info.lpVerb = verb
+        info.lpFile = str(installer_path)
+        info.lpParameters = parameters
+        info.lpDirectory = str(working_directory or installer_path.parent)
+        info.nShow = 1
+        shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+        shell32.ShellExecuteExW.argtypes = [ctypes.POINTER(ShellExecuteInfo)]
+        shell32.ShellExecuteExW.restype = wintypes.BOOL
+        if not shell32.ShellExecuteExW(ctypes.byref(info)):
+            error = ctypes.get_last_error()
+            if verb == "runas" and error == 1223:
+                raise GuiAutomationError("installer_elevation_cancelled")
+            raise GuiAutomationError(f"installer_shell_execute_failed_{error}")
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.GetProcessId.argtypes = [wintypes.HANDLE]
+        kernel32.GetProcessId.restype = wintypes.DWORD
+        process_id = kernel32.GetProcessId(info.hProcess)
+        if not info.hProcess or not process_id:
+            if info.hProcess:
+                kernel32.CloseHandle(info.hProcess)
+            raise GuiAutomationError("installer_process_unavailable")
+        return LaunchedInstaller(int(process_id), handle=info.hProcess)
+    except GuiAutomationError:
+        raise
+    except (AttributeError, OSError) as exc:
+        raise GuiAutomationError("installer_shell_execute_unavailable") from exc
 
 
 def _process_tree_identities(root_pid: int,
@@ -331,30 +367,160 @@ def _progress_value(control: Any) -> dict[str, Any] | None:
     return values or None
 
 
+def _normalized_selection_state(value: Any, kind: str) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        numeric = int(value)
+    else:
+        numeric = None
+        try:
+            numeric = int(getattr(value, "value", value))
+        except (TypeError, ValueError, OverflowError):
+            pass
+    if numeric is not None:
+        if kind == "checkbox":
+            return {0: "unchecked", 1: "checked", 2: "indeterminate"}.get(numeric)
+        return {0: "not selected", 1: "selected", 2: "indeterminate"}.get(numeric)
+
+    normalized = re.sub(r"[_.\s]+", " ", str(value).strip().casefold())
+    normalized = re.sub(r"\s*\(\s*[012]\s*\)\s*$", "", normalized)
+    normalized = re.sub(r"^(?:toggle state|togglestate|togglepattern|selection item state)\s*", "", normalized)
+    states = {
+        "off": "unchecked" if kind == "checkbox" else "not selected",
+        "unchecked": "unchecked",
+        "false": "unchecked" if kind == "checkbox" else "not selected",
+        "0": "unchecked" if kind == "checkbox" else "not selected",
+        "on": "checked" if kind == "checkbox" else "selected",
+        "checked": "checked",
+        "selected": "selected",
+        "true": "checked" if kind == "checkbox" else "selected",
+        "1": "checked" if kind == "checkbox" else "selected",
+        "not selected": "not selected",
+        "unselected": "not selected",
+        "indeterminate": "indeterminate",
+        "mixed": "indeterminate",
+        "2": "indeterminate",
+    }
+    return states.get(normalized)
+
+
+def _native_inno_toggle_state(control: Any, kind: str) -> str | None:
+    """Read standard Inno Setup checkbox/radio HWND state when UIA omits it."""
+    class_name = re.sub(
+        r"[^a-z0-9]", "", str(_element_info(control, "class_name", "") or "").casefold())
+    class_token = "tnewcheckbox" if kind == "checkbox" else "tnewradiobutton"
+    if class_token not in class_name and class_name != "button":
+        return None
+
+    raw_style = _element_info(control, "style", None)
+    try:
+        style = int(raw_style)
+    except (TypeError, ValueError):
+        try:
+            style = int(str(raw_style), 0)
+        except (TypeError, ValueError):
+            return None
+    button_style = style & 0xF
+    supported_styles = {2, 3, 5, 6} if kind == "checkbox" else {4, 9}
+    if button_style not in supported_styles:
+        return None
+
+    handle = _call_or_value(control, "handle")
+    try:
+        handle = int(handle)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if handle <= 0:
+        return None
+
+    try:
+        import ctypes
+        import ctypes.wintypes
+
+        send_message = ctypes.WinDLL("user32", use_last_error=True).SendMessageTimeoutW
+        send_message.argtypes = [
+            ctypes.wintypes.HWND,
+            ctypes.wintypes.UINT,
+            ctypes.wintypes.WPARAM,
+            ctypes.wintypes.LPARAM,
+            ctypes.wintypes.UINT,
+            ctypes.wintypes.UINT,
+            ctypes.POINTER(ctypes.c_size_t),
+        ]
+        send_message.restype = ctypes.wintypes.LPARAM
+        result = ctypes.c_size_t()
+        delivered = send_message(
+            handle, 0x00F0, 0, 0, 0x0002, 500, ctypes.byref(result))
+        if delivered and result.value in {0, 1, 2}:
+            return _normalized_selection_state(result.value, kind)
+    except Exception:
+        return None
+    return None
+
+
+def _legacy_accessible_selection_state(control: Any, kind: str) -> str | None:
+    """Read checked state from the element's MSAA/LegacyIAccessible state."""
+    try:
+        raw_state = control.iface_legacy_iaccessible.CurrentState
+        state = int(getattr(raw_state, "value", raw_state))
+    except Exception:
+        return None
+
+    # Win32 STATE_SYSTEM_MIXED and STATE_SYSTEM_CHECKED. For radio buttons,
+    # MSAA also represents the active choice with STATE_SYSTEM_CHECKED.
+    if kind == "checkbox" and state & 0x20:
+        return "indeterminate"
+    if state & 0x10:
+        return "checked" if kind == "checkbox" else "selected"
+    if kind == "checkbox":
+        return "unchecked"
+    return "not selected"
+
+
 def _selection_state(control: Any, control_type: str) -> str | None:
     kind = control_type.casefold()
     if kind not in {"checkbox", "radiobutton"}:
         return None
-    value = _call_or_value(control, "get_toggle_state")
-    if value is None:
+
+    # Prefer UIA's TogglePattern for checkboxes. Some controls expose
+    # LegacyIAccessible state that disagrees with their current toggle state.
+    accessors = (
+        ("get_toggle_state",),
+        ("iface_toggle", "CurrentToggleState"),
+        ("get_check_state",),
+    ) if kind == "checkbox" else (
+        ("is_selected",),
+        ("iface_selection_item", "CurrentIsSelected"),
+        ("get_toggle_state",),
+        ("iface_toggle", "CurrentToggleState"),
+        ("get_check_state",),
+    )
+    for path in accessors:
         try:
-            value = control.iface_toggle.CurrentToggleState
+            value = control
+            for attribute in path:
+                value = getattr(value, attribute)
+            value = value() if callable(value) else value
         except Exception:
-            value = _call_or_value(control, "get_check_state")
-    if isinstance(value, int):
-        if kind == "checkbox":
-            return {0: "unchecked", 1: "checked", 2: "indeterminate"}.get(value, "unknown")
-        return {0: "not selected", 1: "selected", 2: "indeterminate"}.get(value, "unknown")
-    normalized = str(value).strip().casefold()
-    states = {
-        "off": "unchecked" if kind == "checkbox" else "not selected",
-        "unchecked": "unchecked",
-        "on": "checked" if kind == "checkbox" else "selected",
-        "checked": "checked",
-        "selected": "selected",
-        "not selected": "not selected",
-    }
-    return states.get(normalized, "unknown")
+            continue
+        state = _normalized_selection_state(value, kind)
+        if state is not None:
+            return state
+
+    # LegacyIAccessible is a useful fallback when UIA does not expose a
+    # TogglePattern, but must not override a readable UIA checkbox state.
+    legacy_state = _legacy_accessible_selection_state(control, kind)
+    if legacy_state is not None:
+        return legacy_state
+
+    # Some installers expose virtual checkboxes under a shared HWND. Prefer
+    # the per-control accessibility state above; use BM_GETCHECK only when it
+    # has no readable state for a standard native control.
+    native_state = _native_inno_toggle_state(control, kind)
+    if native_state is not None:
+        return native_state
+    return "unknown"
 
 
 def _component_record(control: Any, control_id: str) -> dict[str, Any]:
@@ -429,6 +595,19 @@ def _signature_component(component: dict[str, Any]) -> dict[str, Any]:
             if isinstance(child, dict)
         ],
     }
+    if normalized_type in _INTERACTIVE_TYPES:
+        enabled = component.get("enabled")
+        preconditions = {
+            "control_id": component.get("control_id"),
+            "text": component.get("text") or component.get("name") or "",
+            "enabled": enabled,
+        }
+        # Selection is the desired result of a cached checkbox/radio action,
+        # not part of the page identity. Keeping it out of the signature lets
+        # the same installer page match after a selection has changed.
+        if normalized_type == "button":
+            preconditions["current_state"] = "enabled" if enabled is True else "disabled"
+        result["interaction_preconditions"] = preconditions
     if normalized_type == "progressbar":
         result["progress_range"] = {
             key: progress.get(key)
@@ -443,11 +622,13 @@ def create_ui_signature(title: str, installer_identity: dict[str, Any],
                         component_tree: dict[str, Any] | None) -> str:
     identity = {
         key: " ".join(str(installer_identity[key]).split()).casefold()
-        for key in ("package_id", "display_name", "publisher", "version", "filename", "sha256")
+        # Package IDs identify catalog records, not installer binaries. The
+        # same file may be uploaded more than once under different records.
+        for key in ("display_name", "publisher", "version", "filename", "sha256")
         if installer_identity.get(key) is not None
     }
     payload = {
-        "version": 1,
+        "version": 4,
         "installer": identity,
         "title": _normalized_text(title),
         "tree": _signature_component(component_tree) if component_tree else None,
@@ -523,7 +704,9 @@ def interactive_controls(component_tree: dict[str, Any] | None) -> list[dict[str
                 enabled = component.get("enabled")
                 current_state = "enabled" if enabled is True else "disabled"
             else:
-                current_state = str(component.get("selection_state") or "unknown")
+                current_state = _normalized_selection_state(
+                    component.get("selection_state"), str(control_type).casefold()
+                ) or "unknown"
             controls.append({
                 "control_id": component["control_id"],
                 "control_type": control_type,
@@ -541,10 +724,12 @@ def interactive_controls(component_tree: dict[str, Any] | None) -> list[dict[str
 
 def validate_interaction_response(response: dict[str, Any],
                                   snapshot: dict[str, Any],
-                                  signature: str) -> None:
+                                  signature: str,
+                                  *, allow_cached_state_changes: bool = False) -> None:
     if not isinstance(response, dict) or response.get("schema_version") != 1:
         raise GuiAutomationError("invalid_interaction_response")
-    if response.get("status") != "approved" or response.get("ui_signature") != signature:
+    status = response.get("status")
+    if status not in {"approved", "ignored"} or response.get("ui_signature") != signature:
         raise GuiAutomationError("interaction_precondition_mismatch")
     sequence = response.get("interaction_sequence")
     expected = interactive_controls(snapshot.get("component_tree"))
@@ -556,10 +741,21 @@ def validate_interaction_response(response: dict[str, Any],
     for index, (action, control) in enumerate(zip(sequence, expected, strict=True), 1):
         if not isinstance(action, dict) or action.get("sequence") != index:
             raise GuiAutomationError("interaction_sequence_order_invalid")
-        for field in ("control_id", "control_type", "text", "current_state"):
+        for field in ("control_id", "control_type", "text"):
             if action.get(field) != control[field]:
                 raise GuiAutomationError("interaction_control_mismatch")
         action_name = action.get("action")
+        if action.get("current_state") != control["current_state"]:
+            cached_state_is_safe = allow_cached_state_changes and (
+                control["control_type"] == "CheckBox"
+                and action_name in {"none", "set_state"}
+                and (action_name == "none" or control["current_state"] in {"checked", "unchecked"})
+                or control["control_type"] == "RadioButton"
+                and action_name in {"none", "select"}
+                and (action_name == "none" or control["current_state"] in {"selected", "not selected"})
+            )
+            if not cached_state_is_safe:
+                raise GuiAutomationError("interaction_control_mismatch")
         if control["control_type"] == "Button":
             if action_name not in {"none", "click"}:
                 raise GuiAutomationError("invalid_button_action")
@@ -578,8 +774,17 @@ def validate_interaction_response(response: dict[str, Any],
 
     if type(response.get("expected_transition")) is not bool:
         raise GuiAutomationError("expected_transition_required")
-    if any(item.get("control_type") == "Button" and item.get("action") == "click"
-           for item in sequence) and not response["expected_transition"]:
+    button_clicks = [
+        item for item in sequence
+        if item.get("control_type") == "Button" and item.get("action") == "click"
+    ]
+    if len(button_clicks) > 1:
+        raise GuiAutomationError("multiple_button_clicks_unsupported")
+    if status == "ignored" and (
+            response["expected_transition"]
+            or any(item.get("action") != "none" for item in sequence)):
+        raise GuiAutomationError("ignored_decision_contains_actions")
+    if button_clicks and not response["expected_transition"]:
         raise GuiAutomationError("button_transition_precondition_required")
 
 
@@ -608,12 +813,47 @@ def apply_interaction_action(action: dict[str, Any], control: Any) -> bool:
         desired = action["desired_state"]
         if current == desired:
             return False
-        method = "check" if desired == "checked" else "uncheck"
-        operation = getattr(control, method, None)
-        if not callable(operation):
+        if current not in {"checked", "unchecked"}:
+            raise GuiAutomationError("checkbox_state_unavailable")
+
+        # Prefer state-setting methods, then UIA TogglePattern, then a physical
+        # click. Some installer controls expose TogglePattern but reject Toggle;
+        # verifying after every attempt avoids applying a second toggle if the
+        # first operation changed the state before raising an error.
+        methods = (
+            "check" if desired == "checked" else "uncheck",
+            "toggle",
+            "click_input",
+        )
+        last_error: Exception | None = None
+        attempted = False
+        for method in methods:
+            try:
+                operation = getattr(control, method, None)
+            except Exception as exc:
+                last_error = exc
+                continue
+            if not callable(operation):
+                continue
+            attempted = True
+            try:
+                operation()
+            except Exception as exc:
+                last_error = exc
+
+            observed = _read_current_selection(control, control_type)
+            if observed == desired:
+                return True
+            if observed == "unknown":
+                raise GuiAutomationError("checkbox_state_transition_failed")
+            if observed != current:
+                raise GuiAutomationError("checkbox_state_transition_failed")
+
+        if not attempted:
             raise GuiAutomationError("checkbox_state_control_unavailable")
-        operation()
-        return True
+        if last_error is not None:
+            raise GuiAutomationError("checkbox_state_action_failed") from last_error
+        raise GuiAutomationError("checkbox_state_transition_failed")
     if control_type == "RadioButton" and action_name == "select":
         if _read_current_selection(control, control_type) == "selected":
             return False

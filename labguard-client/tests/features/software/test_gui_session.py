@@ -51,6 +51,31 @@ def test_worker_rechecks_installer_hash_before_launch(tmp_path, monkeypatch):
     assert launches == [installer.resolve()]
 
 
+@pytest.mark.skipif(gui_automation.os.name != "nt", reason="Windows UAC launch behavior")
+def test_exe_requiring_elevation_uses_explicit_uac_consent(tmp_path, monkeypatch):
+    installer = tmp_path / "setup.exe"
+    installer.write_bytes(b"approved installer")
+    calls = []
+
+    def require_elevation(*_args, **_kwargs):
+        error = OSError("requires elevation")
+        error.winerror = 740
+        raise error
+
+    monkeypatch.setattr(gui_automation.subprocess, "Popen", require_elevation)
+    monkeypatch.setattr(
+        gui_automation, "_shell_execute_installer",
+        lambda path, verb, *args, **kwargs: (
+            calls.append((path, verb)) or gui_automation.LaunchedInstaller(43, _Process())
+        ),
+    )
+
+    launched = gui_automation.launch_installer(installer)
+
+    assert launched.process_id == 43
+    assert calls == [(installer, "runas")]
+
+
 def test_worker_rejects_stale_actions_and_sets_toggle_state_idempotently(
         tmp_path, monkeypatch):
     installer = tmp_path / "setup.exe"

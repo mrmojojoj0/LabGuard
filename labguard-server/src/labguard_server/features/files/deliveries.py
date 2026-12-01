@@ -22,7 +22,7 @@ def _upload_sha256(upload: FileUpload) -> str | None:
     if upload.sha256:
         return upload.sha256
     try:
-        path = _stored_path(upload.stored_filename)
+        path = _stored_path(upload.stored_filename, upload.original_filename)
         if path.is_symlink() or not path.is_file():
             return None
         digest = hashlib.sha256()
@@ -218,7 +218,7 @@ def download_delivery(db: Session, capability: str) -> tuple[FileDelivery, FileU
     if upload is None or upload.status != "UPLOADED":
         raise HTTPException(status_code=410, detail="Source file expired")
     try:
-        path = _stored_path(upload.stored_filename)
+        path = _stored_path(upload.stored_filename, upload.original_filename)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail="Source file unavailable") from exc
     if path.is_symlink() or not path.is_file():

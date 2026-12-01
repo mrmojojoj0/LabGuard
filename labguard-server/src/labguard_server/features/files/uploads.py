@@ -20,6 +20,7 @@ MAX_BULK_FILES = 50
 RETENTION = timedelta(hours=24)
 CHUNK_SIZE = 1024 * 1024
 _STORED_FILENAME = re.compile(r"^[0-9a-f]{32}\.(?:exe|msi|msix|appx|zip)$")
+_UPLOAD_DIRECTORY = re.compile(r"^[0-9a-f]{32}$")
 
 
 def storage_root() -> Path:
@@ -29,14 +30,32 @@ def storage_root() -> Path:
     return root
 
 
-def _stored_path(stored_filename: str) -> Path:
+def _stored_path(stored_filename: str, original_filename: str | None = None) -> Path:
+    root = storage_root()
+    if _UPLOAD_DIRECTORY.fullmatch(stored_filename):
+        if original_filename is None or _filename_error(original_filename):
+            raise ValueError("Invalid original file name")
+        directory = root / stored_filename
+        path = directory / original_filename
+        if (directory.parent != root or path.parent != directory
+                or directory.is_symlink()):
+            raise ValueError("Invalid stored file path")
+        return path
+    # Keep uploads made before original-name storage readable until retention
+    # cleanup removes their legacy UUID-named files.
     if not _STORED_FILENAME.fullmatch(stored_filename):
         raise ValueError("Invalid stored file name")
-    root = storage_root()
     path = root / stored_filename
     if path.parent != root:
         raise ValueError("Invalid stored file path")
     return path
+
+
+def _remove_stored_path(path: Path) -> None:
+    path.unlink(missing_ok=True)
+    root = storage_root()
+    if path.parent != root and path.parent.parent == root:
+        path.parent.rmdir()
 
 
 def _filename_error(filename: str | None) -> tuple[str, str] | None:
@@ -78,10 +97,14 @@ def store_upload(db: Session, settings, upload: UploadFile, admin_id: UUID) -> d
                               error_code=invalid[0], message=invalid[1])
 
     max_bytes = settings.file_upload_max_size_mb * 1024 * 1024
-    stored_filename = f"{uuid4().hex}{Path(filename).suffix.lower()}"
+    file_id = uuid4()
+    stored_filename = file_id.hex
     target: Path | None = None
+    storage_directory_created = False
     try:
-        target = _stored_path(stored_filename)
+        target = _stored_path(stored_filename, filename)
+        target.parent.mkdir(exist_ok=False)
+        storage_directory_created = True
         size = 0
         sha256 = hashlib.sha256()
         with target.open("xb") as output:
@@ -89,26 +112,26 @@ def store_upload(db: Session, settings, upload: UploadFile, admin_id: UUID) -> d
                 size += len(chunk)
                 if size > max_bytes:
                     output.close()
-                    target.unlink(missing_ok=True)
+                    _remove_stored_path(target)
                     return _upload_result(filename=filename, status="FAILED",
                         error_code="file_too_large", message=f"The file exceeds the {settings.file_upload_max_size_mb} MiB limit.")
                 output.write(chunk)
                 sha256.update(chunk)
         if size == 0:
-            target.unlink(missing_ok=True)
+            _remove_stored_path(target)
             return _upload_result(filename=filename, status="FAILED",
                                   error_code="empty_file", message="Empty files cannot be uploaded.")
-    except OSError:
+    except (OSError, ValueError):
         try:
-            if target is not None:
-                target.unlink(missing_ok=True)
+            if target is not None and storage_directory_created:
+                _remove_stored_path(target)
         except OSError:
             pass
         return _upload_result(filename=filename, status="FAILED",
                               error_code="storage_failed", message="The server could not store this file.")
 
     uploaded_at = now_utc()
-    row = FileUpload(id=uuid4(), original_filename=filename,
+    row = FileUpload(id=file_id, original_filename=filename,
         stored_filename=stored_filename, file_size=size, uploaded_at=uploaded_at,
         sha256=sha256.hexdigest(), expires_at=uploaded_at + RETENTION,
         uploaded_by=admin_id, status="UPLOADED")
@@ -121,7 +144,8 @@ def store_upload(db: Session, settings, upload: UploadFile, admin_id: UUID) -> d
     except Exception:
         db.rollback()
         try:
-            target.unlink(missing_ok=True)
+            if storage_directory_created:
+                _remove_stored_path(target)
         except OSError:
             pass
         return _upload_result(filename=filename, status="FAILED",
@@ -161,7 +185,7 @@ def download_file(db: Session, file_id: UUID) -> tuple[Path, str]:
     if row.status != "UPLOADED" or expires_at <= now_utc():
         raise HTTPException(status_code=410, detail={"code": "file_expired", "message": "This file is no longer available."})
     try:
-        path = _stored_path(row.stored_filename)
+        path = _stored_path(row.stored_filename, row.original_filename)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail={"code": "file_not_found", "message": "File not found."}) from exc
     if path.is_symlink() or not path.is_file():
@@ -176,7 +200,7 @@ def delete_file_upload(db: Session, file_id: UUID, admin_id: UUID) -> None:
     if row.status == "DELETED":
         return
     try:
-        _stored_path(row.stored_filename).unlink(missing_ok=True)
+        _remove_stored_path(_stored_path(row.stored_filename, row.original_filename))
     except (OSError, ValueError) as exc:
         raise HTTPException(status_code=500, detail={"code": "file_delete_failed", "message": "The server could not delete this file."}) from exc
     row.status = "DELETED"
@@ -197,7 +221,7 @@ def cleanup_expired_files(db: Session) -> int:
     expired = 0
     for row in rows:
         try:
-            _stored_path(row.stored_filename).unlink(missing_ok=True)
+            _remove_stored_path(_stored_path(row.stored_filename, row.original_filename))
         except (OSError, ValueError):
             continue
         row.status = "EXPIRED"

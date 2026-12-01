@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import timedelta, timezone
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from labguard_server.core.models import (
@@ -17,6 +18,7 @@ from labguard_server.core.models import (
     now_utc,
 )
 from labguard_server.core.schemas import (
+    GuiActionKnowledgeUpdateIn,
     GuiActionResultIn,
     GuiInteractionAction,
     GuiInteractionDecisionIn,
@@ -25,6 +27,11 @@ from labguard_server.core.schemas import (
 
 REQUEST_TTL = timedelta(minutes=10)
 _INTERACTIVE_TYPES = {"button", "checkbox", "radiobutton"}
+_INSTALLER_IDENTITY_KEYS = (
+    "display_name", "publisher", "version", "filename", "sha256",
+)
+_CACHE_VERSION_RE = re.compile(r"\b(?:v)?\d+(?:\.\d+){1,3}(?:[-+][a-z0-9.-]+)?\b", re.I)
+_CACHE_DATE_RE = re.compile(r"\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b")
 
 
 def _read_json(value: str | None) -> dict:
@@ -37,6 +44,154 @@ def _read_json(value: str | None) -> dict:
     return decoded if isinstance(decoded, dict) else {}
 
 
+def _captured_selection_state(value: object, control_type: str) -> str:
+    kind = control_type.casefold()
+    if value is None:
+        return "unknown"
+    if isinstance(value, bool):
+        numeric = int(value)
+    elif isinstance(value, (int, float)) and value in {0, 1, 2}:
+        numeric = int(value)
+    else:
+        numeric = None
+    if numeric is not None:
+        if kind == "checkbox":
+            return {0: "unchecked", 1: "checked", 2: "indeterminate"}[numeric]
+        return {0: "not selected", 1: "selected", 2: "indeterminate"}[numeric]
+
+    normalized = re.sub(r"[_.\s]+", " ", str(value).strip().casefold())
+    normalized = re.sub(r"\s*\(\s*[012]\s*\)\s*$", "", normalized)
+    normalized = re.sub(
+        r"^(?:toggle state|togglestate|togglepattern|selection item state)\s*", "", normalized
+    )
+    if normalized in {"0", "false", "off", "unchecked", "not selected", "unselected"}:
+        return "unchecked" if kind == "checkbox" else "not selected"
+    if normalized in {"1", "true", "on", "checked", "selected"}:
+        return "checked" if kind == "checkbox" else "selected"
+    if normalized in {"2", "mixed", "indeterminate"}:
+        return "indeterminate"
+    return "unknown"
+
+
+def _normalized_installer_identity(identity: dict) -> dict[str, str]:
+    if not isinstance(identity, dict):
+        return {}
+    return {
+        key: " ".join(str(identity[key]).split()).casefold()
+        for key in _INSTALLER_IDENTITY_KEYS
+        if identity.get(key) is not None
+    }
+
+
+def _cache_context_matches(saved: dict, current: dict) -> bool:
+    return (
+        saved.get("ui_signature") == current.get("ui_signature")
+        and _normalized_installer_identity(saved.get("installer_identity", {}))
+        == _normalized_installer_identity(current.get("installer_identity", {}))
+    )
+
+
+def _normalized_cache_text(value: object) -> str:
+    text = " ".join(str(value or "").split()).casefold()
+    text = _CACHE_DATE_RE.sub("{date}", text)
+    text = _CACHE_VERSION_RE.sub("{version}", text)
+    return text[:500]
+
+
+def _cache_component_identity(component: dict, depth: int = 0) -> dict:
+    if depth > 20:
+        return {"depth_limit": True}
+    control_type = str(component.get("type") or "Unknown")
+    normalized_type = control_type.casefold()
+    label = ""
+    if normalized_type not in {"progressbar", "edit", "list", "listitem"}:
+        label = _normalized_cache_text(component.get("text") or component.get("name"))
+    result = {
+        "type": control_type,
+        "class_name": _normalized_cache_text(component.get("class_name")),
+        "automation_id": _normalized_cache_text(component.get("automation_id")),
+        "label": label,
+        "children": [
+            _cache_component_identity(child, depth + 1)
+            for child in component.get("children", [])
+            if isinstance(child, dict)
+        ],
+    }
+    if normalized_type == "progressbar":
+        progress = component.get("progress")
+        result["progress_range"] = {
+            key: progress.get(key)
+            for key in ("minimum", "maximum")
+            if isinstance(progress, dict) and key in progress
+        }
+        result["progress_present"] = True
+    return result
+
+
+def _cache_page_matches(saved: dict, current: dict) -> bool:
+    saved_tree = saved.get("component_tree")
+    current_tree = current.get("component_tree")
+    return (
+        isinstance(saved_tree, dict)
+        and isinstance(current_tree, dict)
+        and _normalized_cache_text(saved.get("title"))
+        == _normalized_cache_text(current.get("title"))
+        and _cache_component_identity(saved_tree)
+        == _cache_component_identity(current_tree)
+    )
+
+
+def _compatible_cached_action(
+        db: Session, observation: GuiObservationIn, context: dict) -> dict | None:
+    identity = context.get("installer_identity", {})
+    digest = identity.get("sha256") if isinstance(identity, dict) else None
+    if not digest:
+        return None
+
+    candidates = db.scalars(select(GuiActionKnowledge).where(
+        GuiActionKnowledge.validation_status == "VALID",
+        GuiActionKnowledge.context_json.ilike(f"%{digest}%"),
+    ).order_by(func.coalesce(
+        GuiActionKnowledge.last_used_at, GuiActionKnowledge.created_at).desc()
+    ).limit(100).with_for_update()).all()
+    now = now_utc()
+    for candidate in candidates:
+        valid_until = candidate.valid_until
+        if valid_until is not None and valid_until.tzinfo is None:
+            valid_until = valid_until.replace(tzinfo=timezone.utc)
+        if valid_until is not None and valid_until <= now:
+            continue
+        saved_context = _read_json(candidate.context_json)
+        saved_identity = saved_context.get("installer_identity", {})
+        if (_normalized_installer_identity(saved_identity)
+                != _normalized_installer_identity(identity)):
+            continue
+        request = db.scalar(select(GuiInteractionRequest).where(
+            GuiInteractionRequest.fingerprint == candidate.fingerprint,
+            GuiInteractionRequest.status == "VALIDATED",
+        ).order_by(GuiInteractionRequest.created_at.desc()).limit(1))
+        if request is None or not _cache_page_matches(
+                _read_json(request.snapshot_json), observation.snapshot):
+            continue
+
+        action = _read_json(candidate.action_json)
+        action["ui_signature"] = observation.ui_signature
+        if not _valid_cached_response(observation.snapshot, observation.ui_signature, action):
+            continue
+
+        # Promote a previously saved signature to the current format after the
+        # old action and its original page have both been verified against this capture.
+        candidate.fingerprint = observation.ui_signature
+        candidate.context_json = json.dumps(context, separators=(",", ":"), sort_keys=True)
+        candidate.action_json = json.dumps(action, separators=(",", ":"), sort_keys=True)
+        candidate.success_count += 1
+        candidate.last_used_at = now
+        request.fingerprint = observation.ui_signature
+        db.commit()
+        return action
+    return None
+
+
 def _snapshot_interactive_controls(snapshot: dict) -> list[dict]:
     result: list[dict] = []
 
@@ -47,7 +202,9 @@ def _snapshot_interactive_controls(snapshot: dict) -> list[dict]:
                 enabled = component.get("enabled")
                 current_state = "enabled" if enabled is True else "disabled"
             else:
-                current_state = str(component.get("selection_state") or "unknown")
+                current_state = _captured_selection_state(
+                    component.get("selection_state"), str(control_type)
+                )
             result.append({
                 "control_id": component.get("control_id"),
                 "control_type": control_type,
@@ -95,15 +252,19 @@ def _validate_decision(snapshot: dict, signature: str,
                 "message": "Control order or current state does not match the captured installer page.",
             })
     actionable = [item for item in actual if item.action != "none"]
-    first_click = next(
-        (index for index, item in enumerate(actionable)
-         if item.control_type == "Button" and item.action == "click"),
-        None,
-    )
-    if first_click is not None and first_click != len(actionable) - 1:
+    button_clicks = [
+        item for item in actionable
+        if item.control_type == "Button" and item.action == "click"
+    ]
+    if len(button_clicks) > 1:
         raise HTTPException(status_code=422, detail={
-            "code": "gui_interaction_after_transition",
-            "message": "A button that may change the page must be the last selected action.",
+            "code": "gui_interaction_multiple_button_clicks",
+            "message": "Select at most one button click; the client runs it after the other selected actions.",
+        })
+    if button_clicks and not decision.expected_transition:
+        raise HTTPException(status_code=422, detail={
+            "code": "gui_interaction_transition_required",
+            "message": "Button clicks require transition validation.",
         })
     if (decision.status == "approved"
             and not actionable
@@ -132,18 +293,26 @@ def _valid_cached_response(snapshot: dict, fingerprint: str, action: dict) -> bo
                 return False
             if item.sequence != index or any(
                 getattr(item, field) != control[field]
-                for field in ("control_id", "control_type", "text", "current_state")
+                for field in ("control_id", "control_type", "text")
             ):
                 return False
+            if item.control_type == "Button" and item.current_state != control["current_state"]:
+                return False
+            if (item.control_type == "CheckBox" and item.action == "set_state"
+                    and control["current_state"] not in {"checked", "unchecked"}):
+                return False
+            if (item.control_type == "RadioButton" and item.action == "select"
+                    and control["current_state"] not in {"selected", "not selected"}):
+                return False
         actionable = [item for item in parsed if item.action != "none"]
-        first_click = next(
-            (index for index, item in enumerate(actionable)
-             if item.control_type == "Button" and item.action == "click"),
-            None,
-        )
-        if first_click is not None:
-            return (first_click == len(actionable) - 1
-                    and action["expected_transition"] is True)
+        button_clicks = [
+            item for item in actionable
+            if item.control_type == "Button" and item.action == "click"
+        ]
+        if len(button_clicks) > 1:
+            return False
+        if button_clicks:
+            return action["expected_transition"] is True
         return bool(actionable)
     except (TypeError, ValueError, KeyError):
         return False
@@ -182,7 +351,7 @@ def handle_observation(db: Session, device_id: UUID,
             action = _read_json(knowledge.action_json)
             if (knowledge.validation_status == "VALID"
                     and (valid_until is None or valid_until > now_utc())
-                    and saved_context == context
+                    and _cache_context_matches(saved_context, context)
                     and _valid_cached_response(
                         observation.snapshot, observation.ui_signature, action)):
                 knowledge.success_count += 1
@@ -196,6 +365,14 @@ def handle_observation(db: Session, device_id: UUID,
             if knowledge.validation_status == "VALID":
                 knowledge.validation_status = "INVALID"
                 knowledge.failure_count += 1
+        else:
+            action = _compatible_cached_action(db, observation, context)
+            if action is not None:
+                return {
+                    "kind": "CACHED",
+                    "fingerprint": observation.ui_signature,
+                    "interaction": action,
+                }
 
     existing = db.scalar(select(GuiInteractionRequest).where(
         GuiInteractionRequest.job_id == observation.job_id,
@@ -410,8 +587,12 @@ def record_action_result(db: Session, device_id: UUID,
         return {"accepted": False, "reason": "gui_transition_not_observed"}
     if request is not None:
         request.result_json = json.dumps(result.model_dump(mode="json"), separators=(",", ":"))
-        request.status = "VALIDATED" if result.success else "FAILED"
-        request.validated_at = now_utc() if result.success else None
+        if decision.get("status") == "ignored" and result.success:
+            request.status = "IGNORED"
+            request.validated_at = None
+        else:
+            request.status = "VALIDATED" if result.success else "FAILED"
+            request.validated_at = now_utc() if result.success else None
     if result.success:
         if request is not None:
             _save_validated_knowledge(db, request, decision)
@@ -438,6 +619,105 @@ def list_interaction_requests(db: Session, *, status: str | None = None,
         query.order_by(GuiInteractionRequest.created_at.desc()).limit(limit)
     ).all()
     return [interaction_request_out(row) for row in rows]
+
+
+def gui_action_knowledge_out(row: GuiActionKnowledge) -> dict:
+    context = _read_json(row.context_json)
+    return {
+        "fingerprint": row.fingerprint,
+        "installer_identity": context.get("installer_identity", {}),
+        "action": _read_json(row.action_json),
+        "validation_status": row.validation_status,
+        "success_count": row.success_count,
+        "failure_count": row.failure_count,
+        "created_at": row.created_at.isoformat(),
+        "last_used_at": row.last_used_at.isoformat() if row.last_used_at else None,
+        "valid_until": row.valid_until.isoformat() if row.valid_until else None,
+    }
+
+
+def list_gui_action_knowledge(db: Session, *, limit: int = 100,
+                              offset: int = 0, search: str | None = None) -> dict:
+    conditions = []
+    if search and search.strip():
+        pattern = f"%{search.strip()}%"
+        conditions.append(or_(
+            GuiActionKnowledge.fingerprint.ilike(pattern),
+            GuiActionKnowledge.context_json.ilike(pattern),
+            GuiActionKnowledge.action_json.ilike(pattern),
+        ))
+    filtered = select(func.count()).select_from(GuiActionKnowledge).where(*conditions)
+    total = db.scalar(filtered) or 0
+    all_total = db.scalar(select(func.count()).select_from(GuiActionKnowledge)) or 0
+    query = select(GuiActionKnowledge).where(*conditions)
+    rows = db.scalars(
+        query
+        .order_by(func.coalesce(
+            GuiActionKnowledge.last_used_at, GuiActionKnowledge.created_at).desc())
+        .offset(offset)
+        .limit(limit)
+    ).all()
+    return {
+        "items": [gui_action_knowledge_out(row) for row in rows],
+        "total": total,
+        "all_total": all_total,
+    }
+
+
+def update_gui_action_knowledge(
+        db: Session, fingerprint: str,
+        update: GuiActionKnowledgeUpdateIn) -> dict:
+    row = db.scalar(select(GuiActionKnowledge).where(
+        GuiActionKnowledge.fingerprint == fingerprint,
+    ).with_for_update())
+    if row is None:
+        raise HTTPException(status_code=404, detail={
+            "code": "gui_cache_entry_not_found",
+            "message": "Saved installer interaction not found.",
+        })
+    if update.ui_signature != fingerprint:
+        raise HTTPException(status_code=409, detail={
+            "code": "gui_cache_signature_mismatch",
+            "message": "The edited decision must keep this entry's screen signature.",
+        })
+
+    request = db.scalar(select(GuiInteractionRequest).where(
+        GuiInteractionRequest.fingerprint == fingerprint,
+        GuiInteractionRequest.status == "VALIDATED",
+    ).order_by(GuiInteractionRequest.created_at.desc()).limit(1))
+    snapshot = _read_json(request.snapshot_json) if request is not None else {}
+    action = update.model_dump(mode="json")
+    if not _valid_cached_response(snapshot, fingerprint, action):
+        raise HTTPException(status_code=422, detail={
+            "code": "gui_cache_decision_invalid",
+            "message": "The edited actions do not match a validated capture for this screen.",
+        })
+
+    row.action_json = json.dumps(action, separators=(",", ":"), sort_keys=True)
+    row.validation_status = "VALID"
+    row.valid_until = None
+    db.flush()
+    return gui_action_knowledge_out(row)
+
+
+def delete_gui_action_knowledge(db: Session, fingerprint: str) -> None:
+    row = db.scalar(select(GuiActionKnowledge).where(
+        GuiActionKnowledge.fingerprint == fingerprint,
+    ).with_for_update())
+    if row is None:
+        raise HTTPException(status_code=404, detail={
+            "code": "gui_cache_entry_not_found",
+            "message": "Saved installer interaction not found.",
+        })
+    db.delete(row)
+
+
+def clear_gui_action_knowledge(db: Session) -> int:
+    rows = db.scalars(select(GuiActionKnowledge).with_for_update()).all()
+    count = len(rows)
+    for row in rows:
+        db.delete(row)
+    return count
 
 
 def pending_actions_for_device(db: Session, device_id: UUID) -> list[dict]:

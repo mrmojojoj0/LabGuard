@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Loading, Panel, PanelTitle, QueryError } from "../../components/ui";
 import { useToast } from "../../components/Toast";
-import type { SoftwareCatalogPackage, WingetDiscoveryResult } from "../../lib/types";
+import type { FileUploadRecord, SoftwareCatalogPackage, WingetDiscoveryResult } from "../../lib/types";
 import { filesApi } from "../files/api";
 import { softwareApi } from "./api";
 import { displayJobProgressMessage } from "./jobProgress";
@@ -10,9 +10,23 @@ import { displayJobProgressMessage } from "./jobProgress";
 type Selection =
   | { kind: "WINGET"; pkg: WingetDiscoveryResult }
   | { kind: "CHOCO"; pkg: SoftwareCatalogPackage }
-  | { kind: "GUI"; file: File };
+  | { kind: "GUI_NEW"; file: File }
+  | { kind: "GUI_UPLOADED"; file: FileUploadRecord };
 
 const inputClass = "h-9 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[10px] text-[var(--color-foreground)]";
+const GUI_INSTALLER_EXTENSION = /\.(exe|msi|msix)$/i;
+
+function formatFileSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ["KB", "MB", "GB"];
+  let size = bytes / 1024;
+  let unit = 0;
+  while (size >= 1024 && unit < units.length - 1) {
+    size /= 1024;
+    unit++;
+  }
+  return `${size.toFixed(1)} ${units[unit]}`;
+}
 
 export function DeviceSoftwareInstaller({ deviceId }: { deviceId: string }) {
   const toast = useToast();
@@ -43,6 +57,11 @@ export function DeviceSoftwareInstaller({ deviceId }: { deviceId: string }) {
     queryFn: () => softwareApi.jobs(deviceId),
     refetchInterval: 3000,
   });
+  const uploadedFiles = useQuery({ queryKey: ["files"], queryFn: filesApi.list });
+  const availableInstallers = (uploadedFiles.data ?? []).filter((file) =>
+    file.status === "UPLOADED"
+    && GUI_INSTALLER_EXTENSION.test(file.original_filename)
+    && Date.parse(file.expires_at) > Date.now());
   const createJob = useMutation({
     mutationFn: async () => {
       if (!selection) throw new Error("Choose an installer first.");
@@ -51,7 +70,7 @@ export function DeviceSoftwareInstaller({ deviceId }: { deviceId: string }) {
         source: "winget", installation_scope: scope,
         ...(selection.pkg.version ? { version: selection.pkg.version } : {}),
       });
-      if (selection.kind === "GUI") {
+      if (selection.kind === "GUI_NEW") {
         const [upload] = await filesApi.upload([selection.file], () => {});
         if (!upload || upload.status !== "UPLOADED" || !upload.id) {
           throw new Error(upload?.message ?? upload?.error_code ?? "Installer upload did not complete.");
@@ -60,6 +79,9 @@ export function DeviceSoftwareInstaller({ deviceId }: { deviceId: string }) {
           action: "INSTALL", installer_file_id: upload.id, installation_scope: "MACHINE",
         });
       }
+      if (selection.kind === "GUI_UPLOADED") return softwareApi.createJob(deviceId, {
+        action: "INSTALL", installer_file_id: selection.file.id, installation_scope: "MACHINE",
+      });
       return softwareApi.createJob(deviceId, { action: "INSTALL", catalog_package_id: selection.pkg.id,
         installation_scope: "MACHINE" });
     },
@@ -69,8 +91,12 @@ export function DeviceSoftwareInstaller({ deviceId }: { deviceId: string }) {
       setSelection(null);
       toast("Installation queued for this device.");
       void qc.invalidateQueries({ queryKey: ["software-jobs", deviceId] });
+      void qc.invalidateQueries({ queryKey: ["files"] });
     },
-    onError: (error: Error) => toast(`Installation was not queued. ${error.message}`, "error"),
+    onError: (error: Error) => {
+      void qc.invalidateQueries({ queryKey: ["files"] });
+      toast(`Installation was not queued. ${error.message}`, "error");
+    },
   });
   const submittedJob = jobs.data?.items.find((job) => job.id === submittedJobId);
 
@@ -108,15 +134,29 @@ export function DeviceSoftwareInstaller({ deviceId }: { deviceId: string }) {
         </div>)}
       </div> : <p className="text-[9px] text-[var(--color-muted)]">No approved Chocolatey packages are available.</p>}
       <div className="mt-4 border-t border-[var(--color-border)] pt-3">
-        <p className="mb-2 text-[10px] font-semibold text-[var(--color-foreground)]">Run an uploaded GUI installer</p>
-        <p className="mb-2 text-[9px] text-[var(--color-muted)]">EXE, MSI, or MSIX only. The installer opens visibly on the device; GUI uninstall is not supported.</p>
+        <p className="mb-2 text-[10px] font-semibold text-[var(--color-foreground)]">Run a GUI installer</p>
+        <p className="mb-2 text-[9px] text-[var(--color-muted)]">Choose a new installer from this computer or reuse an uploaded EXE, MSI, or MSIX. The installer opens visibly on the device; GUI uninstall is not supported.</p>
         <input ref={guiInstallerInput} className="hidden" type="file" accept=".exe,.msi,.msix"
           onChange={(event) => {
             const file = event.currentTarget.files?.[0];
             event.currentTarget.value = "";
-            if (file) setSelection({ kind: "GUI", file });
+            if (file) setSelection({ kind: "GUI_NEW", file });
           }} />
-        <Button onClick={() => guiInstallerInput.current?.click()}>Choose installer file</Button>
+        <Button onClick={() => guiInstallerInput.current?.click()}>Choose new installer</Button>
+        <div className="mt-3 border-t border-[var(--color-border)] pt-3">
+          <p className="mb-2 text-[10px] font-semibold text-[var(--color-foreground)]">Previously uploaded installers</p>
+          {uploadedFiles.isError && <QueryError error={uploadedFiles.error} />}
+          {uploadedFiles.isLoading ? <Loading label="Loading uploaded installers…" /> : availableInstallers.length ?
+            <div className="max-h-52 divide-y divide-[var(--color-border)] overflow-y-auto">
+              {availableInstallers.map((file) => <div className="flex flex-wrap items-center justify-between gap-2 py-2" key={file.id}>
+                <span className="min-w-0 text-[10px] text-[var(--color-foreground)]">
+                  <span className="block truncate" title={file.original_filename}>{file.original_filename}</span>
+                  <span className="text-[9px] text-[var(--color-muted)]">{formatFileSize(file.file_size)} · uploaded {new Date(file.uploaded_at).toLocaleString()}</span>
+                </span>
+                <Button onClick={() => setSelection({ kind: "GUI_UPLOADED", file })}>Use this file</Button>
+              </div>)}
+            </div> : !uploadedFiles.isError && <p className="text-[9px] text-[var(--color-muted)]">No unexpired GUI installer uploads are available.</p>}
+        </div>
       </div>
     </Panel>
     <Panel className="mb-4">
@@ -133,8 +173,10 @@ export function DeviceSoftwareInstaller({ deviceId }: { deviceId: string }) {
     {selection && <div className="fixed inset-0 z-[100] grid place-items-center bg-slate-950/45 p-4" role="presentation">
       <section className="w-full max-w-lg rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-2xl" role="alertdialog" aria-modal="true" aria-labelledby="device-install-title">
         <h2 id="device-install-title" className="text-lg font-bold text-[var(--color-foreground)]">Confirm installation</h2>
+        {selection.kind === "GUI_NEW" && <p className="mt-2 text-[10px] text-[var(--color-muted)]">This installer will be uploaded before it is sent to the device.</p>}
+        {selection.kind === "GUI_UPLOADED" && <p className="mt-2 text-[10px] text-[var(--color-muted)]">This existing upload will be reused; it will not be uploaded again.</p>}
         {selection.kind === "WINGET" && details.isLoading ? <Loading label="Verifying exact WinGet package?" /> : selection.kind === "WINGET" && details.isError ? <QueryError error={details.error} /> : <>
-          <p className="my-3 text-[11px] text-[var(--color-muted)]">{selection.kind === "WINGET" ? `${details.data?.display_name} · ${selection.pkg.package_id} · ${selection.pkg.version || details.data?.version || "latest"}` : selection.kind === "CHOCO" ? `${selection.pkg.display_name} · ${selection.pkg.package_id} · ${selection.pkg.version_policy}` : `${selection.file.name} · uploaded installer`}</p>
+          <p className="my-3 text-[11px] text-[var(--color-muted)]">{selection.kind === "WINGET" ? `${details.data?.display_name} · ${selection.pkg.package_id} · ${selection.pkg.version || details.data?.version || "latest"}` : selection.kind === "CHOCO" ? `${selection.pkg.display_name} · ${selection.pkg.package_id} · ${selection.pkg.version_policy}` : selection.kind === "GUI_NEW" ? `${selection.file.name} · new installer upload` : `${selection.file.original_filename} · previously uploaded installer`}</p>
           {selection.kind === "WINGET" ? <label className="text-[10px] text-[var(--color-muted)]">Installation scope <select aria-label="Device installation scope" className={`${inputClass} ml-2`} value={scope} onChange={(event) => setScope(event.target.value as "MACHINE" | "USER")}><option value="MACHINE">Machine</option><option value="USER">Current user (foreground agent only)</option></select></label> : <p className="text-[10px] text-[var(--color-muted)]">GUI installers run in the current interactive Windows session.</p>}
         </>}
         {createJob.isError && <div role="alert" className="mt-3 text-[10px] text-red-700">{createJob.error.message}</div>}

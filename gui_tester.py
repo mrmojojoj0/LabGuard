@@ -20,6 +20,16 @@ import threading
 from typing import Any
 
 
+_CLIENT_SOURCE = Path(__file__).resolve().parent / "labguard-client" / "src"
+if _CLIENT_SOURCE.is_dir() and str(_CLIENT_SOURCE) not in sys.path:
+    sys.path.insert(0, str(_CLIENT_SOURCE))
+
+from labguard_client.features.software.gui_automation import (  # noqa: E402
+    _native_inno_toggle_state as _client_native_toggle_state,
+    _selection_state as _client_selection_state,
+)
+
+
 DEFAULT_OUTPUT = Path(__file__).with_name("gui_components.json")
 REPORT_FORMAT = "labguard.gui-capture"
 REPORT_SCHEMA_VERSION = 1
@@ -111,10 +121,26 @@ def _checkable_kind(control: Any) -> str | None:
 def _selection_state(control: Any) -> str | None:
     kind = _checkable_kind(control)
 
+    # Keep the diagnostic tester's checkbox/radio values identical to the
+    # production client. In particular, do not treat SelectionItem as a
+    # checkbox state source: some installer providers report it inverted.
+    if kind in {"checkbox", "radio"}:
+        control_type = "CheckBox" if kind == "checkbox" else "RadioButton"
+        return _client_selection_state(control, control_type)
+
+    # TogglePattern is authoritative for toggle buttons; SelectionItem is for
+    # controls whose role is selection rather than a checkbox/radio toggle.
+    if kind == "toggle":
+        toggle_value = _pattern_value(control, "iface_toggle", "CurrentToggleState")
+        if toggle_value is None:
+            toggle_value = _call_or_value(control, "get_toggle_state")
+        if toggle_value is not None:
+            return _toggle_state(toggle_value, kind)
+
     # UI Automation's SelectionItem pattern gives radio buttons their native
     # selected/not-selected state.
     selected = _pattern_value(control, "iface_selection_item", "CurrentIsSelected")
-    if selected is None and kind == "radio":
+    if selected is None:
         selected = _call_or_value(control, "is_selected")
     if selected is not None:
         state = _bool_state(selected, "selected", "not selected")
@@ -143,6 +169,35 @@ def _selection_state(control: Any) -> str | None:
                 return state
         return "unknown"
     return None
+
+
+def _json_scalar(value: Any) -> str | int | float | bool | None:
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    try:
+        scalar = value.value
+    except Exception:
+        scalar = None
+    if scalar is None or isinstance(scalar, (str, int, float, bool)):
+        return scalar
+    return repr(value)[:200]
+
+
+def _selection_state_diagnostics(control: Any, kind: str) -> dict[str, Any]:
+    """Preserve raw state providers to diagnose custom installer controls."""
+    return {
+        "legacy_accessible_current_state": _json_scalar(
+            _pattern_value(control, "iface_legacy_iaccessible", "CurrentState")
+        ),
+        "uia_toggle_current_state": _json_scalar(
+            _pattern_value(control, "iface_toggle", "CurrentToggleState")
+        ),
+        "uia_selection_item_is_selected": _json_scalar(
+            _pattern_value(control, "iface_selection_item", "CurrentIsSelected")
+        ),
+        "win32_check_state": _json_scalar(_call_or_value(control, "get_check_state")),
+        "native_bm_getcheck": _client_native_toggle_state(control, kind),
+    }
 
 
 def _control_record(control: Any) -> dict[str, Any]:
@@ -186,7 +241,7 @@ def _control_record(control: Any) -> dict[str, Any]:
         enabled = "unknown"
 
     control_type = _element_info(control, "control_type", "Unknown") or "Unknown"
-    return {
+    record = {
         "type": control_type,
         "name": _clean(name),
         "text": _clean(text),
@@ -198,6 +253,10 @@ def _control_record(control: Any) -> dict[str, Any]:
         "visible": visible,
         "enabled": enabled,
     }
+    kind = _checkable_kind(control)
+    if kind in {"checkbox", "radio"}:
+        record["selection_state_diagnostics"] = _selection_state_diagnostics(control, kind)
+    return record
 
 
 def _window_title(window: Any) -> str:

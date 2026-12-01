@@ -27,7 +27,7 @@ from labguard_server.core.schemas import FileUploadOut, FileDeliveryCreate, File
 from labguard_server.core.schemas import FileDeliveryResultIn
 from labguard_server.core.schemas import ExamCreate
 from labguard_server.core.schemas import LabCameraCreate, LabCameraPatch
-from labguard_server.core.schemas import GuiInteractionDecisionIn
+from labguard_server.core.schemas import GuiActionKnowledgeUpdateIn, GuiInteractionDecisionIn
 from labguard_server.core.security import csrf_protected, digest, require_role
 from labguard_server.core.services import (approve_device, audit, authenticate, create_enrollment_code, create_room,
                                       create_device_challenge, delete_device, issue_device_ticket, save_layout, submit_enrollment,
@@ -74,7 +74,10 @@ from labguard_server.features.files.deliveries import (create_deliveries,
     dispatch_deliveries, dispatch_pending_deliveries, download_delivery, list_deliveries,
     record_delivery_result)
 from labguard_server.features.software.gui_interactions import (
-    interaction_request_out, list_interaction_requests, submit_decision,
+    clear_gui_action_knowledge, delete_gui_action_knowledge,
+    interaction_request_out, list_gui_action_knowledge,
+    list_interaction_requests,
+    submit_decision, update_gui_action_knowledge,
 )
 
 router = APIRouter(prefix="/api/v1")
@@ -1012,6 +1015,56 @@ async def submit_gui_interaction_decision(
         "status": row.status,
     })
     return {**interaction_request_out(row), "dispatched": dispatched}
+
+
+@router.get("/software/gui/cache")
+def get_gui_action_cache(
+        limit: int = Query(default=100, ge=1, le=500),
+        offset: int = Query(default=0, ge=0),
+        search: str | None = Query(default=None, max_length=200),
+        _admin=Depends(require_role("VIEWER")),
+        db: Session = Depends(get_db)):
+    return list_gui_action_knowledge(db, limit=limit, offset=offset, search=search)
+
+
+@router.put("/software/gui/cache/{fingerprint}")
+def edit_gui_action_cache(
+        fingerprint: str = Path(pattern=r"^[0-9a-f]{64}$"),
+        body: GuiActionKnowledgeUpdateIn = ...,
+        admin=Depends(require_role("LAB_ADMIN", csrf=True)),
+        db: Session = Depends(get_db)):
+    row = update_gui_action_knowledge(db, fingerprint, body)
+    audit(db, admin.id, "software.gui_cache_edited", "gui_action_knowledge",
+          fingerprint, {
+              "action_count": sum(
+                  item.action != "none" for item in body.interaction_sequence),
+              "expected_transition": body.expected_transition,
+          })
+    db.commit()
+    return row
+
+
+@router.delete("/software/gui/cache/{fingerprint}")
+def remove_gui_action_cache(
+        fingerprint: str = Path(pattern=r"^[0-9a-f]{64}$"),
+        admin=Depends(require_role("LAB_ADMIN", csrf=True)),
+        db: Session = Depends(get_db)):
+    delete_gui_action_knowledge(db, fingerprint)
+    audit(db, admin.id, "software.gui_cache_entry_deleted", "gui_action_knowledge",
+          fingerprint)
+    db.commit()
+    return {"deleted": 1}
+
+
+@router.delete("/software/gui/cache")
+def clear_gui_action_cache(
+        admin=Depends(require_role("LAB_ADMIN", csrf=True)),
+        db: Session = Depends(get_db)):
+    deleted = clear_gui_action_knowledge(db)
+    audit(db, admin.id, "software.gui_cache_cleared", "gui_action_knowledge", "all",
+          {"deleted": deleted})
+    db.commit()
+    return {"deleted": deleted}
 
 
 @router.post("/devices/{device_id}/software/jobs", status_code=202)
