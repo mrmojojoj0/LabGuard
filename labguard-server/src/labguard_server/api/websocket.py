@@ -173,6 +173,19 @@ async def send_software_job_offer(application, device_id: UUID, payload: dict) -
         return False
 
 
+async def send_software_job_cancel(application, device_id: UUID, job_id: UUID) -> bool:
+    websocket = application.state.active_devices.get(device_id)
+    if websocket is None:
+        return False
+    try:
+        await _send(websocket, device_id, "server.software_job.cancel", {
+            "job_id": str(job_id),
+        })
+        return True
+    except (RuntimeError, WebSocketDisconnect):
+        return False
+
+
 async def send_gui_action(application, device_id: UUID, payload: dict) -> bool:
     websocket = application.state.active_devices.get(device_id)
     if websocket is None:

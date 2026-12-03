@@ -235,15 +235,18 @@ function InstallerRequestWindow({
   onIgnore: () => void;
   onApprove: () => void;
 }) {
-  const title = request.snapshot.window_title || request.snapshot.title || request.installer_identity.filename;
-  const productName = readableProductName(title, request.installer_identity.filename);
+  const fallbackName = request.installer_identity.display_name
+    || request.installer_identity.filename || "Selected software";
+  const operationLabel = request.installer_identity.operation === "UNINSTALL" ? "uninstaller" : "installer";
+  const title = request.snapshot.window_title || request.snapshot.title || fallbackName;
+  const productName = readableProductName(title, fallbackName);
   const visibleEntries = entries.filter(({ component }) => isVisible(component));
   const contentTexts = visibleEntries
     .filter(({ component }) => component.type === "Text")
     .map(({ component }) => componentLabel(component))
     .filter((text, index, all) => text && text !== title && all.indexOf(text) === index);
   const heading = contentTexts[0] || title;
-  const description = contentTexts[1] || "Captured installer screen preview.";
+  const description = contentTexts[1] || `Captured ${operationLabel} screen preview.`;
   const detailTexts = contentTexts.slice(2);
   const docs = visibleEntries.filter(({ component }) => component.type === "Document");
   const edits = visibleEntries.filter(({ component }) => component.type === "Edit");
@@ -597,7 +600,7 @@ export function GuiInteractionInbox() {
           ? "Installer decision sent to the device."
           : "Decision saved; it will be delivered when the device reconnects.");
     },
-    onError: (error: Error) => toast(`Could not submit installer decision. ${error.message}`, "error"),
+    onError: (error: Error) => toast(`Could not submit software decision. ${error.message}`, "error"),
   });
 
   const updateChoice = (
@@ -629,9 +632,9 @@ export function GuiInteractionInbox() {
     <Panel className="mb-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <PanelTitle>Installer interaction requests</PanelTitle>
+          <PanelTitle>Software interaction requests</PanelTitle>
           <p className="mb-0 mt-1 text-[10px] text-[var(--color-muted)]">
-            Review the captured installer window and select controls in the page itself. State changes run first; one button click runs last.
+            Review the captured installer or uninstaller window and select controls in the page itself. State changes run first; one button click runs last.
           </p>
         </div>
         <Button className="gap-2" onClick={() => void requests.refetch()} disabled={requests.isFetching}>
@@ -639,9 +642,9 @@ export function GuiInteractionInbox() {
         </Button>
       </div>
       {requests.isError && <div className="mt-3"><QueryError error={requests.error} /></div>}
-      {requests.isLoading ? <Loading label="Loading pending installer requests..." /> : null}
+      {requests.isLoading ? <Loading label="Loading pending software requests..." /> : null}
       {requests.data?.items.length === 0 && (
-        <p className="mb-0 mt-3 text-[10px] text-[var(--color-muted)]">No installer decisions are waiting.</p>
+        <p className="mb-0 mt-3 text-[10px] text-[var(--color-muted)]">No software decisions are waiting.</p>
       )}
       <div className="mt-3 space-y-4">
         {requests.data?.items.map((request) => {

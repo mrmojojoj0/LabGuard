@@ -9,6 +9,7 @@ import { canManageLabs } from "../auth/api";
 import type { SoftwareCatalogPackage } from "../../lib/types";
 import { softwareApi } from "./api";
 import { displayJobProgressMessage } from "./jobProgress";
+import { SoftwareJobCancelButton } from "./SoftwareJobCancelButton";
 
 type Selection = { action: "INSTALL"; pkg: SoftwareCatalogPackage };
 const selectClass = "h-9 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[10px] text-[var(--color-foreground)]";
@@ -136,14 +137,15 @@ export function SoftwareManagementControls({ id }: { id: string }) {
       {jobs.isError && <QueryError error={jobs.error} />}
       {jobs.isLoading ? <Loading label="Loading software jobs…" /> : !jobs.data?.items.length ?
         <p className="pt-3 text-[10px] text-[var(--color-muted)]">No software jobs for this device.</p> :
-        <div className="overflow-x-auto"><table className="mt-3 w-full min-w-[620px] text-left text-[10px]">
-          <thead><tr className="border-b border-[var(--color-border)] text-[var(--color-muted)]">{["Application", "Action", "Status", "Progress", "Started", "Result"].map((field) => <th className="px-2 py-2" key={field}>{field}</th>)}</tr></thead>
+        <div className="overflow-x-auto"><table className="mt-3 w-full min-w-[680px] text-left text-[10px]">
+          <thead><tr className="border-b border-[var(--color-border)] text-[var(--color-muted)]">{["Application", "Action", "Status", "Progress", "Started", "Result", ""].map((field, index) => <th className="px-2 py-2" key={field || index}>{field}</th>)}</tr></thead>
           <tbody>{jobs.data.items.map((job) => <tr className="border-b border-[var(--color-border)] last:border-0" key={job.id}>
             <td className="px-2 py-3 font-semibold text-[var(--color-foreground)]">{approved.find((pkg) => pkg.id === job.catalog_package_id)?.display_name ?? job.package_id}</td>
             <td className="px-2 py-3 text-[var(--color-muted)]">{job.action}</td><td className="px-2 py-3 text-[var(--color-foreground)]">{job.status}</td>
             <td className="px-2 py-3 text-[var(--color-muted)]">{job.progress_percent}% {displayJobProgressMessage(job.status, job.progress_message)}</td>
             <td className="px-2 py-3 text-[var(--color-muted)]">{job.started_at ? new Date(job.started_at).toLocaleString() : "—"}</td>
             <td className="px-2 py-3 text-[var(--color-muted)]">{job.error_message || job.result_summary || job.result_code || "—"}</td>
+            <td className="px-2 py-3"><SoftwareJobCancelButton job={job} canCancel={canManage} /></td>
           </tr>)}</tbody>
         </table></div>}
     </Panel>

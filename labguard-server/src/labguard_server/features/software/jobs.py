@@ -70,6 +70,29 @@ def clear_terminal_software_jobs(db: Session, *, device_id: UUID | None = None) 
     return max(0, result.rowcount or 0)
 
 
+def cancel_software_job(db: Session, job_id: UUID) -> SoftwareJob:
+    job = db.scalar(select(SoftwareJob).where(
+        SoftwareJob.id == job_id,
+    ).with_for_update())
+    if job is None:
+        raise HTTPException(status_code=404, detail={
+            "code": "not_found", "message": "Software job not found",
+        })
+    if job.status not in ACTIVE_JOB_STATES:
+        raise HTTPException(status_code=409, detail={
+            "code": "software_job_not_active",
+            "message": "Only pending, dispatched, or running software jobs can be cancelled.",
+        })
+    job.status = "CANCELLED"
+    job.completed_at = now_utc()
+    job.progress_message = "Cancellation requested"
+    job.result_code = "cancelled_by_admin"
+    job.result_summary = "Cancellation was requested by an administrator."
+    job.error_message = "Software operation cancelled."
+    db.flush()
+    return job
+
+
 def create_software_job(db: Session, device_id: UUID, requested_by: UUID, body: SoftwareJobCreate,
                         *, choco_source_configured: bool, direct_winget: dict | None = None,
                         live_inventory_item=None) -> SoftwareJob:
@@ -83,6 +106,7 @@ def create_software_job(db: Session, device_id: UUID, requested_by: UUID, body: 
     version = None
     inventory_item = None
     installer_upload = None
+    gui_target = None
     if body.action == "INSTALL":
         if package is not None:
             if not package.approved:
@@ -147,8 +171,22 @@ def create_software_job(db: Session, device_id: UUID, requested_by: UUID, body: 
                 or inventory_item.get("device_id") != str(device_id)):
             raise HTTPException(status_code=409, detail={"code": "installation_unavailable", "message": "The selected installation is no longer present on this device"})
         if inventory_item["source"] == "WINDOWS_REGISTRY":
-            raise HTTPException(status_code=410, detail={"code": "gui_automation_deprecated",
-                "message": "GUI application uninstallation is temporarily disabled."})
+            if (inventory_item.get("uninstaller_type") not in {"MSI", "EXE"}
+                    or inventory_item.get("installation_scope") not in {"MACHINE", "USER"}):
+                raise HTTPException(status_code=409, detail={"code": "uninstall_unsupported",
+                    "message": "This registry entry has no supported interactive uninstaller."})
+            manager = "GUI"
+            package_id = inventory_item["entry_key"]
+            source = "REGISTRY_GUI"
+            gui_target = {
+                "entry_key": inventory_item["entry_key"],
+                "name": inventory_item["name"],
+                "publisher": inventory_item.get("publisher"),
+                "version": inventory_item.get("version"),
+                "architecture": inventory_item["architecture"],
+                "installation_scope": inventory_item["installation_scope"],
+                "uninstaller_type": inventory_item["uninstaller_type"],
+            }
         elif inventory_item["source"] not in {"WINGET", "CHOCO"} or not inventory_item.get("package_id") or not PACKAGE_ID_RE.fullmatch(inventory_item["package_id"]):
             raise HTTPException(status_code=409, detail={"code": "uninstall_unsupported", "message": "This inventory entry does not have a safely validated package identity"})
         else:
@@ -156,7 +194,7 @@ def create_software_job(db: Session, device_id: UUID, requested_by: UUID, body: 
             package_id = inventory_item["package_id"]
             source = "WINGET_COMMUNITY" if manager == "WINGET" else "CHOCO_CONFIGURED"
         installation_scope = inventory_item["installation_scope"]
-        if (manager == "WINGET" and installation_scope not in {"MACHINE", "USER"}
+        if (manager in {"WINGET", "GUI"} and installation_scope not in {"MACHINE", "USER"}
                 or manager == "CHOCO" and installation_scope != "MACHINE"):
             raise HTTPException(status_code=409, detail={"code": "uninstall_unsupported", "message": "This installed scope is not supported by the package manager"})
         if package is not None:
@@ -184,6 +222,8 @@ def create_software_job(db: Session, device_id: UUID, requested_by: UUID, body: 
         installation_scope=inventory_item["installation_scope"] if inventory_item else body.installation_scope,
         source=source, status="PENDING", progress_percent=0,
         expires_at=now + timedelta(seconds=body.expires_in_seconds),
+        gui_target_json=json.dumps(gui_target, separators=(",", ":"), sort_keys=True)
+            if gui_target is not None else None,
     )
     db.add(job)
     db.flush()
@@ -247,14 +287,16 @@ def record_software_job_event(db: Session, device_id: UUID, sequence: int, event
         if job.status != "RUNNING":
             db.commit()
             return {"accepted": False, "reason": "invalid_job_state", "status": job.status}, False
-        job.status = "SUCCEEDED" if payload.result_code in {"verified_success", "ui_completed"} else "FAILED"
+        job.status = "SUCCEEDED" if payload.result_code in {
+            "verified_success", "verified_success_reboot_required", "ui_completed",
+        } else "FAILED"
         job.completed_at = now
         job.progress_percent = 100 if job.status == "SUCCEEDED" else job.progress_percent
         job.result_code = payload.result_code
         job.result_summary = payload.result_summary
         job.error_message = payload.error_message
     elif event_type == "client.job.failed":
-        if job.status != "RUNNING":
+        if job.status not in {"DISPATCHED", "RUNNING"}:
             db.commit()
             return {"accepted": False, "reason": "invalid_job_state", "status": job.status}, False
         job.status = "FAILED"
@@ -301,23 +343,45 @@ def job_offer_payload(job: SoftwareJob, application, db: Session | None = None) 
         "timeout_seconds": settings.software_job_max_runtime_seconds,
     }
     if job.package_manager == "GUI":
-        upload = db.get(FileUpload, job.installer_file_id) if db and job.installer_file_id else None
-        if upload is None or not upload.sha256:
-            raise HTTPException(status_code=409, detail={
-                "code": "installer_file_unavailable",
-                "message": "The installer file is no longer available.",
+        if job.action == "INSTALL":
+            upload = db.get(FileUpload, job.installer_file_id) if db and job.installer_file_id else None
+            if upload is None or not upload.sha256:
+                raise HTTPException(status_code=409, detail={
+                    "code": "installer_file_unavailable",
+                    "message": "The installer file is no longer available.",
+                })
+            package = db.get(SoftwareCatalogPackage, job.catalog_package_id) if db and job.catalog_package_id else None
+            identity = {
+                "display_name": package.display_name if package else Path(upload.original_filename).stem[:256],
+                "publisher": package.publisher if package else None,
+                "verify_inventory": package is not None,
+            }
+            payload.update({
+                "installer_filename": upload.original_filename,
+                "installer_sha256": upload.sha256,
+                "gui_package_identity": identity,
             })
-        package = db.get(SoftwareCatalogPackage, job.catalog_package_id) if db and job.catalog_package_id else None
-        identity = {
-            "display_name": package.display_name if package else Path(upload.original_filename).stem[:256],
-            "publisher": package.publisher if package else None,
-            "verify_inventory": package is not None,
-        }
-        payload.update({
-            "installer_filename": upload.original_filename,
-            "installer_sha256": upload.sha256,
-            "gui_package_identity": identity,
-        })
+        else:
+            target = json.loads(job.gui_target_json) if job.gui_target_json else None
+            if not isinstance(target, dict) or target.get("entry_key") != job.package_id:
+                raise HTTPException(status_code=409, detail={
+                    "code": "registry_uninstall_target_unavailable",
+                    "message": "The selected registry uninstall target is unavailable.",
+                })
+            payload.update({
+                "gui_package_identity": {
+                    "operation": "UNINSTALL",
+                    "package_id": job.package_id,
+                    "entry_key": target["entry_key"],
+                    "display_name": target["name"],
+                    "publisher": target.get("publisher"),
+                    "version": target.get("version"),
+                    "architecture": target["architecture"],
+                    "installation_scope": target["installation_scope"],
+                    "uninstaller_type": target["uninstaller_type"],
+                },
+                "gui_target": target,
+            })
     return payload
 
 
@@ -326,7 +390,7 @@ async def dispatch_software_job(application, job_id: UUID) -> bool:
         job = db.scalar(select(SoftwareJob).where(SoftwareJob.id == job_id).with_for_update())
         if job is None or job.status in TERMINAL_JOB_STATES:
             return False
-        if job.package_manager == "GUI":
+        if job.package_manager == "GUI" and job.action == "INSTALL":
             delivery = db.scalar(select(FileDelivery).where(
                 FileDelivery.software_job_id == job.id,
             ).with_for_update())

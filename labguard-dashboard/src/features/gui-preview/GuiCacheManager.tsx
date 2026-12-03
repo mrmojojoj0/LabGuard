@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Database, Pencil, RotateCcw, Save, Search, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Database, Pencil, RotateCcw, Save, Search, Trash2, X } from "lucide-react";
 import { Button, Loading, Panel, PanelTitle, QueryError } from "../../components/ui";
 import { useToast } from "../../components/Toast";
 import { useAuth } from "../auth/AuthProvider";
@@ -100,6 +100,8 @@ function GuiCacheEntryCard({
   const sequence = editing && draft ? draft.interaction_sequence : cacheSequence(entry);
   const transition = editing && draft ? draft.expected_transition : entry.action?.expected_transition === true;
   const hasButtonClick = sequence.some((action) => action.control_type === "Button" && action.action === "click");
+  const [expanded, setExpanded] = useState(false);
+  const detailsExpanded = expanded || editing;
 
   const changeAction = (index: number, action: GuiCacheAction["action"]) => {
     if (!draft) return;
@@ -136,37 +138,58 @@ function GuiCacheEntryCard({
               {entry.validation_status}
             </span>
           </div>
-          <p className="mb-1 mt-1 break-all text-[9px] text-[var(--color-muted)]">
-            {identity.package_id || "Package ID unavailable"}{identity.version ? ` · ${identity.version}` : ""}
-            {identity.filename ? ` · ${identity.filename}` : ""}
-          </p>
-          <code className="block break-all text-[8px] text-[var(--color-muted)]">{entry.fingerprint}</code>
-          <p className="mb-0 mt-1 text-[8px] text-[var(--color-muted)]">
-            Used {entry.success_count} times · {entry.failure_count} failures · Last used {dateLabel(entry.last_used_at)}
-          </p>
+          {detailsExpanded && (
+            <>
+              <p className="mb-1 mt-1 break-all text-[9px] text-[var(--color-muted)]">
+                {identity.package_id || "Package ID unavailable"}{identity.version ? ` · ${identity.version}` : ""}
+                {identity.filename ? ` · ${identity.filename}` : ""}
+              </p>
+              <code className="block break-all text-[8px] text-[var(--color-muted)]">{entry.fingerprint}</code>
+              <p className="mb-0 mt-1 text-[8px] text-[var(--color-muted)]">
+                Used {entry.success_count} times · {entry.failure_count} failures · Last used {dateLabel(entry.last_used_at)}
+              </p>
+            </>
+          )}
         </div>
-        {canManage && (
-          <div className="flex shrink-0 gap-2">
-            {editing ? (
-              <>
-                <Button disabled={savePending} onClick={onCancel}><X size={12} /> Cancel</Button>
-                <Button className="bg-[var(--color-primary)] text-white" disabled={savePending} onClick={onSave}>
-                  <Save size={12} /> {savePending ? "Saving…" : "Save changes"}
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button disabled={deletePending || !editable} title={!editable ? "This legacy or incomplete cache entry cannot be edited safely." : undefined} onClick={onEdit}><Pencil size={12} /> Edit</Button>
-                <Button className="border-red-200 text-red-700" disabled={deletePending} onClick={onDelete}>
-                  <Trash2 size={12} /> Delete
-                </Button>
-              </>
-            )}
-          </div>
-        )}
+        <div className="flex shrink-0 items-center gap-2">
+          {canManage && (
+            <div className="flex gap-2">
+              {editing ? (
+                <>
+                  <Button disabled={savePending} onClick={onCancel}><X size={12} /> Cancel</Button>
+                  <Button className="bg-[var(--color-primary)] text-white" disabled={savePending} onClick={onSave}>
+                    <Save size={12} /> {savePending ? "Saving…" : "Save changes"}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button disabled={deletePending || !editable} title={!editable ? "This legacy or incomplete cache entry cannot be edited safely." : undefined} onClick={onEdit}><Pencil size={12} /> Edit</Button>
+                  <Button className="border-red-200 text-red-700" disabled={deletePending} onClick={onDelete}>
+                    <Trash2 size={12} /> Delete
+                  </Button>
+                </>
+              )}
+            </div>
+          )}
+          <Button
+            type="button"
+            className="h-7 w-7 p-0 text-[var(--color-muted)]"
+            aria-label={detailsExpanded ? "Hide cache details" : "Show cache details"}
+            aria-expanded={detailsExpanded}
+            aria-controls={`cache-details-${entry.fingerprint}`}
+            disabled={editing}
+            onClick={() => setExpanded((current) => !current)}
+          >
+            {detailsExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          </Button>
+        </div>
       </div>
 
-      <div className="mt-3 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-2">
+      <div
+        id={`cache-details-${entry.fingerprint}`}
+        hidden={!detailsExpanded}
+        className="mt-3 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-2"
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <strong className="text-[9px] text-[var(--color-foreground)]">Saved control actions</strong>
           {editing && draft ? (

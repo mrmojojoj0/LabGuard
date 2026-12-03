@@ -5,10 +5,11 @@ import { Button, Empty, Loading, Panel, PanelTitle, QueryError } from "../../com
 import { useToast } from "../../components/Toast";
 import { useAuth } from "../auth/AuthProvider";
 import { canManageLabs } from "../auth/api";
-import type { SoftwareItem } from "../../lib/types";
+import type { SoftwareItem, SoftwareJob } from "../../lib/types";
 import { softwareApi } from "./api";
-import { canSafelyUninstall, InventoryUninstallAction } from "./InventoryUninstallAction";
+import { canBulkSafelyUninstall, InventoryUninstallAction } from "./InventoryUninstallAction";
 import { DeviceSoftwareInstaller } from "./DeviceSoftwareInstaller";
+import { SoftwareJobCancelButton } from "./SoftwareJobCancelButton";
 
 const TERMINAL_JOB_STATES = new Set(["SUCCEEDED", "FAILED", "CANCELLED", "EXPIRED"]);
 const ACTIVE_JOB_STATES = new Set(["PENDING", "DISPATCHED", "RUNNING"]);
@@ -22,6 +23,7 @@ export function DeviceSoftware({ id, isOnline }: { id: string; isOnline: boolean
   const [showBulkConfirm, setShowBulkConfirm] = useState(false);
   const [bulkRunning, setBulkRunning] = useState(false);
   const [bulkProgress, setBulkProgress] = useState<{ index: number; total: number; name: string } | null>(null);
+  const [activeBulkJob, setActiveBulkJob] = useState<SoftwareJob | null>(null);
   const [page, setPage] = useState(0);
   const [refreshRequestedAt, setRefreshRequestedAt] = useState<number | null>(null);
   const pageSize = 100;
@@ -58,7 +60,7 @@ export function DeviceSoftware({ id, isOnline }: { id: string; isOnline: boolean
       setPage(pageCount - 1);
     }
   }, [result.data, page, pageCount]);
-  const supportedItems = items.filter(canSafelyUninstall);
+  const supportedItems = items.filter(canBulkSafelyUninstall);
   const visibleItems = items;
   const selectedItems = visibleItems.filter((item) => selectedIds.has(item.id));
   const allSupportedSelected = supportedItems.length > 0 && supportedItems.every((item) => selectedIds.has(item.id));
@@ -68,7 +70,7 @@ export function DeviceSoftware({ id, isOnline }: { id: string; isOnline: boolean
   const toggleSelected = (item: SoftwareItem) => setSelectedIds((current) => {
     const next = new Set(current);
     if (next.has(item.id)) next.delete(item.id);
-    else if (canSafelyUninstall(item)) next.add(item.id);
+    else if (canBulkSafelyUninstall(item)) next.add(item.id);
     return next;
   });
   const toggleAllSupported = () => setSelectedIds(allSupportedSelected
@@ -103,6 +105,7 @@ export function DeviceSoftware({ id, isOnline }: { id: string; isOnline: boolean
             action: "UNINSTALL",
             inventory_item_id: item.id,
           });
+          setActiveBulkJob(created);
           const jobDeadline = Math.min(new Date(created.expires_at).getTime() + 60_000, Date.now() + 31 * 60 * 1000);
           let finishedJob: Awaited<ReturnType<typeof softwareApi.jobs>>["items"][number] | undefined;
           while (Date.now() < jobDeadline) {
@@ -116,8 +119,11 @@ export function DeviceSoftware({ id, isOnline }: { id: string; isOnline: boolean
             stoppedEarly = true;
             break;
           }
-          if (finishedJob.status !== "SUCCEEDED") failures.push(`${item.name}: ${finishedJob.error_message || finishedJob.result_code || finishedJob.status}${finishedJob.result_summary && finishedJob.result_summary !== finishedJob.error_message ? ` · ${finishedJob.result_summary}` : ""}`);
-          else completed += 1;
+          if (finishedJob.status !== "SUCCEEDED") {
+            failures.push(`${item.name}: ${finishedJob.error_message || finishedJob.result_code || finishedJob.status}${finishedJob.result_summary && finishedJob.result_summary !== finishedJob.error_message ? ` · ${finishedJob.result_summary}` : ""}`);
+            if (finishedJob.status === "CANCELLED") { stoppedEarly = true; break; }
+          } else completed += 1;
+          setActiveBulkJob(null);
         } catch (error) {
           const message = error instanceof Error ? error.message : "request failed";
           failures.push(`${item.name}: ${message}`);
@@ -127,6 +133,7 @@ export function DeviceSoftware({ id, isOnline }: { id: string; isOnline: boolean
     } finally {
       setBulkRunning(false);
       setBulkProgress(null);
+      setActiveBulkJob(null);
       setSelectedIds(new Set());
       void qc.invalidateQueries({ queryKey: ["device-software", id] });
       void qc.invalidateQueries({ queryKey: ["software-jobs", id] });
@@ -144,7 +151,7 @@ export function DeviceSoftware({ id, isOnline }: { id: string; isOnline: boolean
         <Button className="border-red-200 text-red-700" disabled={!selectedItems.length || bulkRunning} onClick={() => setShowBulkConfirm(true)}>Uninstall selected ({selectedItems.length})</Button>
         <Button disabled={refresh.isPending || bulkRunning} onClick={() => refresh.mutate()}><RefreshCw size={13} className={refresh.isPending ? "animate-spin" : ""}/>{refresh.isPending ? "Requesting…" : "Refresh inventory"}</Button>
       </div> : undefined}>Installed software</PanelTitle>
-      {bulkProgress && <div className="my-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-[10px] text-amber-900" role="status">Uninstalling {bulkProgress.index} of {bulkProgress.total}: <strong>{bulkProgress.name}</strong>. Keep this page open while the agent processes each package.</div>}
+      {bulkProgress && <div className="my-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-[10px] text-amber-900" role="status"><span>Uninstalling {bulkProgress.index} of {bulkProgress.total}: <strong>{bulkProgress.name}</strong>. Keep this page open while the agent processes each package.</span>{activeBulkJob && <SoftwareJobCancelButton job={activeBulkJob} />}</div>}
       <div className="my-3 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg bg-[var(--color-surface-subtle)] p-3 text-[10px]">
         <span><b className="text-[var(--color-foreground)]">Collection:</b> <span className="text-[var(--color-muted)]">{collection?.status ?? "Loading"}</span></span>
         <span><b className="text-[var(--color-foreground)]">Last attempt:</b> <span className="text-[var(--color-muted)]">{collection?.last_attempt_at ? new Date(collection.last_attempt_at).toLocaleString() : "Never"}</span></span>
@@ -155,7 +162,7 @@ export function DeviceSoftware({ id, isOnline }: { id: string; isOnline: boolean
       </div>
       {result.isError && <QueryError error={result.error}/>}
       {!result.isLoading && total > 0 && <div className="mb-2 flex items-center justify-between text-[10px] text-[var(--color-muted)]"><span>{visibleItems.length} entries shown on page {page + 1} of {pageCount} · {total} inventory entries</span>{pageCount > 1 && <div className="flex items-center gap-2"><Button disabled={page === 0} onClick={() => changePage(page - 1)}>Previous</Button><span>Page {page + 1} of {pageCount}</span><Button disabled={page + 1 >= pageCount} onClick={() => changePage(page + 1)}>Next</Button></div>}</div>}
-      {result.isLoading ? <Loading label="Loading device software…"/> : !visibleItems.length ? <Empty title={total ? "No inventory entries on this page" : "No installed software reported"} detail={total ? "Uninstall is available for supported WinGet and Chocolatey entries." : "The agent reports inventory after authentication and on its configured schedule."}/> : <div className="overflow-x-auto"><table className="w-full min-w-[920px] text-left text-[10px]"><thead><tr className="border-b border-[var(--color-border)] text-[var(--color-muted)]"><th className="w-9 px-2 py-2"><input aria-label="Select all supported software" type="checkbox" disabled={!supportedItems.length || bulkRunning} checked={allSupportedSelected} onChange={toggleAllSupported}/></th>{["Application", "Version", "Publisher", "Architecture", "Installed", "Scope / sources", "Action"].map((item) => <th className="px-2 py-2 font-semibold" key={item}>{item}</th>)}</tr></thead><tbody>{visibleItems.map((item) => <tr className="border-b border-[var(--color-border)] last:border-0" key={item.id}>      <td className="px-2 py-3"><input aria-label={`Select ${item.name} for uninstall`} type="checkbox" disabled={bulkRunning || !canManageLabs(admin?.role) || !canSafelyUninstall(item)} checked={selectedIds.has(item.id)} onChange={() => toggleSelected(item)}/></td><td className="px-2 py-3 font-semibold text-[var(--color-foreground)]">{item.name}</td><td className="px-2 py-3 text-[var(--color-muted)]">{item.version || "—"}</td><td className="px-2 py-3 text-[var(--color-muted)]">{item.publisher || "—"}</td><td className="px-2 py-3 text-[var(--color-muted)]">{item.architecture}</td><td className="px-2 py-3 text-[var(--color-muted)]">{item.install_date || "—"}</td><td className="px-2 py-3 text-[var(--color-muted)]">{item.installation_scope} · {(item.discovery_sources ?? [item.source]).join(" + ")}</td><td className="px-2 py-3"><InventoryUninstallAction deviceId={id} item={item} disabled={bulkRunning}/></td></tr>)}</tbody></table></div>}
+      {result.isLoading ? <Loading label="Loading device software…"/> : !visibleItems.length ? <Empty title={total ? "No inventory entries on this page" : "No installed software reported"} detail={total ? "Use individual GUI Uninstall actions for registry entries; bulk uninstall supports WinGet and Chocolatey." : "The agent reports inventory after authentication and on its configured schedule."}/> : <div className="overflow-x-auto"><table className="w-full min-w-[920px] text-left text-[10px]"><thead><tr className="border-b border-[var(--color-border)] text-[var(--color-muted)]"><th className="w-9 px-2 py-2"><input aria-label="Select all supported software" type="checkbox" disabled={!supportedItems.length || bulkRunning} checked={allSupportedSelected} onChange={toggleAllSupported}/></th>{["Application", "Version", "Publisher", "Architecture", "Installed", "Scope / sources", "Action"].map((item) => <th className="px-2 py-2 font-semibold" key={item}>{item}</th>)}</tr></thead><tbody>{visibleItems.map((item) => <tr className="border-b border-[var(--color-border)] last:border-0" key={item.id}>      <td className="px-2 py-3"><input aria-label={`Select ${item.name} for uninstall`} type="checkbox" disabled={bulkRunning || !canManageLabs(admin?.role) || !canBulkSafelyUninstall(item)} checked={selectedIds.has(item.id)} onChange={() => toggleSelected(item)}/></td><td className="px-2 py-3 font-semibold text-[var(--color-foreground)]">{item.name}</td><td className="px-2 py-3 text-[var(--color-muted)]">{item.version || "—"}</td><td className="px-2 py-3 text-[var(--color-muted)]">{item.publisher || "—"}</td><td className="px-2 py-3 text-[var(--color-muted)]">{item.architecture}</td><td className="px-2 py-3 text-[var(--color-muted)]">{item.install_date || "—"}</td><td className="px-2 py-3 text-[var(--color-muted)]">{item.installation_scope} · {(item.discovery_sources ?? [item.source]).join(" + ")}</td><td className="px-2 py-3"><InventoryUninstallAction deviceId={id} item={item} disabled={bulkRunning}/></td></tr>)}</tbody></table></div>}
       {collection?.status === "IN_PROGRESS" && <p className="mt-3 text-[9px] text-[var(--color-muted)]">A scan is still running. The list updates when the collection completes.</p>}
     </Panel>
     {showBulkConfirm && <div className="fixed inset-0 z-[120] grid place-items-center bg-slate-950/45 p-4" role="presentation"><section className="max-h-[85vh] w-full max-w-xl overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-2xl" role="alertdialog" aria-modal="true" aria-labelledby="bulk-uninstall-title"><h2 id="bulk-uninstall-title" className="text-lg font-bold text-[var(--color-foreground)]">Confirm bulk uninstall</h2><p className="my-3 text-[11px] text-[var(--color-muted)]">LabGuard will uninstall these {selectedItems.length} applications from this device, one at a time, using their supported package managers.</p><ul className="max-h-56 overflow-y-auto rounded-lg border border-[var(--color-border)] p-3 text-[10px]">{selectedItems.map((item) => <li key={item.id} className="py-1">{item.name} <span className="text-[var(--color-muted)]">({item.source} · {item.package_id} · {item.installation_scope})</span></li>)}</ul><p className="my-3 text-[10px] text-amber-700">Uninstalling software can remove data or disrupt this device. Review the list before continuing.</p><div className="flex justify-end gap-2"><Button onClick={() => setShowBulkConfirm(false)}>Cancel</Button><Button className="border-red-200 text-red-700" onClick={() => void runBulkUninstall()}>Confirm and uninstall</Button></div></section></div>}

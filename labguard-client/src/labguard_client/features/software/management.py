@@ -85,7 +85,7 @@ class SoftwareJobOffer:
             if source_url is not None or not isinstance(identity, dict):
                 raise ValueError("Invalid GUI package identity")
             if payload["action"] == "INSTALL":
-                if (source != "UPLOADED_INSTALLER"
+                if (source != "UPLOADED_INSTALLER" or target is not None
                         or not isinstance(payload.get("installer_filename"), str)
                         or not isinstance(payload.get("installer_sha256"), str)
                         or not re.fullmatch(r"[0-9a-f]{64}", payload["installer_sha256"])):
@@ -100,7 +100,18 @@ class SoftwareJobOffer:
                   or not isinstance(target.get("name"), str)
                   or not isinstance(identity.get("display_name"), str)
                   or identity["display_name"].casefold() != target["name"].casefold()
-                  or target.get("installation_scope") not in {"MACHINE", "USER"}):
+                  or target.get("installation_scope") not in {"MACHINE", "USER"}
+                  or target.get("installation_scope") != payload["installation_scope"]
+                  or target.get("uninstaller_type") not in {"MSI", "EXE"}
+                  or identity.get("operation") != "UNINSTALL"
+                  or identity.get("package_id") != payload["package_id"]
+                  or identity.get("entry_key") != target.get("entry_key")
+                  or str(identity.get("display_name") or "").casefold() != target["name"].casefold()
+                  or any(identity.get(field) != target.get(field)
+                         for field in ("publisher", "version", "architecture",
+                                       "installation_scope", "uninstaller_type"))
+                  or payload.get("installer_filename") is not None
+                  or payload.get("installer_sha256") is not None):
                 raise ValueError("Invalid GUI uninstall target")
         else:
             raise ValueError("Unsupported package manager")
@@ -248,6 +259,8 @@ def _execute_user_scope_in_active_session(offer: SoftwareJobOffer, *, progress=N
         raise UnsupportedExecutionContext("active_user_session_unavailable")
     if offer.action != "UNINSTALL" or offer.package_manager != "WINGET" or offer.installation_scope != "USER":
         raise UnsupportedExecutionContext("unsupported_active_user_operation")
+    if cancellation_event is not None and cancellation_event.is_set():
+        return PackageResult(1, "", cancelled=True)
     job_handle = process_handle = thread_handle = primary_token = user_token = None
     process_resumed = False
     result_path: Path | None = None
@@ -297,6 +310,8 @@ def _execute_user_scope_in_active_session(offer: SoftwareJobOffer, *, progress=N
         info["BasicLimitInformation"]["LimitFlags"] |= win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
         win32job.SetInformationJobObject(job_handle, win32job.JobObjectExtendedLimitInformation, info)
         win32job.AssignProcessToJobObject(job_handle, process_handle)
+        if cancellation_event is not None and cancellation_event.is_set():
+            return PackageResult(1, "", cancelled=True)
         win32process.ResumeThread(thread_handle)
         process_resumed = True
         if progress:
@@ -396,11 +411,15 @@ def execute_package_job(offer: SoftwareJobOffer, *, which: Callable[[str], str |
     else:
         raise PackageManagerUnavailable("unsupported_package_manager")
     command = build_command(offer, executable)
+    if cancellation_event is not None and cancellation_event.is_set():
+        return PackageResult(1, "", cancelled=True)
     if progress:
         progress("Starting approved package manager")
     with tempfile.TemporaryFile() as output:
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
         try:
+            if cancellation_event is not None and cancellation_event.is_set():
+                return PackageResult(1, "", cancelled=True)
             proc = popen(command, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
                          shell=False, creationflags=flags)
         except PermissionError as exc:

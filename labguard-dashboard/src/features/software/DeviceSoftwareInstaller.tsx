@@ -6,6 +6,7 @@ import type { FileUploadRecord, SoftwareCatalogPackage, WingetDiscoveryResult } 
 import { filesApi } from "../files/api";
 import { softwareApi } from "./api";
 import { displayJobProgressMessage } from "./jobProgress";
+import { SoftwareJobCancelButton } from "./SoftwareJobCancelButton";
 
 type Selection =
   | { kind: "WINGET"; pkg: WingetDiscoveryResult }
@@ -163,9 +164,10 @@ export function DeviceSoftwareInstaller({ deviceId }: { deviceId: string }) {
       <PanelTitle>Recent jobs for this device</PanelTitle>
       {jobs.isError && <QueryError error={jobs.error} />}
       {jobs.isLoading ? <Loading label="Loading device software jobs…" /> : !jobs.data?.items.length ? <p className="pt-2 text-[10px] text-[var(--color-muted)]">No software jobs for this device.</p> : <div className="divide-y divide-[var(--color-border)]">
-        {jobs.data.items.slice(0, 5).map((job) => <div className="flex flex-wrap justify-between gap-2 py-2 text-[10px]" key={job.id}>
+        {jobs.data.items.slice(0, 5).map((job) => <div className="flex flex-wrap items-center justify-between gap-2 py-2 text-[10px]" key={job.id}>
           <span className="font-semibold text-[var(--color-foreground)]">{job.action} {job.source === "UPLOADED_INSTALLER" ? "uploaded installer" : job.package_id}</span>
           <span className="text-[var(--color-muted)]">{job.status} · {job.progress_percent}%{displayJobProgressMessage(job.status, job.progress_message) ? ` · ${displayJobProgressMessage(job.status, job.progress_message)}` : ""}{job.error_message ? ` · ${job.error_message}` : job.status === "SUCCEEDED" ? ` · ${job.result_summary ?? ""}` : ""}</span>
+          <SoftwareJobCancelButton job={job} />
           {job.status === "FAILED" && job.result_summary && <span className="basis-full text-[var(--color-muted)]">{job.result_summary}</span>}
         </div>)}
       </div>}

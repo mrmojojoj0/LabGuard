@@ -726,6 +726,7 @@ class SoftwareInventoryEntryIn(BaseModel):
     source: Literal["WINDOWS_REGISTRY", "WINGET", "CHOCO"]
     discovery_sources: list[Literal["WINDOWS_REGISTRY", "WINGET", "CHOCO"]] = Field(default_factory=list, max_length=3)
     installation_scope: Literal["MACHINE", "USER", "UNKNOWN"]
+    uninstaller_type: Literal["MSI", "EXE"] | None = None
 
     @field_validator("install_date")
     @classmethod
@@ -733,6 +734,14 @@ class SoftwareInventoryEntryIn(BaseModel):
         if value is not None:
             date.fromisoformat(value)
         return value
+
+    @model_validator(mode="after")
+    def registry_uninstaller_metadata(self):
+        if (self.uninstaller_type is not None
+                and (self.source != "WINDOWS_REGISTRY"
+                     or self.installation_scope == "UNKNOWN")):
+            raise ValueError("uninstaller metadata is valid only for a scoped registry entry")
+        return self
 
 
 class SoftwareInventoryBatchIn(BaseModel):
@@ -898,12 +907,25 @@ class GuiActionKnowledgeUpdateIn(BaseModel):
     expected_transition: StrictBool
 
 
+def _validate_gui_snapshot_tree(component_tree: dict) -> None:
+    stack = [(component_tree, 0)]
+    count = 0
+    while stack:
+        component, depth = stack.pop()
+        count += 1
+        if count > 1000 or depth > 20:
+            raise ValueError("GUI snapshot component tree exceeds its limits")
+        children = component.get("children", [])
+        if not isinstance(children, list) or any(not isinstance(child, dict) for child in children):
+            raise ValueError("GUI snapshot component children are invalid")
+        stack.extend((child, depth + 1) for child in children)
+
+
 class GuiObservationIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     job_id: UUID
     session_id: UUID
     capture_id: StrictStr = Field(min_length=1, max_length=64)
-    ui_signature: StrictStr = Field(pattern=r"^[0-9a-f]{64}$")
     installer_identity: dict[StrictStr, StrictStr | None]
     snapshot: dict[str, Any]
     reason: Literal["unfamiliar_ui", "validation_failed", "waiting_idle"]
@@ -915,10 +937,29 @@ class GuiObservationIn(BaseModel):
         tree = self.snapshot.get("component_tree")
         if not isinstance(tree, dict):
             raise ValueError("GUI snapshot requires a component tree")
-        filename = self.installer_identity.get("filename")
-        digest = self.installer_identity.get("sha256")
-        if (not filename or not digest or not re.fullmatch(r"[0-9a-f]{64}", digest)):
-            raise ValueError("GUI snapshot requires a verified installer identity")
+        _validate_gui_snapshot_tree(tree)
+        identity = self.installer_identity
+        allowed = {"operation", "package_id", "display_name", "publisher", "version",
+                   "filename", "sha256", "entry_key", "architecture",
+                   "installation_scope", "uninstaller_type"}
+        if set(identity) - allowed:
+            raise ValueError("GUI snapshot contains unsupported identity fields")
+        operation = identity.get("operation", "INSTALL")
+        if operation == "INSTALL":
+            filename = identity.get("filename")
+            digest = identity.get("sha256")
+            if (not filename or not re.fullmatch(r"[0-9a-f]{64}", digest or "")):
+                raise ValueError("GUI snapshot requires a verified installer identity")
+        elif operation == "UNINSTALL":
+            if (not identity.get("display_name")
+                    or not re.fullmatch(r"[0-9a-f]{64}", identity.get("entry_key") or "")
+                    or identity.get("package_id") != identity.get("entry_key")
+                    or identity.get("installation_scope") not in {"MACHINE", "USER"}
+                    or identity.get("uninstaller_type") not in {"MSI", "EXE"}
+                    or not re.fullmatch(r"[0-9a-f]{64}", identity.get("sha256") or "")):
+                raise ValueError("GUI snapshot requires an exact registry uninstall identity")
+        else:
+            raise ValueError("GUI snapshot requires a supported software operation")
         return self
 
 
@@ -954,8 +995,20 @@ class GuiActionResultIn(BaseModel):
     fingerprint: StrictStr = Field(pattern=r"^[0-9a-f]{64}$")
     success: StrictBool
     expected_transition: StrictBool
-    post_signature: StrictStr | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    post_snapshot: dict[str, Any] | None = None
     error_code: StrictStr | None = Field(default=None, max_length=64, pattern=r"^[a-z0-9_:-]+$")
+
+    @model_validator(mode="after")
+    def post_snapshot_is_bounded(self):
+        if self.post_snapshot is not None:
+            encoded = json.dumps(
+                self.post_snapshot, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+            if len(encoded) > 48 * 1024:
+                raise ValueError("GUI post-action snapshot exceeds the size limit")
+            if not isinstance(self.post_snapshot.get("component_tree"), dict):
+                raise ValueError("GUI post-action snapshot requires a component tree")
+            _validate_gui_snapshot_tree(self.post_snapshot["component_tree"])
+        return self
 
 
 class SoftwareJobEventIn(BaseModel):

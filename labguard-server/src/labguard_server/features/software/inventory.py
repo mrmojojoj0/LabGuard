@@ -113,7 +113,9 @@ def record_software_inventory_batch(db: Session, device_id: UUID, sequence: int,
     ).with_for_update()).all() if keys else []
     by_key = {item.entry_key: item for item in existing}
     for entry in payload.entries:
-        values = entry.model_dump()
+        # The uninstaller kind stays in live inventory; executable paths and raw
+        # registry commands remain local to the endpoint.
+        values = entry.model_dump(exclude={"uninstaller_type"})
         values["discovery_sources"] = values["discovery_sources"] or [entry.source]
         product_source = f"{entry.name.casefold().strip()}\x1f{(entry.publisher or '').casefold().strip()}"
         product_key = hashlib.sha256(product_source.encode("utf-8")).hexdigest()

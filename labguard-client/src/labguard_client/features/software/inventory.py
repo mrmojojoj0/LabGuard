@@ -12,7 +12,6 @@ import platform
 import re
 import shutil
 import subprocess
-import getpass
 from pathlib import Path
 from typing import Any
 from labguard_client.features.software.discovery import (
@@ -24,6 +23,22 @@ REGISTRY_PATH = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
 MAX_ENTRIES = 10_000
 MAX_ERRORS = 20
 MAX_BATCH_BYTES = 48 * 1024
+_QUIET_UNINSTALL_SWITCHES = {
+    "/q", "/qn", "/quiet", "/silent", "/s", "/verysilent",
+    "-q", "--quiet", "--silent", "--verysilent",
+}
+_UNSAFE_UNINSTALL_EXECUTABLES = {
+    "cmd.exe", "powershell.exe", "pwsh.exe", "wscript.exe", "cscript.exe",
+    "mshta.exe", "rundll32.exe", "regsvr32.exe", "bash.exe", "sh.exe",
+    "python.exe", "pythonw.exe", "msiexec.exe",
+}
+
+
+@dataclass(frozen=True)
+class RegisteredGuiUninstaller:
+    kind: str
+    executable: str
+    arguments: tuple[str, ...]
 
 
 @dataclass
@@ -102,7 +117,165 @@ def _make_entry(*, name: str, version: str | None, publisher: str | None,
         "source": source,
         "discovery_sources": [source],
         "installation_scope": scope,
+        "uninstaller_type": None,
     }
+
+
+def _split_windows_arguments(value: str) -> list[str] | None:
+    """Parse a Windows argument tail using CommandLineToArgvW semantics."""
+    if os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            command_line_to_argv = shell32.CommandLineToArgvW
+            command_line_to_argv.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_int)]
+            command_line_to_argv.restype = ctypes.POINTER(wintypes.LPWSTR)
+            local_free = kernel32.LocalFree
+            local_free.argtypes = [wintypes.HLOCAL]
+            local_free.restype = wintypes.HLOCAL
+            count = ctypes.c_int()
+            argv = command_line_to_argv("LabGuardUninstaller.exe " + value, ctypes.byref(count))
+            if not argv:
+                return None
+            try:
+                return [argv[index] for index in range(1, count.value)]
+            finally:
+                local_free(argv)
+        except (AttributeError, OSError, ValueError):
+            return None
+    # Inventory tests and non-Windows development can still validate parsing
+    # without making the resulting command launchable on those systems.
+    import shlex
+    try:
+        return shlex.split(value, posix=False)
+    except ValueError:
+        return None
+
+
+def _expand_registry_path(value: str, environ: dict[str, str] | None = None) -> str | None:
+    env = {key.casefold(): val for key, val in (os.environ if environ is None else environ).items()}
+
+    def replace(match: re.Match[str]) -> str:
+        return env.get(match.group(1).casefold(), "")
+
+    expanded = re.sub(r"%([^%]+)%", replace, value).strip()
+    if not expanded or "%" in expanded or any(char in expanded for char in ("\x00", "\r", "\n")):
+        return None
+    return expanded
+
+
+def _resolve_uninstaller_executable(value: str, environ: dict[str, str] | None,
+                                    *, require_file: bool) -> str | None:
+    expanded = _expand_registry_path(value.strip().strip('"'), environ)
+    if expanded is None or not ntpath.isabs(expanded):
+        return None
+    drive, _ = ntpath.splitdrive(expanded)
+    if not drive or expanded.startswith(("\\\\", "//")) or ntpath.basename(expanded).casefold() in _UNSAFE_UNINSTALL_EXECUTABLES:
+        return None
+    if ntpath.splitext(expanded)[1].casefold() != ".exe":
+        return None
+    if not require_file:
+        return ntpath.normpath(expanded)
+    try:
+        candidate = Path(expanded)
+        if candidate.is_symlink():
+            return None
+        resolved = candidate.resolve(strict=True)
+        if not resolved.is_file() or resolved.suffix.casefold() != ".exe":
+            return None
+        return str(resolved)
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+def _parse_registered_uninstall_exe(command: Any, *, environ: dict[str, str] | None = None,
+                                    require_file: bool = True) -> tuple[str, tuple[str, ...]] | None:
+    """Extract one local EXE and its arguments from an UninstallString.
+
+    The command is never passed to a shell. Ambiguous unquoted executable paths,
+    command interpreters, scripts, and non-local executables are rejected.
+    """
+    if (not isinstance(command, str) or not command.strip() or len(command) > 4096
+            or any(char in command for char in ("\x00", "\r", "\n"))):
+        return None
+    raw = command.strip()
+    candidates: list[tuple[str, str]] = []
+    if raw.startswith('"'):
+        end = raw.find('"', 1)
+        if end <= 1:
+            return None
+        executable = raw[1:end]
+        tail = raw[end + 1:].strip()
+        if tail and raw[end + 1] not in " \t":
+            return None
+        candidates.append((executable, tail))
+    else:
+        for match in re.finditer(r"(?i)\.exe(?=\s|$)", raw):
+            executable = raw[:match.end()].strip()
+            if '"' in executable:
+                continue
+            candidates.append((executable, raw[match.end():].strip()))
+
+    parsed: list[tuple[str, tuple[str, ...]]] = []
+    for executable, tail in candidates:
+        resolved = _resolve_uninstaller_executable(
+            executable, environ, require_file=require_file)
+        if resolved is None:
+            continue
+        arguments = _split_windows_arguments(tail) if tail else []
+        if arguments is None or len(arguments) > 64:
+            continue
+        if any(not isinstance(value, str) or len(value) > 1024
+               or any(char in value for char in ("\x00", "\r", "\n")) for value in arguments):
+            continue
+        visible_arguments = tuple(
+            value for value in arguments
+            if value.casefold() not in _QUIET_UNINSTALL_SWITCHES
+        )
+        parsed.append((resolved, visible_arguments))
+    unique = {(ntpath.normcase(path), args): (path, args) for path, args in parsed}
+    if len(unique) != 1:
+        return None
+    return next(iter(unique.values()))
+
+
+def _is_nsis_uninstaller(executable: str) -> bool:
+    """Recognize NSIS uninstaller stubs without reading a potentially huge overlay."""
+    marker = b"nullsoft install system"
+    window = 2 * 1024 * 1024
+    try:
+        path = Path(executable)
+        size = path.stat().st_size
+        with path.open("rb") as stream:
+            beginning = stream.read(window)
+            if size > window:
+                stream.seek(max(0, size - window))
+                ending = stream.read(window)
+            else:
+                ending = b""
+    except OSError:
+        return False
+    return marker in beginning.lower() or marker in ending.lower()
+
+
+def _current_user_sid() -> str | None:
+    if os.name != "nt":
+        return None
+    try:
+        import win32api
+        import win32con
+        import win32security
+        token = win32security.OpenProcessToken(win32api.GetCurrentProcess(), win32con.TOKEN_QUERY)
+        try:
+            sid = win32security.GetTokenInformation(token, win32security.TokenUser)[0]
+            return win32security.ConvertSidToStringSid(sid)
+        finally:
+            token.Close()
+    except (ImportError, OSError, AttributeError):
+        return None
 
 
 def _normalized_app_name(value: str) -> str:
@@ -176,15 +349,17 @@ def reconcile_inventory_entries(entries: list[dict[str, Any]]) -> list[dict[str,
     return sorted(result, key=lambda item: item["entry_key"])
 
 
-def _registry_entries(winreg, errors: list[str]) -> list[dict[str, Any]]:
-    result: dict[str, dict[str, Any]] = {}
+def _registry_entries(winreg, errors: list[str], *, preserve_duplicates: bool = False,
+                      environ: dict[str, str] | None = None) -> list[dict[str, Any]]:
+    result: list[dict[str, Any]] = []
     is_64_bit = platform.machine().lower() in {"amd64", "x86_64", "arm64", "aarch64"}
     read = winreg.KEY_READ
     views = [getattr(winreg, "KEY_WOW64_64KEY", 0),
              getattr(winreg, "KEY_WOW64_32KEY", 0)] if is_64_bit else [0]
-    roots: list[tuple[Any, str, str]] = [
-        (winreg.HKEY_LOCAL_MACHINE, REGISTRY_PATH, "MACHINE"),
-        (winreg.HKEY_CURRENT_USER, REGISTRY_PATH, "USER"),
+    current_sid = _current_user_sid()
+    roots: list[tuple[Any, str, str, str | None]] = [
+        (winreg.HKEY_LOCAL_MACHINE, REGISTRY_PATH, "MACHINE", None),
+        (winreg.HKEY_CURRENT_USER, REGISTRY_PATH, "USER", current_sid),
     ]
     # LocalSystem's HKCU is its own profile. Include only loaded ordinary user hives.
     try:
@@ -197,13 +372,15 @@ def _registry_entries(winreg, errors: list[str]) -> list[dict[str, Any]]:
                     break
                 index += 1
                 if re.fullmatch(r"S-1-5-21-(?:\d+-){2,}\d+", sid):
-                    roots.append((winreg.HKEY_USERS, sid + "\\" + REGISTRY_PATH, "USER"))
+                    if current_sid and sid.casefold() == current_sid.casefold():
+                        continue  # HKCU already represents this same loaded hive.
+                    roots.append((winreg.HKEY_USERS, sid + "\\" + REGISTRY_PATH, "USER", sid))
     except OSError as exc:
         if getattr(exc, "winerror", None) == 5:
             errors.append("registry_access_denied:loaded_user_hives")
 
-    for root, path, scope in roots:
-        for view in views:
+    for root, path, scope, owner_sid in roots:
+        for view_index, view in enumerate(views):
             try:
                 with winreg.OpenKey(root, path, 0, read | view) as uninstall:
                     index = 0
@@ -242,29 +419,56 @@ def _registry_entries(winreg, errors: list[str]) -> list[dict[str, Any]]:
                                     source="WINDOWS_REGISTRY", scope=scope,
                                 )
                                 raw_uninstall = value("UninstallString")
-                                if isinstance(raw_uninstall, str):
-                                    candidate = raw_uninstall.strip()
-                                    if candidate.startswith('"'):
-                                        end = candidate.find('"', 1)
-                                        candidate = candidate[1:end] if end > 1 else ""
-                                    elif ntpath.dirname(candidate):
-                                        executable_match = re.search(r"(?i)^(.+\.exe)(?:\s|$)", candidate)
-                                        candidate = executable_match.group(1) if executable_match else ""
-                                    if re.fullmatch(r"(?i)uninstall(?:er)?\.exe|uninst(?:aller|000)?\.exe", ntpath.basename(candidate)):
-                                        item["_standard_uninstaller"] = candidate
-                                # Keep only a validated MSI product code for the interactive
-                                # GUI uninstall path. Never collect or execute registry command strings.
-                                if value("WindowsInstaller") == 1 and re.fullmatch(
-                                        r"\{[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}\}", subkey):
+                                item["_registry_owner_sid"] = owner_sid
+                                item["_registry_view"] = "64" if view_index == 0 and is_64_bit else (
+                                    "32" if is_64_bit else "native")
+                                item["_registry_subkey"] = subkey
+                                item["_registry_uninstall_string"] = raw_uninstall
+                                # The server sees only this digest, while the endpoint
+                                # can use it to resolve one exact hive/view/subkey later.
+                                registry_identity = "\x1f".join((
+                                    item["entry_key"], str(owner_sid or "").casefold(),
+                                    subkey.casefold(),
+                                ))
+                                item["entry_key"] = hashlib.sha256(
+                                    registry_identity.encode("utf-8", "replace")).hexdigest()
+                                if (value("WindowsInstaller") == 1 and re.fullmatch(
+                                        r"\{[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}\}", subkey)):
                                     item["_msi_product_code"] = subkey
-                                result[item["entry_key"]] = item
+                                    item["uninstaller_type"] = "MSI"
+                                else:
+                                    parsed = _parse_registered_uninstall_exe(
+                                        raw_uninstall, environ=environ, require_file=False)
+                                    if parsed is not None:
+                                        item["uninstaller_type"] = "EXE"
+                                result.append(item)
                         except OSError as exc:
                             if getattr(exc, "winerror", None) == 5:
                                 errors.append("registry_entry_access_denied")
             except OSError as exc:
                 if getattr(exc, "winerror", None) == 5:
                     errors.append("registry_access_denied:uninstall_key")
-    return list(result.values())
+    if preserve_duplicates:
+        return result
+    unique: dict[str, dict[str, Any]] = {}
+    conflicts: set[str] = set()
+    for item in result:
+        key = item["entry_key"]
+        existing = unique.get(key)
+        if existing is None:
+            unique[key] = item
+            continue
+        command_identity = lambda value: (
+            value.get("uninstaller_type"),
+            value.get("_msi_product_code") if value.get("uninstaller_type") == "MSI"
+            else value.get("_registry_uninstall_string"),
+        )
+        if command_identity(existing) != command_identity(item):
+            conflicts.add(key)
+    for key in conflicts:
+        unique[key]["uninstaller_type"] = None
+        unique[key].pop("_msi_product_code", None)
+    return list(unique.values())
 
 
 def _run_fixed_command(command: list[str], timeout: float = 20.0) -> str:
@@ -411,7 +615,20 @@ def collect_software_inventory(*, winreg_module=None, which=shutil.which, run=_r
             except ImportError:
                 errors.append("registry_unavailable")
         if winreg_module is not None:
-            entries.extend(_registry_entries(winreg_module, errors))
+            environment = dict(os.environ)
+            try:
+                from labguard_client.features.software.gui_session import active_console_user_profile
+                profile = active_console_user_profile()
+                environment.update({
+                    "USERPROFILE": str(profile),
+                    "LOCALAPPDATA": str(profile / "AppData" / "Local"),
+                    "APPDATA": str(profile / "AppData" / "Roaming"),
+                })
+            except Exception:
+                # Registry collection still works without an active console user;
+                # only per-user commands requiring those variables stay unsupported.
+                pass
+            entries.extend(_registry_entries(winreg_module, errors, environ=environment))
         winget, has_winget = _winget_entries(which, run, errors)
         choco, has_choco = _chocolatey_entries(which, run, errors)
         if has_winget:
@@ -424,8 +641,12 @@ def collect_software_inventory(*, winreg_module=None, which=shutil.which, run=_r
         errors.append("windows_software_inventory_unavailable")
     entries = reconcile_inventory_entries(entries)
     for item in entries:
-        item.pop("_msi_product_code", None)
-        item.pop("_standard_uninstaller", None)
+        for private_field in (
+            "_msi_product_code", "_standard_uninstaller", "_registry_owner_sid",
+            "_registry_view", "_registry_subkey", "_registry_uninstall_string",
+            "_uninstall_executable", "_uninstall_arguments",
+        ):
+            item.pop(private_field, None)
     unique = {item["entry_key"]: item for item in entries}
     if len(unique) > MAX_ENTRIES:
         errors.append("inventory_entry_limit_exceeded")
@@ -452,6 +673,104 @@ def registered_msi_product_code(entry_key: str, *, winreg_module=None) -> str | 
             return code if isinstance(code, str) and re.fullmatch(
                 r"\{[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}\}", code) else None
     return None
+
+
+def registered_gui_uninstaller(target: dict[str, Any], *, allowed_user_sid: str | None = None,
+                               environ: dict[str, str] | None = None,
+                               winreg_module=None) -> RegisteredGuiUninstaller:
+    """Resolve the selected registry entry to one interactive MSI or EXE command."""
+    if os.name != "nt":
+        raise RuntimeError("windows_interactive_session_required")
+    if winreg_module is None:
+        try:
+            import winreg as winreg_module
+        except ImportError as exc:
+            raise RuntimeError("windows_registry_unavailable") from exc
+    expected_fields = (
+        "entry_key", "name", "publisher", "version", "architecture",
+        "installation_scope",
+    )
+    if (not isinstance(target, dict) or any(field not in target for field in expected_fields)
+            or not isinstance(target.get("entry_key"), str)
+            or not re.fullmatch(r"[0-9a-f]{64}", target["entry_key"])
+            or target.get("uninstaller_type") not in {"MSI", "EXE"}):
+        raise RuntimeError("registry_uninstall_target_invalid")
+    if target.get("installation_scope") not in {"MACHINE", "USER"}:
+        raise RuntimeError("registry_uninstall_scope_unsupported")
+    errors: list[str] = []
+    records = _registry_entries(winreg_module, errors, preserve_duplicates=True)
+
+    def same_installation(item: dict[str, Any]) -> bool:
+        return item.get("source") == "WINDOWS_REGISTRY" and all(
+            item.get(field) == target.get(field)
+            for field in expected_fields
+        )
+
+    matches = [item for item in records if same_installation(item)]
+    if target["installation_scope"] == "USER":
+        if not isinstance(allowed_user_sid, str) or not allowed_user_sid:
+            raise RuntimeError("interactive_user_identity_unavailable")
+        matches = [item for item in matches
+                   if str(item.get("_registry_owner_sid") or "").casefold()
+                   == allowed_user_sid.casefold()]
+    else:
+        matches = [item for item in matches if item.get("_registry_owner_sid") is None]
+    # HKCU/HKEY_USERS and 32/64-bit views can expose the same registry key.
+    # Collapse only identical commands for the same owner/subkey; conflicts remain ambiguous.
+    unique_matches: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+    for match in matches:
+        command_value = (match.get("_msi_product_code")
+                         if match.get("uninstaller_type") == "MSI"
+                         else match.get("_registry_uninstall_string"))
+        command_identity = str(command_value or "")
+        if match.get("uninstaller_type") == "MSI":
+            command_identity = command_identity.casefold()
+        identity = (
+            str(match.get("_registry_owner_sid") or "").casefold(),
+            str(match.get("_registry_subkey") or "").casefold(),
+            str(match.get("uninstaller_type") or "").casefold(),
+            command_identity,
+        )
+        unique_matches.setdefault(identity, match)
+    matches = list(unique_matches.values())
+    if not matches:
+        raise RuntimeError("registry_uninstall_target_changed")
+    if len(matches) != 1:
+        raise RuntimeError("registry_uninstall_target_ambiguous")
+    item = matches[0]
+    if item.get("uninstaller_type") != target.get("uninstaller_type"):
+        raise RuntimeError("registry_uninstaller_changed")
+    if target["uninstaller_type"] == "MSI":
+        product_code = item.get("_msi_product_code")
+        if not isinstance(product_code, str) or not re.fullmatch(
+                r"\{[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}\}", product_code):
+            raise RuntimeError("msi_product_code_unavailable")
+        system_root = (environ or os.environ).get("SystemRoot") or r"C:\Windows"
+        executable = Path(system_root) / "System32" / "msiexec.exe"
+        try:
+            executable = executable.resolve(strict=True)
+        except (OSError, RuntimeError) as exc:
+            raise RuntimeError("msiexec_unavailable") from exc
+        if not executable.is_file() or executable.name.casefold() != "msiexec.exe":
+            raise RuntimeError("msiexec_unavailable")
+        return RegisteredGuiUninstaller("MSI", str(executable), ("/x", product_code))
+    if target["uninstaller_type"] != "EXE":
+        raise RuntimeError("registry_uninstaller_unsupported")
+    parsed = _parse_registered_uninstall_exe(
+        item.get("_registry_uninstall_string"), environ=environ, require_file=True)
+    if parsed is None:
+        raise RuntimeError("registered_uninstaller_unavailable")
+    executable, arguments = parsed
+    if _is_nsis_uninstaller(executable):
+        # NSIS otherwise starts a temporary copy and exits the registry-launched
+        # process before the GUI worker can follow the interactive uninstall.
+        # _?= must be last; its Windows path must be passed without quotes.
+        arguments = tuple(
+            argument for argument in arguments
+            if not argument.casefold().startswith("_?=")
+        )
+        arguments = (*arguments, f"_?={Path(executable).parent}")
+    return RegisteredGuiUninstaller("EXE", executable, arguments)
 
 
 def registered_standard_uninstaller(entry_key: str, *, winreg_module=None) -> str | None:

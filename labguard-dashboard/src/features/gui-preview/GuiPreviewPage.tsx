@@ -1,5 +1,9 @@
 import { useEffect, useState, type ChangeEvent } from "react";
 import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
   AlertCircle,
   FileJson2,
   Image as ImageIcon,
@@ -142,6 +146,60 @@ function onScreenEntries(entries: ComponentEntry[]): ComponentEntry[] {
   );
 }
 
+function collectScrollBars(root: GuiComponent | null | undefined): GuiComponent[] {
+  const scrollBars: GuiComponent[] = [];
+  const visit = (component: GuiComponent) => {
+    if (component.type === "ScrollBar") scrollBars.push(component);
+    for (const child of component.children ?? []) visit(child);
+  };
+  if (root) visit(root);
+  return scrollBars;
+}
+
+function scrollbarArrow(component: GuiComponent, horizontal: boolean) {
+  const label = componentLabel(component).toLowerCase();
+  const automationId = component.automation_id?.toLowerCase() ?? "";
+  if (label.includes("left")) return ArrowLeft;
+  if (label.includes("right")) return ArrowRight;
+  if (label.includes("up")) return ArrowUp;
+  if (label.includes("down")) return ArrowDown;
+  if (automationId === "upbutton") return horizontal ? ArrowLeft : ArrowUp;
+  if (automationId.includes("down")) return horizontal ? ArrowRight : ArrowDown;
+  return horizontal ? ArrowRight : ArrowDown;
+}
+
+function ScrollbarPreview({ component }: { component: GuiComponent }) {
+  const horizontal = /horizontal/i.test(`${component.name ?? ""} ${component.automation_id ?? ""}`);
+  const children = component.children ?? [];
+  return (
+    <div
+      className={`flex shrink-0 overflow-hidden border border-[#c2c8cf] bg-[#e5e8ec] ${horizontal ? "h-4 w-full flex-row" : "h-36 w-4 flex-col"}`}
+      role="group"
+      aria-label={`${horizontal ? "Horizontal" : "Vertical"} scrollbar preview`}
+    >
+      {children.map((child, index) => {
+        if (child.type === "Thumb") {
+          return <span className={`min-h-0 min-w-0 flex-1 bg-[#c2c8cf] ${horizontal ? "border-x border-[#b1b8c1]" : "border-y border-[#b1b8c1]"}`} key={`thumb-${index}`} />;
+        }
+        if (child.type !== "Button") return null;
+        const Arrow = scrollbarArrow(child, horizontal);
+        const label = componentLabel(child) || "Scrollbar direction";
+        return (
+          <span
+            className={`grid shrink-0 place-items-center text-[#526170] ${horizontal ? "h-full w-4" : "h-4 w-full"}`}
+            key={`arrow-${index}`}
+            role="img"
+            aria-label={label}
+            title={label}
+          >
+            <Arrow size={10} strokeWidth={2.5} />
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
 export function GuiPreviewPage() {
   const [report, setReport] = useState<CaptureReport | null>(null);
   const [sessionIndex, setSessionIndex] = useState(0);
@@ -201,6 +259,9 @@ export function GuiPreviewPage() {
   const selectedWindow = windows[windowIndex];
   const treeEntries = flattenTree(selectedWindow?.component_tree);
   const screenEntries = onScreenEntries(treeEntries);
+  const scrollBars = collectScrollBars(selectedWindow?.component_tree);
+  const horizontalScrollBars = scrollBars.filter((item) => /horizontal/i.test(`${item.name ?? ""} ${item.automation_id ?? ""}`));
+  const verticalScrollBars = scrollBars.filter((item) => /vertical/i.test(`${item.name ?? ""} ${item.automation_id ?? ""}`));
   const componentCount = selectedWindow?.component_count ?? treeEntries.length;
   const captureCount = sessions.reduce((sum, item) => sum + (item.captures?.length ?? 0), 0);
   const title = selectedWindow?.title || componentLabel(selectedWindow?.component_tree ?? {}) || "Captured installer window";
@@ -220,7 +281,7 @@ export function GuiPreviewPage() {
   const progressBars = screenEntries.filter(({ component }) => component.type === "ProgressBar").slice(0, 3);
   const links = screenEntries.filter(({ component }) => component.type === "Hyperlink").slice(0, 8);
   const buttons = screenEntries.filter(({ component, ancestors }) =>
-    component.type === "Button" && !ancestors.includes("TitleBar"),
+    component.type === "Button" && !ancestors.includes("TitleBar") && !ancestors.includes("ScrollBar"),
   ).slice(0, 8);
   const listItems = screenEntries.filter(({ component }) => ["ListItem", "TreeItem", "TabItem"].includes(component.type ?? "")).slice(0, 8);
   const images = screenEntries.filter(({ component }) => component.type === "Image").slice(0, 4);
@@ -239,6 +300,9 @@ export function GuiPreviewPage() {
 
   return (
     <>
+      <GuiInteractionInbox />
+      <GuiCacheManager />
+      <div className="hidden">
       <PageHeader
         eyebrow="TOOLS"
         title="GUI Component Preview"
@@ -257,8 +321,7 @@ export function GuiPreviewPage() {
         }
       />
 
-      <GuiInteractionInbox />
-      <GuiCacheManager />
+
 
       {error && (
         <div className="mb-4 flex items-start gap-2 rounded-lg border border-[var(--color-warning)]/30 bg-[var(--color-warning-soft)] px-3 py-2.5 text-[10px] text-[var(--color-foreground)]">
@@ -421,8 +484,21 @@ export function GuiPreviewPage() {
                         })}
 
                         {listItems.length > 0 && (
-                          <div className="divide-y divide-[#e5eaf0] rounded border border-[#e0e6ed] px-3 dark:divide-[#34465a] dark:border-[#34465a]">
-                            {listItems.map(({ component }, index) => <div className="py-2 text-[10px]" key={`list-${index}`}>{componentLabel(component) || component.type}</div>)}
+                          <div className="max-h-36 overflow-hidden rounded border border-[#e0e6ed] dark:border-[#34465a]">
+                            <div className="flex min-h-0">
+                              <div className="min-w-0 flex-1 divide-y divide-[#e5eaf0] px-3 dark:divide-[#34465a]">
+                                {listItems.map(({ component }, index) => <div className="py-2 text-[10px]" key={`list-${index}`}>{componentLabel(component) || component.type}</div>)}
+                              </div>
+                              {verticalScrollBars.map((component, index) => <ScrollbarPreview component={component} key={`vertical-scrollbar-${index}`} />)}
+                            </div>
+                            {horizontalScrollBars.map((component, index) => <ScrollbarPreview component={component} key={`horizontal-scrollbar-${index}`} />)}
+                          </div>
+                        )}
+
+                        {listItems.length === 0 && scrollBars.length > 0 && (
+                          <div className="flex items-end justify-end gap-1">
+                            {verticalScrollBars.map((component, index) => <ScrollbarPreview component={component} key={`vertical-scrollbar-${index}`} />)}
+                            {horizontalScrollBars.map((component, index) => <ScrollbarPreview component={component} key={`horizontal-scrollbar-${index}`} />)}
                           </div>
                         )}
 
@@ -483,6 +559,7 @@ export function GuiPreviewPage() {
           )}
         </>
       )}
+      </div>
     </>
   );
 }

@@ -74,6 +74,9 @@ export const softwareApi = {
   jobs: (deviceId?: string) => api<SoftwareJobsPage>(
     deviceId ? `/devices/${deviceId}/software/jobs?limit=100` : "/software/jobs?limit=100",
   ),
+  cancelJob: (jobId: string) => api<SoftwareJob & { cancel_delivered: boolean }>(
+    `/software/jobs/${jobId}/cancel`, json("POST", {}),
+  ),
   clearJobs: (deviceId?: string) => api<{ deleted_count: number }>(
     `/software/jobs${deviceId ? `?device_id=${encodeURIComponent(deviceId)}` : ""}`,
     json("DELETE"),

@@ -88,6 +88,32 @@ class LaunchedInstaller:
         except (AttributeError, OSError):
             return None
 
+    def cancel(self) -> bool:
+        if self.process is not None:
+            if self.process.poll() is not None:
+                return False
+            try:
+                self.process.terminate()
+                self.process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait(timeout=5)
+            except OSError:
+                return False
+            return True
+        if self.handle is None or self.poll() is not None:
+            return False
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+            kernel32.TerminateProcess.restype = wintypes.BOOL
+            return bool(kernel32.TerminateProcess(wintypes.HANDLE(self.handle), 1))
+        except (AttributeError, OSError):
+            return False
+
     def close(self) -> None:
         if self.handle is not None:
             try:
@@ -139,6 +165,72 @@ def launch_installer(installer_path: Path) -> LaunchedInstaller:
     if suffix == ".msix":
         return _shell_execute_installer(installer_path, "open")
     raise GuiAutomationError("unsupported_gui_installer_type")
+
+
+def launch_uninstaller(executable: Path, arguments: tuple[str, ...]) -> LaunchedInstaller:
+    """Launch one registry-resolved local uninstaller without a shell."""
+    if os.name != "nt":
+        raise GuiAutomationError("windows_interactive_session_required")
+    if (not executable.is_absolute() or executable.suffix.casefold() != ".exe"
+            or executable.name.casefold() in {
+                "cmd.exe", "powershell.exe", "pwsh.exe", "wscript.exe", "cscript.exe",
+                "mshta.exe", "rundll32.exe", "regsvr32.exe", "bash.exe", "sh.exe",
+                "python.exe", "pythonw.exe", "msiexec.exe",
+            }
+            or len(arguments) > 64
+            or any(not isinstance(value, str) or len(value) > 1024
+                   or any(char in value for char in ("\x00", "\r", "\n"))
+                   for value in arguments)):
+        raise GuiAutomationError("registered_uninstaller_invalid")
+    try:
+        if executable.is_symlink():
+            raise GuiAutomationError("registered_uninstaller_unavailable")
+        resolved = executable.resolve(strict=True)
+        if not resolved.is_file():
+            raise GuiAutomationError("registered_uninstaller_unavailable")
+        nsis_arguments = [index for index, value in enumerate(arguments)
+                          if value.casefold().startswith("_?=")]
+        if nsis_arguments:
+            if (len(nsis_arguments) != 1 or nsis_arguments[0] != len(arguments) - 1
+                    or '"' in arguments[-1]):
+                raise GuiAutomationError("registered_uninstaller_invalid")
+            parameters = _uninstaller_parameter_string(arguments)
+            # NSIS requires _?= to be the final raw command-line text with no
+            # quotes, including when the install directory contains spaces.
+            command = f"{subprocess.list2cmdline([str(resolved)])} {parameters}"
+            process = subprocess.Popen(
+                command, executable=str(resolved), cwd=str(resolved.parent), shell=False)
+        else:
+            parameters = subprocess.list2cmdline(list(arguments))
+            process = subprocess.Popen(
+                [str(resolved), *arguments], cwd=str(resolved.parent), shell=False)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 740:
+            return _shell_execute_installer(
+                resolved, "runas", parameters,
+                working_directory=resolved.parent,
+            )
+        raise GuiAutomationError(
+            f"uninstaller_launch_failed_{getattr(exc, 'winerror', None) or exc.errno or 'unknown'}"
+        ) from exc
+    except GuiAutomationError:
+        raise
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise GuiAutomationError("registered_uninstaller_unavailable") from exc
+    return LaunchedInstaller(process.pid, process)
+
+
+def _uninstaller_parameter_string(arguments: tuple[str, ...]) -> str:
+    """Format arguments while keeping NSIS's final _?= path unquoted."""
+    nsis_arguments = [index for index, value in enumerate(arguments)
+                      if value.casefold().startswith("_?=")]
+    if not nsis_arguments:
+        return subprocess.list2cmdline(list(arguments))
+    if (len(nsis_arguments) != 1 or nsis_arguments[0] != len(arguments) - 1
+            or '"' in arguments[-1]):
+        raise GuiAutomationError("registered_uninstaller_invalid")
+    prefix = subprocess.list2cmdline(list(arguments[:-1]))
+    return f"{prefix} {arguments[-1]}".strip()
 
 
 def _shell_execute_installer(installer_path: Path, verb: str,
@@ -577,61 +669,93 @@ def _component_record(control: Any, control_id: str) -> dict[str, Any]:
     return record
 
 
-def _signature_component(component: dict[str, Any]) -> dict[str, Any]:
-    control_type = str(component.get("type") or "Unknown")
-    normalized_type = control_type.casefold()
-    label = ""
-    if normalized_type not in {"progressbar", "edit", "list", "listitem"}:
-        label = _normalized_text(component.get("text") or component.get("name"))
-    progress = component.get("progress")
-    result: dict[str, Any] = {
-        "type": control_type,
-        "class_name": _normalized_text(component.get("class_name")),
-        "automation_id": _normalized_text(component.get("automation_id")),
-        "label": label,
-        "children": [
-            _signature_component(child)
-            for child in component.get("children", [])
-            if isinstance(child, dict)
-        ],
-    }
-    if normalized_type in _INTERACTIVE_TYPES:
-        enabled = component.get("enabled")
-        preconditions = {
-            "control_id": component.get("control_id"),
-            "text": component.get("text") or component.get("name") or "",
-            "enabled": enabled,
-        }
-        # Selection is the desired result of a cached checkbox/radio action,
-        # not part of the page identity. Keeping it out of the signature lets
-        # the same installer page match after a selection has changed.
-        if normalized_type == "button":
-            preconditions["current_state"] = "enabled" if enabled is True else "disabled"
-        result["interaction_preconditions"] = preconditions
-    if normalized_type == "progressbar":
-        result["progress_range"] = {
-            key: progress.get(key)
-            for key in ("minimum", "maximum")
-            if isinstance(progress, dict) and key in progress
-        }
-        result["progress_present"] = True
+def _signature_components(component: dict[str, Any] | None) -> dict[str, list[Any]]:
+    """Return only the controls that define an installer page for cache matching."""
+    result: dict[str, list[Any]] = {"buttons": [], "radios": [], "checkboxes": []}
+
+    def visit(node: dict[str, Any]) -> None:
+        control_type = str(node.get("type") or "Unknown").casefold()
+        # Scrollbar arrows and window/menu chrome are not installer choices.
+        # Ignore their full subtrees, including thumbs and title-bar buttons.
+        if control_type in {"scrollbar", "titlebar", "menubar", "menuitem"}:
+            return
+
+        label = _normalized_text(node.get("text") or node.get("name"))
+        automation_id = _normalized_text(node.get("automation_id"))
+        if control_type == "button":
+            result["buttons"].append({"label": label, "automation_id": automation_id})
+        elif control_type == "radiobutton":
+            result["radios"].append({
+                "label": label,
+                "automation_id": automation_id,
+                "state": _normalized_selection_state(node.get("selection_state"), "radiobutton") or "unknown",
+            })
+        elif control_type == "checkbox":
+            result["checkboxes"].append({"label": label, "automation_id": automation_id})
+
+        for child in node.get("children", []):
+            if isinstance(child, dict):
+                visit(child)
+
+    if component is not None:
+        visit(component)
     return result
+
+
+def _signature_heading(component: dict[str, Any] | None, title: str) -> str:
+    """Match the preview's first on-screen Text heading, excluding window chrome."""
+    if component is None:
+        return ""
+
+    def visit(node: dict[str, Any], ancestors: tuple[str, ...] = ()) -> str:
+        control_type = str(node.get("type") or "Unknown").casefold()
+        if control_type == "text" and not any(
+                ancestor in {
+                    "titlebar", "menubar", "menuitem", "edit", "combobox", "progressbar",
+                }
+                for ancestor in ancestors):
+            label = node.get("text") or node.get("name")
+            normalized = _normalized_text(label)
+            contains_windows_path = bool(re.search(
+                r"(?:\b[a-z]:[\\/]|\\\\[^\s\\]+\\)", str(label or ""), re.I))
+            contains_progress = bool(re.search(r"\b\d{1,3}(?:\.\d+)?\s*%", str(label or "")))
+            if (normalized and normalized != _normalized_text(title)
+                    and not contains_windows_path and not contains_progress):
+                return normalized
+        for child in node.get("children", []):
+            if isinstance(child, dict):
+                heading = visit(child, (*ancestors, control_type))
+                if heading:
+                    return heading
+        return ""
+
+    return visit(component)
 
 
 def create_ui_signature(title: str, installer_identity: dict[str, Any],
                         component_tree: dict[str, Any] | None) -> str:
-    identity = {
-        key: " ".join(str(installer_identity[key]).split()).casefold()
-        # Package IDs identify catalog records, not installer binaries. The
-        # same file may be uploaded more than once under different records.
-        for key in ("display_name", "publisher", "version", "filename", "sha256")
-        if installer_identity.get(key) is not None
+    """Create a local-only page-change key; the server owns cache fingerprints."""
+    operation = _normalized_text(installer_identity.get("operation") or "INSTALL")
+    artifact_identity = {
+        "operation": operation,
+        "package_id": _normalized_text(installer_identity.get("package_id")),
+        "sha256": str(installer_identity.get("sha256") or "").casefold(),
     }
+    if operation == "uninstall":
+        artifact_identity.update({
+            "entry_key": _normalized_text(installer_identity.get("entry_key")),
+            "version": _normalized_text(installer_identity.get("version")),
+            "architecture": _normalized_text(installer_identity.get("architecture")),
+            "installation_scope": _normalized_text(installer_identity.get("installation_scope")),
+            "uninstaller_type": _normalized_text(installer_identity.get("uninstaller_type")),
+        })
     payload = {
-        "version": 4,
-        "installer": identity,
+        "version": 1,
+        "artifact": artifact_identity,
         "title": _normalized_text(title),
-        "tree": _signature_component(component_tree) if component_tree else None,
+        "heading": _signature_heading(component_tree, title),
+        "window_name": _normalized_text(component_tree.get("name")) if component_tree else "",
+        "controls": _signature_components(component_tree),
     }
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()

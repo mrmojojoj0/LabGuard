@@ -9,6 +9,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import secrets
 import socket
 import subprocess
@@ -25,6 +26,7 @@ from labguard_client.features.software.gui_automation import (
     capture_installer_ui,
     interactive_controls,
     launch_installer,
+    launch_uninstaller,
     sample_process_tree,
 )
 
@@ -68,6 +70,41 @@ def active_console_user_profile() -> Path:
                 win32profile.DestroyEnvironmentBlock(environment)
             except Exception:
                 pass
+        if token is not None:
+            try:
+                token.Close()
+            except Exception:
+                pass
+
+
+def active_console_user_sid() -> str:
+    """Return the active console user's SID, or the current foreground user's SID."""
+    if os.name != "nt":
+        raise GuiAutomationError("windows_interactive_session_required")
+    token = None
+    try:
+        import win32api
+        import win32con
+        import win32security
+        session = ctypes.c_ulong()
+        if not ctypes.windll.kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(session)):
+            raise GuiAutomationError("interactive_user_identity_unavailable")
+        if session.value == 0:
+            import win32ts
+            active_session = ctypes.windll.kernel32.WTSGetActiveConsoleSessionId()
+            if active_session in (0, 0xFFFFFFFF):
+                raise GuiAutomationError("interactive_user_session_unavailable")
+            token = win32ts.WTSQueryUserToken(active_session)
+        else:
+            token = win32security.OpenProcessToken(
+                win32api.GetCurrentProcess(), win32con.TOKEN_QUERY)
+        sid = win32security.GetTokenInformation(token, win32security.TokenUser)[0]
+        return win32security.ConvertSidToStringSid(sid)
+    except GuiAutomationError:
+        raise
+    except Exception as exc:
+        raise GuiAutomationError("interactive_user_identity_unavailable") from exc
+    finally:
         if token is not None:
             try:
                 token.Close()
@@ -142,11 +179,20 @@ class _WorkerState:
         if not isinstance(method, str) or not isinstance(params, dict):
             raise GuiAutomationError("gui_worker_request_invalid")
         if method == "launch":
-            path = self._verified_path(params.get("path"), params.get("sha256"))
-            self.launched = launch_installer(path)
+            operation = self.installer_identity.get("operation", "INSTALL")
+            if operation == "INSTALL":
+                path = self._verified_path(params.get("path"), params.get("sha256"))
+                self.launched = launch_installer(path)
+            elif operation == "UNINSTALL":
+                target = self._verified_uninstaller(params.get("uninstaller"))
+                self.launched = launch_uninstaller(target[0], target[1])
+            else:
+                raise GuiAutomationError("gui_operation_unsupported")
             return {"process_id": self.launched.process_id}
         if self.launched is None:
             raise GuiAutomationError("gui_installer_not_launched")
+        if method == "cancel":
+            return {"cancelled": self.launched.cancel()}
         if method == "poll":
             return {"exit_code": self.launched.poll()}
         if method == "sample":
@@ -197,6 +243,43 @@ class _WorkerState:
             self.launched.close()
             return {"closed": True}
         raise GuiAutomationError("gui_worker_method_invalid")
+
+    @staticmethod
+    def _verified_uninstaller(value: Any) -> tuple[Path, tuple[str, ...]]:
+        if not isinstance(value, dict) or set(value) != {"kind", "executable", "arguments"}:
+            raise GuiAutomationError("registered_uninstaller_invalid")
+        kind = value.get("kind")
+        executable_value = value.get("executable")
+        arguments = value.get("arguments")
+        if (kind not in {"MSI", "EXE"} or not isinstance(executable_value, str)
+                or not isinstance(arguments, list) or len(arguments) > 64
+                or any(not isinstance(item, str) or len(item) > 1024
+                       or any(char in item for char in ("\x00", "\r", "\n"))
+                       for item in arguments)):
+            raise GuiAutomationError("registered_uninstaller_invalid")
+        path = Path(executable_value)
+        if not path.is_absolute() or path.suffix.casefold() != ".exe" or path.is_symlink():
+            raise GuiAutomationError("registered_uninstaller_unavailable")
+        try:
+            resolved = path.resolve(strict=True)
+            if not resolved.is_file():
+                raise GuiAutomationError("registered_uninstaller_unavailable")
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise GuiAutomationError("registered_uninstaller_unavailable") from exc
+        if kind == "MSI":
+            product_code = arguments[1] if len(arguments) == 2 else ""
+            if (resolved.name.casefold() != "msiexec.exe"
+                    or not arguments or arguments[0].casefold() != "/x"
+                    or not re.fullmatch(
+                        r"\{[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\}",
+                        product_code, re.I)):
+                raise GuiAutomationError("registered_msi_command_invalid")
+        elif resolved.name.casefold() == "msiexec.exe" or resolved.name.casefold() in {
+                "cmd.exe", "powershell.exe", "pwsh.exe", "wscript.exe", "cscript.exe",
+                "mshta.exe", "rundll32.exe", "regsvr32.exe", "bash.exe", "sh.exe",
+                "python.exe", "pythonw.exe", "msiexec.exe"}:
+            raise GuiAutomationError("registered_uninstaller_unsupported")
+        return resolved, tuple(arguments)
 
     def _ensure_process_id(self, value: Any) -> None:
         if value != self.launched.process_id:
@@ -392,11 +475,13 @@ def _worker_main(port: int, secret: str, installer_identity: dict[str, Any]) -> 
 class GuiAutomationSession:
     """Keep UIA objects in the interactive process and expose bounded RPC calls."""
 
-    def __init__(self, installer_path: Path, installer_sha256: str,
-                 installer_identity: dict[str, Any], *, use_active_session: bool) -> None:
+    def __init__(self, installer_path: Path | None, installer_sha256: str | None,
+                 installer_identity: dict[str, Any], *, use_active_session: bool,
+                 uninstaller_command: dict[str, Any] | None = None) -> None:
         self._installer_path = installer_path
         self._installer_sha256 = installer_sha256
         self._installer_identity = installer_identity
+        self._uninstaller_command = uninstaller_command
         self._lock = threading.Lock()
         self._sequence = 0
         self._connection: socket.socket | None = None
@@ -410,13 +495,22 @@ class GuiAutomationSession:
             self._start_elevated_worker()
 
     def launch(self) -> int:
-        return int(self._request("launch", {
-            "path": str(self._installer_path),
-            "sha256": self._installer_sha256,
-        })["process_id"])
+        if self._uninstaller_command is not None:
+            payload = {"uninstaller": self._uninstaller_command}
+        else:
+            if self._installer_path is None or self._installer_sha256 is None:
+                raise GuiAutomationError("installer_identity_missing")
+            payload = {
+                "path": str(self._installer_path),
+                "sha256": self._installer_sha256,
+            }
+        return int(self._request("launch", payload)["process_id"])
 
     def poll(self) -> int | None:
         return self._request("poll", {})["exit_code"]
+
+    def cancel(self) -> bool:
+        return bool(self._request("cancel", {})["cancelled"])
 
     def sample(self, process_id: int,
                tracked_processes: tuple[tuple[int, float], ...] = ()) -> ActivitySample:
@@ -513,11 +607,12 @@ class GuiAutomationSession:
                 raise GuiAutomationError("interactive_user_profile_unavailable")
             working_dir = Path(user_profile) / "Downloads" / "LabGuard"
             working_dir.mkdir(parents=True, exist_ok=True)
-            try:
-                self._installer_path.resolve(strict=True).relative_to(
-                    working_dir.resolve(strict=True))
-            except (OSError, ValueError) as exc:
-                raise GuiAutomationError("installer_user_session_mismatch") from exc
+            if self._installer_path is not None:
+                try:
+                    self._installer_path.resolve(strict=True).relative_to(
+                        working_dir.resolve(strict=True))
+                except (OSError, ValueError) as exc:
+                    raise GuiAutomationError("installer_user_session_mismatch") from exc
 
             python_executable = Path(sys.prefix) / "Scripts" / "python.exe"
             if not python_executable.is_file():

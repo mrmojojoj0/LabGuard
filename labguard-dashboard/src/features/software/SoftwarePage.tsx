@@ -3,13 +3,14 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Search, X } from "lucide-react";
 import { softwareApi } from "./api";
 import { devicesApi } from "../devices/api";
-import type { SoftwareAggregate, SoftwareItem } from "../../lib/types";
+import type { SoftwareAggregate, SoftwareItem, SoftwareJob } from "../../lib/types";
 import { Empty, Loading, PageHeader, Panel, PanelTitle, QueryError, Button } from "../../components/ui";
-import { canSafelyUninstall } from "./InventoryUninstallAction";
+import { canBulkSafelyUninstall } from "./InventoryUninstallAction";
 import { useAuth } from "../auth/AuthProvider";
 import { canManageLabs } from "../auth/api";
 import { useToast } from "../../components/Toast";
 import { InventoryUninstallAction } from "./InventoryUninstallAction";
+import { SoftwareJobCancelButton } from "./SoftwareJobCancelButton";
 
 const TERMINAL_JOB_STATES = new Set(["SUCCEEDED", "FAILED", "CANCELLED", "EXPIRED"]);
 const ACTIVE_JOB_STATES = new Set(["PENDING", "DISPATCHED", "RUNNING"]);
@@ -33,6 +34,7 @@ export function SoftwarePage() {
   const [confirmBulkUninstall, setConfirmBulkUninstall] = useState(false);
   const [bulkRunning, setBulkRunning] = useState(false);
   const [bulkProgress, setBulkProgress] = useState<{ index: number; total: number; name: string } | null>(null);
+  const [activeBulkJob, setActiveBulkJob] = useState<SoftwareJob | null>(null);
   const summary = useQuery({ queryKey: ["software-summary"], queryFn: softwareApi.summary });
   const devices = useQuery({ queryKey: ["devices"], queryFn: devicesApi.list });
   const result = useQuery({
@@ -46,7 +48,7 @@ export function SoftwarePage() {
   });
   const resetPage = (setter: (value: string) => void) => (value: string) => { setter(value); setPage(0); };
   const installationItems = installations.data?.items ?? [];
-  const isSupportedUninstall = (item: SoftwareItem) => canSafelyUninstall(item);
+  const isSupportedUninstall = (item: SoftwareItem) => canBulkSafelyUninstall(item);
   const supportedInstallations = installationItems.filter(isSupportedUninstall);
   const chosenInstallations = installationItems.filter((item) => selectedInstallations.has(item.id) && isSupportedUninstall(item));
   const allInstallationsSelected = supportedInstallations.length > 0 && supportedInstallations.every((item) => selectedInstallations.has(item.id));
@@ -82,6 +84,7 @@ export function SoftwarePage() {
             action: "UNINSTALL",
             inventory_item_id: item.id,
           });
+          setActiveBulkJob(created);
           const deadline = Math.min(new Date(created.expires_at).getTime() + 60_000, Date.now() + 31 * 60 * 1000);
           let finishedJob: Awaited<ReturnType<typeof softwareApi.jobs>>["items"][number] | undefined;
           while (Date.now() < deadline) {
@@ -96,7 +99,11 @@ export function SoftwarePage() {
             break;
           }
           if (finishedJob.status === "SUCCEEDED") completed += 1;
-          else failures.push(`${item.name} (${deviceName}): ${finishedJob.error_message || finishedJob.result_code || finishedJob.status}${finishedJob.result_summary && finishedJob.result_summary !== finishedJob.error_message ? ` · ${finishedJob.result_summary}` : ""}`);
+          else {
+            failures.push(`${item.name} (${deviceName}): ${finishedJob.error_message || finishedJob.result_code || finishedJob.status}${finishedJob.result_summary && finishedJob.result_summary !== finishedJob.error_message ? ` · ${finishedJob.result_summary}` : ""}`);
+            if (finishedJob.status === "CANCELLED") { stoppedEarly = true; break; }
+          }
+          setActiveBulkJob(null);
         } catch (error) {
           const message = error instanceof Error ? error.message : "request failed";
           failures.push(`${item.name} (${deviceName}): ${message}`);
@@ -106,6 +113,7 @@ export function SoftwarePage() {
     } finally {
       setBulkRunning(false);
       setBulkProgress(null);
+      setActiveBulkJob(null);
       setSelectedInstallations(new Set());
       void qc.invalidateQueries({ queryKey: ["software-installations", selected?.software_key] });
       void qc.invalidateQueries({ queryKey: ["software"] });
@@ -147,7 +155,7 @@ export function SoftwarePage() {
         <div className="mt-3 flex items-center justify-between text-[10px] text-[var(--color-muted)]"><span>Page {page + 1} of {Math.max(1, Math.ceil(result.data.total / 50))}</span><div className="flex gap-2"><button className={selectClass} disabled={!page} onClick={() => setPage(page - 1)}>Previous</button><button className={selectClass} disabled={(page + 1) * 50 >= result.data.total} onClick={() => setPage(page + 1)}>Next</button></div></div>
       </>}
     </Panel>
-    {selected && <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/35" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) setSelected(null); }}><aside className="h-full w-full max-w-xl overflow-y-auto border-l border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-2xl" aria-label={`${selected.name} installations`}><div className="flex items-start justify-between"><div><p className="text-[9px] font-bold uppercase tracking-wider text-[var(--color-muted)]">APPLICATION</p><h2 className="my-1 text-xl font-bold text-[var(--color-foreground)]">{selected.name}</h2><p className="text-[10px] text-[var(--color-muted)]">{selected.publisher ?? "Publisher unavailable"}</p></div><button className="rounded p-2 text-[var(--color-muted)]" aria-label="Close installations" onClick={() => { setSelected(null); setSelectedInstallations(new Set()); }}><X size={18}/></button></div><div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border)] pb-2"><h3 className="text-xs font-bold text-[var(--color-foreground)]">Installed on</h3>{canManageLabs(admin?.role) && <div className="flex gap-2"><Button disabled={!supportedInstallations.length || bulkRunning} onClick={toggleInstallations}>{allInstallationsSelected ? "Clear selection" : "Select supported"}</Button><Button className="border-red-200 text-red-700" disabled={!chosenInstallations.length || bulkRunning} onClick={() => setConfirmBulkUninstall(true)}>Uninstall selected ({chosenInstallations.length})</Button></div>}</div>{bulkProgress && <p className="my-3 rounded bg-amber-50 p-2 text-[10px] text-amber-900" role="status">Uninstalling {bulkProgress.index} of {bulkProgress.total}: {bulkProgress.name}. Please keep this panel open.</p>}{installations.isError && <QueryError error={installations.error}/ >}{installations.isLoading ? <Loading label="Loading device installations…"/> : <div className="divide-y divide-[var(--color-border)]">{installationItems.map((item) => <div className="flex items-center gap-3 py-3" key={item.id}>{canManageLabs(admin?.role) && <input aria-label={`Select ${item.name} on ${item.device_name || item.hostname || item.device_id}`} type="checkbox" disabled={!isSupportedUninstall(item) || bulkRunning} checked={selectedInstallations.has(item.id)} onChange={() => toggleInstallation(item)}/>}<div className="min-w-0 flex-1"><strong className="block text-[11px] text-[var(--color-foreground)]">{item.device_name || item.hostname || item.device_id}</strong><span className="text-[9px] text-[var(--color-muted)]">{item.version || "Version unavailable"} · {item.source} · {item.installation_scope.toLowerCase()}</span>{!isSupportedUninstall(item) && <span className="ml-2 text-[9px] text-[var(--color-muted)]">Uninstall unavailable</span>}</div>{canManageLabs(admin?.role) && <InventoryUninstallAction deviceId={item.device_id} item={item} disabled={bulkRunning}/>}</div>)}</div>}</aside></div>}
+    {selected && <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/35" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) setSelected(null); }}><aside className="h-full w-full max-w-xl overflow-y-auto border-l border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-2xl" aria-label={`${selected.name} installations`}><div className="flex items-start justify-between"><div><p className="text-[9px] font-bold uppercase tracking-wider text-[var(--color-muted)]">APPLICATION</p><h2 className="my-1 text-xl font-bold text-[var(--color-foreground)]">{selected.name}</h2><p className="text-[10px] text-[var(--color-muted)]">{selected.publisher ?? "Publisher unavailable"}</p></div><button className="rounded p-2 text-[var(--color-muted)]" aria-label="Close installations" onClick={() => { setSelected(null); setSelectedInstallations(new Set()); }}><X size={18}/></button></div><div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border)] pb-2"><h3 className="text-xs font-bold text-[var(--color-foreground)]">Installed on</h3>{canManageLabs(admin?.role) && <div className="flex gap-2"><Button disabled={!supportedInstallations.length || bulkRunning} onClick={toggleInstallations}>{allInstallationsSelected ? "Clear selection" : "Select supported"}</Button><Button className="border-red-200 text-red-700" disabled={!chosenInstallations.length || bulkRunning} onClick={() => setConfirmBulkUninstall(true)}>Uninstall selected ({chosenInstallations.length})</Button></div>}</div>{bulkProgress && <div className="my-3 flex flex-wrap items-center justify-between gap-2 rounded bg-amber-50 p-2 text-[10px] text-amber-900" role="status"><span>Uninstalling {bulkProgress.index} of {bulkProgress.total}: {bulkProgress.name}. Please keep this panel open.</span>{activeBulkJob && <SoftwareJobCancelButton job={activeBulkJob}/>}</div>}{installations.isError && <QueryError error={installations.error}/ >}{installations.isLoading ? <Loading label="Loading device installations…"/> : <div className="divide-y divide-[var(--color-border)]">{installationItems.map((item) => <div className="flex items-center gap-3 py-3" key={item.id}>{canManageLabs(admin?.role) && <input aria-label={`Select ${item.name} on ${item.device_name || item.hostname || item.device_id}`} type="checkbox" disabled={!isSupportedUninstall(item) || bulkRunning} checked={selectedInstallations.has(item.id)} onChange={() => toggleInstallation(item)}/>}<div className="min-w-0 flex-1"><strong className="block text-[11px] text-[var(--color-foreground)]">{item.device_name || item.hostname || item.device_id}</strong><span className="text-[9px] text-[var(--color-muted)]">{item.version || "Version unavailable"} · {item.source} · {item.installation_scope.toLowerCase()}</span>{!isSupportedUninstall(item) && <span className="ml-2 text-[9px] text-[var(--color-muted)]">Uninstall unavailable</span>}</div>{canManageLabs(admin?.role) && <InventoryUninstallAction deviceId={item.device_id} item={item} disabled={bulkRunning}/>}</div>)}</div>}</aside></div>}
     {confirmBulkUninstall && <div className="fixed inset-0 z-[120] grid place-items-center bg-slate-950/45 p-4" role="presentation"><section className="max-h-[85vh] w-full max-w-xl overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-2xl" role="alertdialog" aria-modal="true" aria-labelledby="aggregate-bulk-uninstall-title"><h2 id="aggregate-bulk-uninstall-title" className="text-lg font-bold text-[var(--color-foreground)]">Confirm bulk uninstall</h2><p className="my-3 text-[11px] text-[var(--color-muted)]">The selected installations of {selected?.name} will be uninstalled from their listed devices, one job at a time.</p><ul className="max-h-56 overflow-y-auto rounded-lg border border-[var(--color-border)] p-3 text-[10px]">{chosenInstallations.map((item) => <li key={item.id} className="py-1">{item.device_name || item.hostname || item.device_id} <span className="text-[var(--color-muted)]">· {item.version || "Version unavailable"} · {item.installation_scope}</span></li>)}</ul><p className="my-3 text-[10px] text-amber-700">Uninstalling software may remove data or disrupt a device. Review the selected devices before continuing.</p><div className="flex justify-end gap-2"><Button onClick={() => setConfirmBulkUninstall(false)}>Cancel</Button><Button className="border-red-200 text-red-700" onClick={() => void runBulkUninstall()}>Confirm and uninstall</Button></div></section></div>}
   </>;
 }

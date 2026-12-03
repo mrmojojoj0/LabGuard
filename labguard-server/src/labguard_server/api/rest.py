@@ -49,10 +49,11 @@ from labguard_server.features.software.live_inventory import (
 )
 from labguard_server.api.websocket import request_software_inventory_refresh
 from labguard_server.api.websocket import send_rdp_access_request
-from labguard_server.api.websocket import send_gui_action
+from labguard_server.api.websocket import send_gui_action, send_software_job_cancel
 from labguard_server.features.remote_access.access import create_rdp_access_request, expire_rdp_request, rdp_request_out
 from labguard_server.features.software.jobs import (catalog_out, create_software_job, dispatch_software_job,
-                                           job_out, clear_terminal_software_jobs)
+                                           job_out, clear_terminal_software_jobs,
+                                           cancel_software_job)
 from labguard_server.features.processes.management import (create_process_request, expire_process_request,
                                                 process_request_out)
 from labguard_server.api.websocket import send_process_request
@@ -1093,9 +1094,10 @@ async def create_device_software_job(device_id: UUID, body: SoftwareJobCreate, r
         "device_id": str(device_id), "action": job.action, "package_id": job.package_id,
         "package_manager": job.package_manager,
         "installer_file_id": str(body.installer_file_id) if body.installer_file_id else None,
+        "inventory_item_id": str(body.inventory_item_id) if body.inventory_item_id else None,
     })
     db.commit()
-    if job.package_manager == "GUI":
+    if job.package_manager == "GUI" and job.action == "INSTALL":
         await dispatch_pending_deliveries(request.app, device_id)
     await dispatch_software_job(request.app, job.id)
     refreshed = db.get(SoftwareJob, job.id)
@@ -1156,6 +1158,24 @@ def get_software_job(job_id: UUID, _admin=Depends(require_role("VIEWER")), db: S
     if job is None:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "Software job not found"})
     return job_out(job)
+
+
+@router.post("/software/jobs/{job_id}/cancel")
+async def post_cancel_software_job(job_id: UUID, request: Request,
+                                   admin=Depends(require_role("LAB_ADMIN", csrf=True)),
+                                   db: Session = Depends(get_db)):
+    job = cancel_software_job(db, job_id)
+    audit(db, admin.id, "software.job_cancelled", "software_job", str(job.id), {
+        "device_id": str(job.device_id), "action": job.action,
+        "package_id": job.package_id, "previous_status": "active",
+    })
+    db.commit()
+    delivered = await send_software_job_cancel(request.app, job.device_id, job.id)
+    request.app.state.admin_events.publish({
+        "type": "software.job", "job_id": str(job.id),
+        "device_id": str(job.device_id), "status": job.status,
+    })
+    return {**job_out(job), "cancel_delivered": delivered}
 
 
 @router.get("/software/{software_key}/installations")

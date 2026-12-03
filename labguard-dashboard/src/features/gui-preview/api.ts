@@ -9,8 +9,17 @@ export type GuiInteractionRequest = {
   ui_signature: string;
   reason: string;
   installer_identity: {
-    filename: string;
-    sha256: string;
+    operation?: "INSTALL" | "UNINSTALL";
+    package_id?: string;
+    display_name?: string;
+    publisher?: string | null;
+    version?: string | null;
+    filename?: string;
+    sha256?: string;
+    entry_key?: string;
+    architecture?: string;
+    installation_scope?: string;
+    uninstaller_type?: "MSI" | "EXE";
   };
   snapshot: {
     title?: string;

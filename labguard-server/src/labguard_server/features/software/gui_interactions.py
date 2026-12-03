@@ -1,6 +1,7 @@
 """Persistence and validation for human-approved installer UI decisions."""
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from datetime import timedelta, timezone
@@ -12,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from labguard_server.core.models import (
     Device,
+    FileUpload,
     GuiActionKnowledge,
     GuiInteractionRequest,
     SoftwareJob,
@@ -28,7 +30,9 @@ from labguard_server.core.schemas import (
 REQUEST_TTL = timedelta(minutes=10)
 _INTERACTIVE_TYPES = {"button", "checkbox", "radiobutton"}
 _INSTALLER_IDENTITY_KEYS = (
-    "display_name", "publisher", "version", "filename", "sha256",
+    "operation", "package_id", "display_name", "publisher", "version",
+    "sha256", "entry_key", "architecture",
+    "installation_scope", "uninstaller_type",
 )
 _CACHE_VERSION_RE = re.compile(r"\b(?:v)?\d+(?:\.\d+){1,3}(?:[-+][a-z0-9.-]+)?\b", re.I)
 _CACHE_DATE_RE = re.compile(r"\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b")
@@ -98,52 +102,108 @@ def _normalized_cache_text(value: object) -> str:
     return text[:500]
 
 
-def _cache_component_identity(component: dict, depth: int = 0) -> dict:
-    if depth > 20:
-        return {"depth_limit": True}
-    control_type = str(component.get("type") or "Unknown")
-    normalized_type = control_type.casefold()
-    label = ""
-    if normalized_type not in {"progressbar", "edit", "list", "listitem"}:
+def _gui_signature_controls(component_tree: dict) -> dict[str, list[dict]]:
+    controls: dict[str, list[dict]] = {"buttons": [], "radios": [], "checkboxes": []}
+    visited = 0
+
+    def visit(component: dict, depth: int = 0) -> None:
+        nonlocal visited
+        visited += 1
+        if visited > 1000 or depth > 20:
+            return
+        control_type = str(component.get("type") or "Unknown").casefold()
+        # Scrollbars and title/menu chrome contain arrow buttons but do not
+        # represent choices on the installer page.
+        if control_type in {"scrollbar", "titlebar", "menubar", "menuitem"}:
+            return
         label = _normalized_cache_text(component.get("text") or component.get("name"))
-    result = {
-        "type": control_type,
-        "class_name": _normalized_cache_text(component.get("class_name")),
-        "automation_id": _normalized_cache_text(component.get("automation_id")),
-        "label": label,
-        "children": [
-            _cache_component_identity(child, depth + 1)
-            for child in component.get("children", [])
-            if isinstance(child, dict)
-        ],
+        automation_id = _normalized_cache_text(component.get("automation_id"))
+        if control_type == "button":
+            controls["buttons"].append({"label": label, "automation_id": automation_id})
+        elif control_type == "radiobutton":
+            controls["radios"].append({
+                "label": label,
+                "automation_id": automation_id,
+                "state": _captured_selection_state(
+                    component.get("selection_state"), "RadioButton"),
+            })
+        elif control_type == "checkbox":
+            controls["checkboxes"].append({"label": label, "automation_id": automation_id})
+        for child in component.get("children", []):
+            if isinstance(child, dict):
+                visit(child, depth + 1)
+
+    visit(component_tree)
+    return controls
+
+
+def _gui_signature_heading(component_tree: dict, title: str) -> str:
+    normalized_title = _normalized_cache_text(title)
+
+    def visit(component: dict, ancestors: tuple[str, ...] = (), depth: int = 0) -> str:
+        if depth > 20:
+            return ""
+        control_type = str(component.get("type") or "Unknown").casefold()
+        if control_type == "text" and not any(
+                ancestor in {
+                    "titlebar", "menubar", "menuitem", "edit", "combobox", "progressbar",
+                }
+                for ancestor in ancestors):
+            label = component.get("text") or component.get("name")
+            normalized = _normalized_cache_text(label)
+            contains_windows_path = bool(re.search(
+                r"(?:\b[a-z]:[\\/]|\\\\[^\s\\]+\\)", str(label or ""), re.I))
+            contains_progress = bool(re.search(r"\b\d{1,3}(?:\.\d+)?\s*%", str(label or "")))
+            if (normalized and normalized != normalized_title and not contains_windows_path
+                    and not contains_progress):
+                return normalized
+        for child in component.get("children", []):
+            if isinstance(child, dict):
+                heading = visit(child, (*ancestors, control_type), depth + 1)
+                if heading:
+                    return heading
+        return ""
+
+    return visit(component_tree)
+
+
+def gui_ui_fingerprint(identity: dict, snapshot: dict) -> str:
+    """Compute the server-owned identity for an installer UI page."""
+    component_tree = snapshot.get("component_tree")
+    if not isinstance(component_tree, dict):
+        raise ValueError("GUI snapshot has no component tree")
+    operation = str(identity.get("operation") or "INSTALL").casefold()
+    artifact_identity = {
+        "operation": operation,
+        "package_id": _normalized_cache_text(identity.get("package_id")),
+        "sha256": str(identity.get("sha256") or "").casefold(),
     }
-    if normalized_type == "progressbar":
-        progress = component.get("progress")
-        result["progress_range"] = {
-            key: progress.get(key)
-            for key in ("minimum", "maximum")
-            if isinstance(progress, dict) and key in progress
-        }
-        result["progress_present"] = True
-    return result
-
-
-def _cache_page_matches(saved: dict, current: dict) -> bool:
-    saved_tree = saved.get("component_tree")
-    current_tree = current.get("component_tree")
-    return (
-        isinstance(saved_tree, dict)
-        and isinstance(current_tree, dict)
-        and _normalized_cache_text(saved.get("title"))
-        == _normalized_cache_text(current.get("title"))
-        and _cache_component_identity(saved_tree)
-        == _cache_component_identity(current_tree)
-    )
+    if operation == "uninstall":
+        artifact_identity.update({
+            "entry_key": _normalized_cache_text(identity.get("entry_key")),
+            "version": _normalized_cache_text(identity.get("version")),
+            "architecture": _normalized_cache_text(identity.get("architecture")),
+            "installation_scope": _normalized_cache_text(identity.get("installation_scope")),
+            "uninstaller_type": _normalized_cache_text(identity.get("uninstaller_type")),
+        })
+    title = snapshot.get("title") or snapshot.get("window_title") or ""
+    payload = {
+        "version": 1,
+        "artifact": artifact_identity,
+        "title": _normalized_cache_text(title),
+        "heading": _gui_signature_heading(component_tree, title),
+        "window_name": _normalized_cache_text(component_tree.get("name")),
+        "controls": _gui_signature_controls(component_tree),
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
 def _compatible_cached_action(
         db: Session, observation: GuiObservationIn, context: dict) -> dict | None:
     identity = context.get("installer_identity", {})
+    if isinstance(identity, dict) and identity.get("operation") == "UNINSTALL":
+        return None
     digest = identity.get("sha256") if isinstance(identity, dict) else None
     if not digest:
         return None
@@ -163,30 +223,36 @@ def _compatible_cached_action(
             continue
         saved_context = _read_json(candidate.context_json)
         saved_identity = saved_context.get("installer_identity", {})
-        if (_normalized_installer_identity(saved_identity)
-                != _normalized_installer_identity(identity)):
+        saved_identity_normalized = _normalized_installer_identity(saved_identity)
+        current_identity_normalized = _normalized_installer_identity(identity)
+        if (not saved_identity_normalized
+                or any(current_identity_normalized.get(key) != value
+                       for key, value in saved_identity_normalized.items())
+                or saved_identity_normalized.get("sha256") != digest):
             continue
         request = db.scalar(select(GuiInteractionRequest).where(
             GuiInteractionRequest.fingerprint == candidate.fingerprint,
             GuiInteractionRequest.status == "VALIDATED",
         ).order_by(GuiInteractionRequest.created_at.desc()).limit(1))
-        if request is None or not _cache_page_matches(
-                _read_json(request.snapshot_json), observation.snapshot):
+        if (request is None or gui_ui_fingerprint(
+                identity, _read_json(request.snapshot_json))
+                != context.get("ui_signature")):
             continue
 
         action = _read_json(candidate.action_json)
-        action["ui_signature"] = observation.ui_signature
-        if not _valid_cached_response(observation.snapshot, observation.ui_signature, action):
+        fingerprint = context.get("ui_signature")
+        action["ui_signature"] = fingerprint
+        if not _valid_cached_response(observation.snapshot, fingerprint, action):
             continue
 
         # Promote a previously saved signature to the current format after the
         # old action and its original page have both been verified against this capture.
-        candidate.fingerprint = observation.ui_signature
+        candidate.fingerprint = fingerprint
         candidate.context_json = json.dumps(context, separators=(",", ":"), sort_keys=True)
         candidate.action_json = json.dumps(action, separators=(",", ":"), sort_keys=True)
         candidate.success_count += 1
         candidate.last_used_at = now
-        request.fingerprint = observation.ui_signature
+        request.fingerprint = fingerprint
         db.commit()
         return action
     return None
@@ -324,24 +390,75 @@ def handle_observation(db: Session, device_id: UUID,
         SoftwareJob.id == observation.job_id,
         SoftwareJob.device_id == device_id,
     ).with_for_update())
-    if job is None or job.package_manager != "GUI" or job.action != "INSTALL":
+    if job is None or job.package_manager != "GUI" or job.action not in {"INSTALL", "UNINSTALL"}:
         raise HTTPException(status_code=409, detail={
             "code": "gui_job_unavailable",
-            "message": "This GUI installer job is not active.",
+            "message": "This GUI software job is not active.",
         })
     if job.status != "RUNNING":
         raise HTTPException(status_code=409, detail={
             "code": "gui_job_not_running",
-            "message": "Human decisions are accepted only while the installer job is running.",
+            "message": "Human decisions are accepted only while the GUI software job is running.",
         })
 
+    identity = dict(observation.installer_identity)
+    if identity.get("operation", job.action) != job.action:
+        raise HTTPException(status_code=409, detail={
+            "code": "gui_operation_mismatch",
+            "message": "The observed GUI operation does not match the active software job.",
+        })
+    if job.action == "INSTALL":
+        upload = db.get(FileUpload, job.installer_file_id) if job.installer_file_id else None
+        if (upload is None or upload.status != "UPLOADED" or not upload.sha256
+                or identity.get("package_id") != job.package_id
+                or identity.get("sha256") != upload.sha256
+                or identity.get("filename") != upload.original_filename):
+            raise HTTPException(status_code=409, detail={
+                "code": "gui_installer_identity_mismatch",
+                "message": "The observed installer does not match the approved uploaded file.",
+            })
+        identity.update({
+            "operation": "INSTALL",
+            "package_id": job.package_id,
+            "filename": upload.original_filename,
+            "sha256": upload.sha256,
+        })
+    else:
+        target = _read_json(job.gui_target_json)
+        if (identity.get("package_id") != job.package_id
+                or identity.get("entry_key") != target.get("entry_key")
+                or str(identity.get("display_name") or "").casefold()
+                != str(target.get("name") or "").casefold()
+                or identity.get("publisher") != target.get("publisher")
+                or identity.get("version") != target.get("version")
+                or identity.get("architecture") != target.get("architecture")
+                or identity.get("installation_scope") != target.get("installation_scope")
+                or identity.get("uninstaller_type") != target.get("uninstaller_type")):
+            raise HTTPException(status_code=409, detail={
+                "code": "gui_uninstall_identity_mismatch",
+                "message": "The observed uninstaller does not match the selected installed application.",
+            })
+        identity.update({
+            "operation": "UNINSTALL",
+            "package_id": job.package_id,
+            "entry_key": target["entry_key"],
+            "display_name": target["name"],
+            "publisher": target.get("publisher"),
+            "version": target.get("version"),
+            "architecture": target.get("architecture"),
+            "installation_scope": target["installation_scope"],
+            "uninstaller_type": target["uninstaller_type"],
+        })
+
+    fingerprint = gui_ui_fingerprint(identity, observation.snapshot)
+
     context = {
-        "ui_signature": observation.ui_signature,
-        "installer_identity": observation.installer_identity,
+        "ui_signature": fingerprint,
+        "installer_identity": identity,
     }
-    if observation.reason == "unfamiliar_ui":
+    if job.action == "INSTALL" and observation.reason == "unfamiliar_ui":
         knowledge = db.scalar(select(GuiActionKnowledge).where(
-            GuiActionKnowledge.fingerprint == observation.ui_signature,
+            GuiActionKnowledge.fingerprint == fingerprint,
         ).with_for_update())
         if knowledge is not None:
             valid_until = knowledge.valid_until
@@ -353,13 +470,13 @@ def handle_observation(db: Session, device_id: UUID,
                     and (valid_until is None or valid_until > now_utc())
                     and _cache_context_matches(saved_context, context)
                     and _valid_cached_response(
-                        observation.snapshot, observation.ui_signature, action)):
+                        observation.snapshot, fingerprint, action)):
                 knowledge.success_count += 1
                 knowledge.last_used_at = now_utc()
                 db.commit()
                 return {
                     "kind": "CACHED",
-                    "fingerprint": observation.ui_signature,
+                    "fingerprint": fingerprint,
                     "interaction": action,
                 }
             if knowledge.validation_status == "VALID":
@@ -370,7 +487,7 @@ def handle_observation(db: Session, device_id: UUID,
             if action is not None:
                 return {
                     "kind": "CACHED",
-                    "fingerprint": observation.ui_signature,
+                    "fingerprint": fingerprint,
                     "interaction": action,
                 }
 
@@ -380,7 +497,7 @@ def handle_observation(db: Session, device_id: UUID,
         GuiInteractionRequest.capture_id == observation.capture_id,
     ).with_for_update())
     if existing is not None:
-        if existing.fingerprint != observation.ui_signature:
+        if existing.fingerprint != fingerprint:
             raise HTTPException(status_code=409, detail={
                 "code": "gui_capture_conflict",
                 "message": "This capture identifier was already used for a different page.",
@@ -390,9 +507,11 @@ def handle_observation(db: Session, device_id: UUID,
             return {
                 "kind": "DECISION",
                 "request_id": str(existing.id),
+                "fingerprint": fingerprint,
                 "interaction": decision,
             }
-        return {"kind": "MANUAL", "request_id": str(existing.id)}
+        return {"kind": "MANUAL", "request_id": str(existing.id),
+                "fingerprint": fingerprint}
 
     now = now_utc()
     job_expiry = job.expires_at
@@ -405,10 +524,10 @@ def handle_observation(db: Session, device_id: UUID,
         device_id=device_id,
         session_id=str(observation.session_id),
         capture_id=observation.capture_id,
-        fingerprint=observation.ui_signature,
+        fingerprint=fingerprint,
         request_reason=observation.reason,
         installer_identity_json=json.dumps(
-            observation.installer_identity, separators=(",", ":"), sort_keys=True),
+            identity, separators=(",", ":"), sort_keys=True),
         snapshot_json=json.dumps(
             observation.snapshot, separators=(",", ":"), ensure_ascii=True),
         status="PENDING",
@@ -417,7 +536,8 @@ def handle_observation(db: Session, device_id: UUID,
     )
     db.add(request)
     db.commit()
-    return {"kind": "MANUAL", "request_id": str(request.id)}
+    return {"kind": "MANUAL", "request_id": str(request.id),
+            "fingerprint": fingerprint}
 
 
 def expire_interaction_requests(db: Session) -> None:
@@ -575,16 +695,19 @@ def record_action_result(db: Session, device_id: UUID,
         GuiActionKnowledge.fingerprint == result.fingerprint,
     ).with_for_update())
     expected_transition = None
+    identity: dict = {}
     if request is not None:
         expected_transition = decision.get("expected_transition")
+        identity = _read_json(request.installer_identity_json)
     elif knowledge is not None:
         expected_transition = _read_json(knowledge.action_json).get("expected_transition")
+        identity = _read_json(knowledge.context_json).get("installer_identity", {})
     if (expected_transition is not None
             and expected_transition != result.expected_transition):
         return {"accepted": False, "reason": "gui_transition_result_mismatch"}
-    if (result.success and result.expected_transition
-            and result.post_signature == result.fingerprint):
-        return {"accepted": False, "reason": "gui_transition_not_observed"}
+    if (result.success and result.expected_transition and result.post_snapshot is not None):
+        if not identity or gui_ui_fingerprint(identity, result.post_snapshot) == result.fingerprint:
+            return {"accepted": False, "reason": "gui_transition_not_observed"}
     if request is not None:
         request.result_json = json.dumps(result.model_dump(mode="json"), separators=(",", ":"))
         if decision.get("status") == "ignored" and result.success:
@@ -594,12 +717,12 @@ def record_action_result(db: Session, device_id: UUID,
             request.status = "VALIDATED" if result.success else "FAILED"
             request.validated_at = now_utc() if result.success else None
     if result.success:
-        if request is not None:
+        if request is not None and job.action == "INSTALL":
             _save_validated_knowledge(db, request, decision)
-        elif knowledge is not None:
+        elif knowledge is not None and job.action == "INSTALL":
             knowledge.success_count += 1
             knowledge.last_used_at = now_utc()
-    elif knowledge is not None:
+    elif knowledge is not None and job.action == "INSTALL":
         knowledge.failure_count += 1
         knowledge.validation_status = "INVALID"
     db.commit()

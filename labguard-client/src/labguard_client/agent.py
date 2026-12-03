@@ -29,7 +29,12 @@ from websockets.asyncio.client import ClientConnection, connect
 from labguard_client.core.identity import DeviceIdentity
 from labguard_client.core.instance import IdentityProcessLock
 from labguard_client.features.telemetry.collector import active_windows_username, collect_network_interfaces, collect_system_telemetry
-from labguard_client.features.software.inventory import batch_entries, collect_software_inventory, inventory_digest
+from labguard_client.features.software.inventory import (
+    batch_entries,
+    collect_software_inventory,
+    inventory_digest,
+    registered_gui_uninstaller,
+)
 from labguard_client.features.software.management import (PackageManagerUnavailable, SoftwareJobOffer,
                                                  UnsupportedExecutionContext, execute_package_job,
                                                  running_in_service_session)
@@ -41,7 +46,7 @@ from labguard_client.features.software.gui_automation import (
     validate_interaction_response, validate_postcondition,
 )
 from labguard_client.features.software.gui_session import (
-    GuiAutomationSession, active_console_user_profile,
+    GuiAutomationSession, active_console_user_profile, active_console_user_sid,
 )
 from labguard_client.features.remote_access.rdp import cleanup_expired_rdp_access, prepare_rdp_access
 from labguard_client.features.processes.control import MAX_PROCESSES, list_processes, terminate_process
@@ -147,7 +152,8 @@ class AgentClient:
                                  shutdown_requests: asyncio.Queue | None = None,
                                  restart_requests: asyncio.Queue | None = None,
                                  file_deliveries: asyncio.Queue | None = None,
-                                 gui_actions: asyncio.Queue | None = None):
+                                 gui_actions: asyncio.Queue | None = None,
+                                 software_job_cancellations: asyncio.Queue | None = None):
         while True:
             message = json.loads(await ws.recv())
             if message.get("type") == "server.software_job.offer":
@@ -161,6 +167,25 @@ class AgentClient:
                     job_offers.put_nowait(message.get("payload"))
                 except asyncio.QueueFull:
                     logging.getLogger("labguard_client").warning("Software job offer queue is full")
+                continue
+            if message.get("type") == "server.software_job.cancel":
+                if (message.get("protocol") != "labguard.agent"
+                        or message.get("schema_version") != 1
+                        or message.get("device_id") != self.identity.device_id
+                        or software_job_cancellations is None):
+                    logging.getLogger("labguard_client").warning(
+                        "Rejected software job cancellation envelope")
+                    continue
+                payload = message.get("payload")
+                if not isinstance(payload, dict) or not isinstance(payload.get("job_id"), str):
+                    logging.getLogger("labguard_client").warning(
+                        "Rejected malformed software job cancellation")
+                    continue
+                try:
+                    software_job_cancellations.put_nowait(payload)
+                except asyncio.QueueFull:
+                    logging.getLogger("labguard_client").warning(
+                        "Software job cancellation queue is full")
                 continue
             if message.get("type") == "server.software_inventory.refresh":
                 payload = message.get("payload", {})
@@ -318,6 +343,9 @@ class AgentClient:
         restart_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=1)
         file_deliveries: asyncio.Queue[dict] = asyncio.Queue(maxsize=4)
         gui_actions: asyncio.Queue[dict] = asyncio.Queue(maxsize=16)
+        software_job_cancellations: asyncio.Queue[dict] = asyncio.Queue(maxsize=32)
+        active_job_cancellations: dict[str, asyncio.Event] = {}
+        pending_job_cancellations: set[str] = set()
         screenshot_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=8)
         exam_browser_scans: asyncio.Queue[dict] = asyncio.Queue(maxsize=1)
 
@@ -389,12 +417,42 @@ class AgentClient:
         async def software_job_loop():
             while not stop.is_set():
                 payload = await job_offers.get()
+                job_id = payload.get("job_id") if isinstance(payload, dict) else None
                 try:
-                    await self._run_software_job(payload, ws, pending, send_lock, gui_actions)
+                    job_id = str(UUID(job_id))
+                except (TypeError, ValueError, AttributeError):
+                    job_id = None
+                cancellation = asyncio.Event()
+                if job_id is not None:
+                    active_job_cancellations[job_id] = cancellation
+                    if job_id in pending_job_cancellations:
+                        pending_job_cancellations.discard(job_id)
+                        cancellation.set()
+                try:
+                    await self._run_software_job(
+                        payload, ws, pending, send_lock, gui_actions, cancellation)
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
                     logger.exception("Software job processing failed (%s)", type(exc).__name__)
+                finally:
+                    if job_id is not None:
+                        active_job_cancellations.pop(job_id, None)
+
+        async def software_job_cancel_loop():
+            while not stop.is_set():
+                payload = await software_job_cancellations.get()
+                try:
+                    job_id = str(UUID(payload.get("job_id")))
+                except (TypeError, ValueError, AttributeError):
+                    continue
+                cancellation = active_job_cancellations.get(job_id)
+                if cancellation is not None:
+                    cancellation.set()
+                else:
+                    pending_job_cancellations.add(job_id)
+                    if len(pending_job_cancellations) > 256:
+                        pending_job_cancellations.pop()
 
         async def rdp_access_loop():
             while not stop.is_set():
@@ -592,10 +650,11 @@ class AgentClient:
                 if await self._wait_or_stop(stop, 5):
                     break
 
-        tasks = [asyncio.create_task(self._read_session_acks(ws, pending, inventory_requests, job_offers, rdp_requests, process_requests, screenshot_requests, exam_browser_scans, network_interface_requests, shutdown_requests, restart_requests, file_deliveries, gui_actions)),
+        tasks = [asyncio.create_task(self._read_session_acks(ws, pending, inventory_requests, job_offers, rdp_requests, process_requests, screenshot_requests, exam_browser_scans, network_interface_requests, shutdown_requests, restart_requests, file_deliveries, gui_actions, software_job_cancellations)),
                  asyncio.create_task(heartbeat_loop()), asyncio.create_task(telemetry_loop()),
                  asyncio.create_task(software_inventory_loop()),
-                 asyncio.create_task(software_job_loop()), asyncio.create_task(rdp_access_loop()),
+                 asyncio.create_task(software_job_loop()), asyncio.create_task(software_job_cancel_loop()),
+                 asyncio.create_task(rdp_access_loop()),
                  asyncio.create_task(process_request_loop()), asyncio.create_task(network_interface_request_loop()),
                  asyncio.create_task(shutdown_request_loop()), asyncio.create_task(restart_request_loop()),
                  asyncio.create_task(file_delivery_loop()),
@@ -605,7 +664,7 @@ class AgentClient:
         tasks.append(asyncio.create_task(exam_browser_scan_loop()))
         try:
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-            if tasks[7] in done:
+            if tasks[8] in done:
                 return
             for task in done:
                 if task is tasks[0]:
@@ -757,6 +816,24 @@ class AgentClient:
         return resolved_path
 
     @staticmethod
+    def _gui_executable_sha256(executable: Path) -> str:
+        try:
+            if executable.is_symlink():
+                raise GuiAutomationError("registered_uninstaller_unavailable")
+            resolved = executable.resolve(strict=True)
+            if not resolved.is_file():
+                raise GuiAutomationError("registered_uninstaller_unavailable")
+            digest = hashlib.sha256()
+            with resolved.open("rb") as stream:
+                while chunk := stream.read(1024 * 1024):
+                    digest.update(chunk)
+            return digest.hexdigest()
+        except GuiAutomationError:
+            raise
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise GuiAutomationError("registered_uninstaller_unavailable") from exc
+
+    @staticmethod
     def _gui_progress_values(snapshot: dict) -> tuple:
         values = []
 
@@ -832,22 +909,70 @@ class AgentClient:
         return compact
 
     async def _run_gui_software_job(self, offer: SoftwareJobOffer, ws, pending,
-                                    send_lock, gui_actions: asyncio.Queue) -> dict:
+                                    send_lock, gui_actions: asyncio.Queue,
+                                    cancellation_event: asyncio.Event | None = None) -> dict:
         logger = logging.getLogger("labguard_client")
-        if offer.action != "INSTALL":
-            raise GuiAutomationError("gui_uninstall_disabled")
+        if offer.action not in {"INSTALL", "UNINSTALL"}:
+            raise GuiAutomationError("gui_operation_unsupported")
         if os.name != "nt":
             raise GuiAutomationError("windows_interactive_session_required")
         use_active_session = running_in_service_session()
 
-        installer_path = await asyncio.to_thread(self._verified_gui_installer_path, offer)
+        installer_path: Path | None = None
+        uninstaller_command = None
         identity = dict(offer.gui_package_identity or {})
-        identity.update({
-            "package_id": offer.package_id,
-            "version": offer.version,
-            "filename": offer.installer_filename,
-            "sha256": offer.installer_sha256,
-        })
+        identity.update({"operation": offer.action, "package_id": offer.package_id,
+                         "version": offer.version})
+        if offer.action == "INSTALL":
+            installer_path = await asyncio.to_thread(self._verified_gui_installer_path, offer)
+            identity.update({"filename": offer.installer_filename,
+                             "sha256": offer.installer_sha256})
+        else:
+            target = offer.gui_target
+            if not isinstance(target, dict):
+                raise GuiAutomationError("registry_uninstall_target_invalid")
+            environment = dict(os.environ)
+            allowed_user_sid = None
+            if target.get("installation_scope") == "USER":
+                allowed_user_sid = await asyncio.to_thread(active_console_user_sid)
+                profile = (
+                    await asyncio.to_thread(active_console_user_profile)
+                    if use_active_session else Path(os.environ.get("USERPROFILE") or Path.home())
+                )
+                environment.update({
+                    "USERPROFILE": str(profile),
+                    "LOCALAPPDATA": str(profile / "AppData" / "Local"),
+                    "APPDATA": str(profile / "AppData" / "Roaming"),
+                })
+            try:
+                registered = await asyncio.to_thread(
+                    registered_gui_uninstaller,
+                    target,
+                    allowed_user_sid=allowed_user_sid,
+                    environ=environment,
+                )
+            except RuntimeError as exc:
+                code = str(exc)
+                if not re.fullmatch(r"[a-z0-9_:-]+", code):
+                    code = "registered_uninstaller_unavailable"
+                raise GuiAutomationError(code) from exc
+            uninstaller_command = {
+                "kind": registered.kind,
+                "executable": registered.executable,
+                "arguments": list(registered.arguments),
+            }
+            identity.update({
+                "entry_key": target["entry_key"],
+                "display_name": target["name"],
+                "publisher": target.get("publisher"),
+                "version": target.get("version"),
+                "filename": Path(registered.executable).name,
+                "sha256": await asyncio.to_thread(
+                    self._gui_executable_sha256, Path(registered.executable)),
+                "architecture": target.get("architecture"),
+                "installation_scope": target["installation_scope"],
+                "uninstaller_type": registered.kind,
+            })
         session_id = str(uuid4())
         session_cache: dict[str, dict] = {}
         handled_signatures: set[str] = set()
@@ -923,10 +1048,11 @@ class AgentClient:
                 "job_id": offer.job_id,
                 "session_id": session_id,
                 "capture_id": capture_id,
-                "ui_signature": captured.signature,
                 "installer_identity": {
                     key: value for key, value in identity.items()
-                    if key in {"package_id", "display_name", "publisher", "version", "filename", "sha256"}
+                    if key in {"operation", "package_id", "display_name", "publisher", "version",
+                               "filename", "sha256", "entry_key", "architecture",
+                               "installation_scope", "uninstaller_type"}
                 },
                 "snapshot": snapshot,
                 "reason": reason,
@@ -943,18 +1069,25 @@ class AgentClient:
             action_info = ack.get("gui_action")
             if not isinstance(action_info, dict):
                 raise GuiAutomationError("gui_action_response_missing")
+            fingerprint = action_info.get("fingerprint")
+            if not isinstance(fingerprint, str) or not re.fullmatch(r"[0-9a-f]{64}", fingerprint):
+                raise GuiAutomationError("invalid_server_gui_fingerprint")
             if action_info.get("kind") == "CACHED":
                 interaction = action_info.get("interaction")
-                if not isinstance(interaction, dict) or action_info.get("fingerprint") != captured.signature:
+                if (not isinstance(interaction, dict)
+                        or interaction.get("ui_signature") != fingerprint):
                     raise GuiAutomationError("invalid_global_cache_response")
-                logger.info("GUI global cache hit fingerprint=%s", captured.signature)
-                return interaction, None, "GLOBAL"
+                logger.info("GUI global cache hit fingerprint=%s", fingerprint)
+                interaction = {**interaction, "ui_signature": captured.signature}
+                return interaction, None, "GLOBAL", fingerprint
             if action_info.get("kind") == "DECISION":
                 interaction = action_info.get("interaction")
                 request_id = action_info.get("request_id")
-                if not isinstance(interaction, dict) or not isinstance(request_id, str):
+                if (not isinstance(interaction, dict) or not isinstance(request_id, str)
+                        or interaction.get("ui_signature") != fingerprint):
                     raise GuiAutomationError("invalid_replayed_gui_decision")
-                return interaction, request_id, "HUMAN"
+                interaction = {**interaction, "ui_signature": captured.signature}
+                return interaction, request_id, "HUMAN", fingerprint
             if action_info.get("kind") != "MANUAL" or not isinstance(action_info.get("request_id"), str):
                 raise GuiAutomationError("invalid_gui_action_response")
             request_id = action_info["request_id"]
@@ -972,18 +1105,20 @@ class AgentClient:
                         or message.get("request_id") != request_id
                         or message.get("session_id") != session_id
                         or message.get("capture_id") != capture_id
-                        or message.get("ui_signature") != captured.signature):
+                        or message.get("ui_signature") != fingerprint):
                     logger.warning("Ignored stale or mismatched GUI interaction response")
                     continue
                 interaction = message.get("decision")
-                if not isinstance(interaction, dict):
+                if (not isinstance(interaction, dict)
+                        or interaction.get("ui_signature") != fingerprint):
                     raise GuiAutomationError("invalid_gui_action_response")
                 logger.info("GUI human decision received request=%s", request_id)
-                return interaction, request_id, "HUMAN"
+                interaction = {**interaction, "ui_signature": captured.signature}
+                return interaction, request_id, "HUMAN", fingerprint
 
         async def report_action_result(request_id: str | None, fingerprint: str,
                                        success: bool, expected_transition: bool,
-                                       post_signature: str | None, error_code: str | None):
+                                       post_snapshot: dict | None, error_code: str | None):
             payload = {
                 "job_id": offer.job_id,
                 "request_id": request_id,
@@ -991,7 +1126,10 @@ class AgentClient:
                 "fingerprint": fingerprint,
                 "success": success,
                 "expected_transition": expected_transition,
-                "post_signature": post_signature,
+                "post_snapshot": (
+                    self._compact_gui_snapshot(post_snapshot)
+                    if isinstance(post_snapshot, dict) else None
+                ),
                 "error_code": error_code,
             }
             try:
@@ -1014,15 +1152,51 @@ class AgentClient:
                     visit(child)
 
             visit(snapshot.get("component_tree"))
-            return bool(re.search(
-                r"\b(finished|installation complete|completed successfully|successfully installed)\b",
-                " ".join(terms), re.I))
+            pattern = (
+                r"\b(finished|installation complete|completed successfully|successfully installed)\b"
+                if offer.action == "INSTALL" else
+                r"\b(finished|uninstallation complete|uninstalled successfully|removed successfully)\b"
+            )
+            return bool(re.search(pattern, " ".join(terms), re.I))
 
         async def completed_result(exit_code: int | None):
-            if exit_code != 0:
+            if exit_code not in {0, 3010}:
                 raise GuiAutomationError(
-                    f"installer_process_exit_{exit_code if exit_code is not None else 'unknown'}")
+                    f"software_process_exit_{exit_code if exit_code is not None else 'unknown'}")
             expected = identity.get("display_name")
+            if offer.action == "UNINSTALL":
+                await transition(AutomationState.VALIDATING, "verifying installed software removal")
+                if not isinstance(expected, str) or not expected.strip():
+                    raise GuiAutomationError("inventory_identity_missing")
+                inventory = await asyncio.to_thread(collect_software_inventory)
+                report_ok = await self._collect_and_send_software_inventory(
+                    ws, pending, send_lock, request_id=None, force=True,
+                    collected=inventory, job_id=offer.job_id,
+                )
+                if not report_ok:
+                    raise GuiAutomationError("inventory_report_failed")
+                if not inventory.complete:
+                    raise GuiAutomationError("inventory_verification_incomplete")
+                still_present = any(
+                    str(item.get("name", "")).casefold() == expected.casefold()
+                    and (item.get("publisher") or "").casefold()
+                    == (identity.get("publisher") or "").casefold()
+                    and (item.get("version") or "").casefold()
+                    == (identity.get("version") or "").casefold()
+                    and (item.get("architecture") or "").casefold()
+                    == (identity.get("architecture") or "").casefold()
+                    and item.get("installation_scope") == identity.get("installation_scope")
+                    for item in inventory.entries
+                )
+                if still_present:
+                    raise GuiAutomationError("inventory_verification_failed")
+                await transition(AutomationState.COMPLETED, "uninstallation verified by a complete inventory scan")
+                return {
+                    "status": "SUCCEEDED",
+                    "result_code": "verified_success_reboot_required" if exit_code == 3010 else "verified_success",
+                    "result_summary": "The uninstaller exited and a complete inventory confirmed removal.",
+                    "error_message": None,
+                }
             if identity.get("verify_inventory") is True:
                 if not isinstance(expected, str) or not expected.strip():
                     raise GuiAutomationError("inventory_identity_missing")
@@ -1048,7 +1222,7 @@ class AgentClient:
             }
 
         async def run_response(executor, captured: CapturedUI, response: dict,
-                               request_id: str | None, source: str,
+                               request_id: str | None, source: str, fingerprint: str,
                                *, waiting: bool) -> CapturedUI | None:
             nonlocal last_button_text, saw_completion_text
             try:
@@ -1063,8 +1237,8 @@ class AgentClient:
                         raise GuiAutomationError("ignored_decision_request_missing")
                     ignored_signatures.add(captured.signature)
                     await report_action_result(
-                        request_id, captured.signature, True, False,
-                        captured.signature, None)
+                        request_id, fingerprint, True, False,
+                        captured.snapshot, None)
                     await transition(AutomationState.WAITING, "page ignored; monitoring without interaction")
                     return captured
                 if response.get("status") != "approved":
@@ -1074,8 +1248,8 @@ class AgentClient:
                 if not actionable:
                     if waiting:
                         await report_action_result(
-                            request_id, captured.signature, True, False,
-                            captured.signature, None)
+                            request_id, fingerprint, True, False,
+                            captured.snapshot, None)
                         return captured
                     raise GuiAutomationError("no_interaction_selected")
                 if (any(item["control_type"] == "Button" and item["action"] == "click"
@@ -1129,8 +1303,8 @@ class AgentClient:
                     raise GuiAutomationError("expected_transition_not_observed")
                 await transition(AutomationState.VALIDATING, f"signature={after_signature or 'closed'}")
                 await report_action_result(
-                    request_id, captured.signature, True, response["expected_transition"],
-                    after_signature or None, None)
+                    request_id, fingerprint, True, response["expected_transition"],
+                    current.snapshot if current is not None else None, None)
                 logger.info("GUI interaction validated source=%s fingerprint=%s post=%s",
                             source, captured.signature, after_signature or "closed")
                 if current is not None and current.signature == captured.signature:
@@ -1140,6 +1314,7 @@ class AgentClient:
                 )):
                     cache_entry = {
                         "validation_status": "VALID",
+                        "fingerprint": fingerprint,
                         "response": {
                             "schema_version": 1,
                             "status": "approved",
@@ -1155,39 +1330,62 @@ class AgentClient:
             except GuiAutomationError as exc:
                 after_signature = current.signature if "current" in locals() and current else None
                 await report_action_result(
-                    request_id, captured.signature, False,
-                    bool(response.get("expected_transition")), after_signature, str(exc))
+                    request_id, fingerprint, False,
+                    bool(response.get("expected_transition")),
+                    current.snapshot if "current" in locals() and current else None, str(exc))
                 raise
             except Exception as exc:
                 after_signature = current.signature if "current" in locals() and current else None
                 await report_action_result(
-                    request_id, captured.signature, False,
-                    bool(response.get("expected_transition")), after_signature,
+                    request_id, fingerprint, False,
+                    bool(response.get("expected_transition")),
+                    current.snapshot if "current" in locals() and current else None,
                     "control_action_failed")
                 raise GuiAutomationError("control_action_failed") from exc
 
+        executable_label = (
+            installer_path.name if installer_path is not None
+            else Path(uninstaller_command["executable"]).name
+        )
         await transition(
             AutomationState.LAUNCHING,
-            f"requesting elevated installer UI worker: {installer_path.name}",
+            f"starting {offer.action.casefold()} UI worker for {executable_label}",
         )
         if use_active_session:
-            logger.info("Requesting UAC elevation for installer UI worker job=%s",
-                        offer.job_id)
+            logger.info("Starting active-session GUI worker job=%s operation=%s",
+                        offer.job_id, offer.action)
         with concurrent.futures.ThreadPoolExecutor(
                 max_workers=1, thread_name_prefix="labguard-gui-installer") as executor:
             gui_session = await ui_call(
                 executor,
                 GuiAutomationSession,
                 installer_path,
-                offer.installer_sha256,
+                offer.installer_sha256 if offer.action == "INSTALL" else None,
                 identity,
                 use_active_session=use_active_session,
+                uninstaller_command=uninstaller_command,
             )
             try:
                 process_id = await ui_call(executor, gui_session.launch)
                 activity = await ui_call(executor, gui_session.sample, process_id)
                 await transition(AutomationState.INITIAL_DELAY, f"{INITIAL_LAUNCH_DELAY}s")
-                await asyncio.sleep(INITIAL_LAUNCH_DELAY)
+                startup_deadline = min(deadline, loop.time() + INITIAL_LAUNCH_DELAY)
+                tracked_processes = tuple(dict.fromkeys(activity.processes))
+                while loop.time() < startup_deadline:
+                    await asyncio.sleep(min(
+                        PROCESS_MONITOR_INTERVAL,
+                        max(0.0, startup_deadline - loop.time()),
+                    ))
+                    activity = await ui_call(
+                        executor, gui_session.sample, process_id, tracked_processes)
+                    tracked_processes = tuple(dict.fromkeys(
+                        (*tracked_processes, *activity.processes)))
+                    activity = ActivitySample(
+                        activity.cpu_seconds,
+                        activity.read_bytes,
+                        activity.write_bytes,
+                        tracked_processes,
+                    )
                 while loop.time() < deadline:
                     activity = await ui_call(
                         executor, gui_session.sample, process_id, activity.processes)
@@ -1262,7 +1460,9 @@ class AgentClient:
                     response = None
                     source = ""
                     request_id = None
-                    if not force_human and captured.signature not in handled_signatures:
+                    fingerprint = None
+                    if (offer.action == "INSTALL" and not force_human
+                            and captured.signature not in handled_signatures):
                         for candidate_source, cache in (
                             ("SESSION", session_cache),
                         ):
@@ -1279,12 +1479,19 @@ class AgentClient:
                                 continue
                             response = entry["response"]
                             source = candidate_source
+                            fingerprint = entry.get("fingerprint")
+                            if not isinstance(fingerprint, str) or not re.fullmatch(
+                                    r"[0-9a-f]{64}", fingerprint):
+                                response = None
+                                source = ""
+                                fingerprint = None
+                                continue
                             entry["last_used_at"] = datetime.now(UTC).isoformat()
                             logger.info("GUI %s cache hit fingerprint=%s",
                                         candidate_source.lower(), captured.signature)
                             break
                     if response is None:
-                        response, request_id, source = await request_human_interaction(
+                        response, request_id, source, fingerprint = await request_human_interaction(
                             captured, reason)
                         try:
                             validate_interaction_response(
@@ -1298,7 +1505,8 @@ class AgentClient:
 
                     try:
                         after = await run_response(
-                            executor, captured, response, request_id, source, waiting=is_waiting)
+                            executor, captured, response, request_id, source, fingerprint,
+                            waiting=is_waiting)
                     except GuiAutomationError as exc:
                         if str(exc) in {"manual_interaction_required", "no_interaction_selected"}:
                             raise
@@ -1308,7 +1516,7 @@ class AgentClient:
                             executor, gui_session, process_id, activity.processes)
                         if fresh_capture is None:
                             raise
-                        response, request_id, source = await request_human_interaction(
+                        response, request_id, source, fingerprint = await request_human_interaction(
                             fresh_capture, "validation_failed")
                         try:
                             validate_interaction_response(
@@ -1317,7 +1525,7 @@ class AgentClient:
                             raise GuiAutomationError(
                                 "human_decision_precondition_mismatch") from decision_error
                         after = await run_response(
-                            executor, fresh_capture, response, request_id, source,
+                            executor, fresh_capture, response, request_id, source, fingerprint,
                             waiting=has_wait_keyword(fresh_capture.snapshot))
                     if after is None:
                         activity = await ui_call(
@@ -1329,6 +1537,12 @@ class AgentClient:
                         break
                 raise GuiAutomationError("installer_timeout")
             finally:
+                if cancellation_event is not None and cancellation_event.is_set():
+                    try:
+                        await asyncio.shield(ui_call(executor, gui_session.cancel))
+                    except Exception as exc:
+                        logger.warning("GUI installer cancellation could not reach the process (%s)",
+                                       type(exc).__name__)
                 await ui_call(executor, gui_session.close)
 
     async def _send_job_terminal(self, job_id: str, state: dict, ws, pending, send_lock):
@@ -1344,21 +1558,52 @@ class AgentClient:
                 "Could not report software job result (%s)", type(exc).__name__)
 
     async def _run_software_job(self, payload: dict, ws, pending, send_lock,
-                                gui_actions: asyncio.Queue | None = None):
+                                gui_actions: asyncio.Queue | None = None,
+                                cancellation_event: asyncio.Event | None = None):
         logger = logging.getLogger("labguard_client")
         try:
             offer = SoftwareJobOffer.parse(payload)
         except (TypeError, ValueError) as exc:
-            logger.warning("Rejected invalid software job offer (%s)", type(exc).__name__)
+            reason = str(exc)[:128] or type(exc).__name__
+            logger.warning("Rejected invalid software job offer reason=%s", reason)
+            if isinstance(payload, dict):
+                try:
+                    from uuid import UUID
+                    job_id = str(UUID(payload.get("job_id")))
+                except (TypeError, ValueError, AttributeError):
+                    job_id = None
+                if job_id is not None:
+                    rejected = {
+                        "status": "FAILED",
+                        "result_code": "invalid_job_offer",
+                        "result_summary": "The client rejected the software job offer before starting it.",
+                        "error_message": "The software job offer failed client validation.",
+                    }
+                    jobs = self._load_job_journal()
+                    jobs[job_id] = rejected
+                    self._save_job_journal(jobs)
+                    await self._send_job_terminal(job_id, rejected, ws, pending, send_lock)
             return
         jobs = self._load_job_journal()
         current = jobs.get(offer.job_id)
+        if cancellation_event is None:
+            cancellation_event = asyncio.Event()
+        if cancellation_event.is_set():
+            cancelled = {
+                "status": "CANCELLED", "result_code": "cancelled_by_admin",
+                "result_summary": "The software job was cancelled before it started.",
+                "error_message": "Software operation cancelled.",
+            }
+            jobs[offer.job_id] = cancelled
+            self._save_job_journal(jobs)
+            return
         expires = datetime.fromisoformat(offer.expires_at.replace("Z", "+00:00"))
         if current is None and expires.astimezone(UTC) <= datetime.now(UTC):
             logger.info("Ignored expired software job offer id=%s", offer.job_id)
             return
-        if current and current.get("status") in {"SUCCEEDED", "FAILED"}:
-            await self._send_job_terminal(offer.job_id, current, ws, pending, send_lock)
+        if current and current.get("status") in {"SUCCEEDED", "FAILED", "CANCELLED", "EXPIRED"}:
+            if current.get("status") in {"SUCCEEDED", "FAILED"}:
+                await self._send_job_terminal(offer.job_id, current, ws, pending, send_lock)
             return
         if current and current.get("status") == "RUNNING":
             interrupted = {"status": "FAILED", "result_code": "agent_restart_result_unknown",
@@ -1375,6 +1620,13 @@ class AgentClient:
         accepted = await self._send_session_event(ws, "client.job.accepted", {"job_id": offer.job_id},
                                                   pending, send_lock)
         if not accepted.get("accepted"):
+            if cancellation_event.is_set() or accepted.get("status") == "CANCELLED":
+                jobs[offer.job_id] = {
+                    "status": "CANCELLED", "result_code": "cancelled_by_admin",
+                    "result_summary": "The software job was cancelled before execution began.",
+                    "error_message": "Software operation cancelled.",
+                }
+                self._save_job_journal(jobs)
             if accepted.get("status") == "RUNNING":
                 interrupted = {"status": "FAILED", "result_code": "agent_restart_result_unknown",
                     "result_summary": "Agent restarted while package operation was active; it was not repeated.",
@@ -1383,38 +1635,74 @@ class AgentClient:
                 self._save_job_journal(jobs)
                 await self._send_job_terminal(offer.job_id, interrupted, ws, pending, send_lock)
             return
+        if cancellation_event.is_set():
+            jobs[offer.job_id] = {
+                "status": "CANCELLED", "result_code": "cancelled_by_admin",
+                "result_summary": "The software job was cancelled before execution began.",
+                "error_message": "Software operation cancelled.",
+            }
+            self._save_job_journal(jobs)
+            return
         started = await self._send_session_event(ws, "client.job.started", {"job_id": offer.job_id},
                                                  pending, send_lock)
         if not started.get("accepted"):
+            if cancellation_event.is_set() or started.get("status") == "CANCELLED":
+                jobs[offer.job_id] = {
+                    "status": "CANCELLED", "result_code": "cancelled_by_admin",
+                    "result_summary": "The software job was cancelled before execution began.",
+                    "error_message": "Software operation cancelled.",
+                }
+                self._save_job_journal(jobs)
             return
         jobs[offer.job_id] = {"status": "RUNNING"}
         self._save_job_journal(jobs)
 
         if offer.package_manager == "GUI":
+            gui_operation = asyncio.create_task(self._run_gui_software_job(
+                offer, ws, pending, send_lock, gui_actions or asyncio.Queue(),
+                cancellation_event))
+            cancel_wait = asyncio.create_task(cancellation_event.wait())
             try:
-                final = await self._run_gui_software_job(
-                    offer, ws, pending, send_lock, gui_actions or asyncio.Queue())
+                await asyncio.wait(
+                    {gui_operation, cancel_wait},
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                if cancellation_event.is_set():
+                    gui_operation.cancel()
+                    await asyncio.gather(gui_operation, return_exceptions=True)
+                    final = {
+                        "status": "CANCELLED", "result_code": "cancelled_by_admin",
+                        "result_summary": "The GUI software operation was cancelled.",
+                        "error_message": "Software operation cancelled.",
+                    }
+                else:
+                    final = await gui_operation
             except asyncio.CancelledError:
+                gui_operation.cancel()
+                await asyncio.gather(gui_operation, return_exceptions=True)
                 raise
             except GuiAutomationError as exc:
                 code = str(exc)[:64].lower()
                 if not re.fullmatch(r"[a-z0-9_:-]+", code):
                     code = "gui_automation_error"
-                logger.warning("GUI installer job stopped (%s)", code)
+                logger.warning("GUI software job stopped operation=%s reason=%s", offer.action, code)
                 final = {
                     "status": "FAILED",
                     "result_code": code,
-                    "result_summary": "The installer automation stopped without repeating an uncertain action.",
+                    "result_summary": "The GUI operation stopped without repeating an uncertain action.",
                     "error_message": code,
                 }
             except Exception as exc:
-                logger.exception("GUI installer job failed unexpectedly (%s)", type(exc).__name__)
+                logger.exception("GUI software job failed unexpectedly (%s)", type(exc).__name__)
                 final = {
                     "status": "FAILED",
                     "result_code": "gui_automation_error",
-                    "result_summary": "The installer automation could not be completed.",
-                    "error_message": "The client could not safely continue the GUI installer.",
+                    "result_summary": "The GUI operation could not be completed.",
+                    "error_message": "The client could not safely continue the selected software operation.",
                 }
+            finally:
+                cancel_wait.cancel()
+                await asyncio.gather(cancel_wait, return_exceptions=True)
             if final.get("status") == "FAILED":
                 logger.info("GUI installer state=%s at=%s evidence=%s",
                             AutomationState.FAILED.value, datetime.now(UTC).isoformat(),
@@ -1429,7 +1717,8 @@ class AgentClient:
                     logger.warning("GUI failure state could not be sent (%s)", type(exc).__name__)
             jobs[offer.job_id] = final
             self._save_job_journal(jobs)
-            await self._send_job_terminal(offer.job_id, final, ws, pending, send_lock)
+            if final.get("status") != "CANCELLED":
+                await self._send_job_terminal(offer.job_id, final, ws, pending, send_lock)
             return
 
         loop = asyncio.get_running_loop()
@@ -1439,9 +1728,15 @@ class AgentClient:
             loop.call_soon_threadsafe(progress_queue.put_nowait, message[:256])
         operation = asyncio.create_task(asyncio.to_thread(execute_package_job, offer,
             progress=report_progress, cancellation_event=cancellation))
+        async def relay_job_cancellation():
+            await cancellation_event.wait()
+            cancellation.set()
+        cancellation_watcher = asyncio.create_task(relay_job_cancellation())
         percent = 5
         try:
             while not operation.done():
+                if cancellation_event.is_set():
+                    cancellation.set()
                 try:
                     message = await asyncio.wait_for(progress_queue.get(), timeout=2)
                 except TimeoutError:
@@ -1484,6 +1779,19 @@ class AgentClient:
             jobs[offer.job_id] = failed
             self._save_job_journal(jobs)
             await self._send_job_terminal(offer.job_id, failed, ws, pending, send_lock)
+            return
+        finally:
+            cancellation_watcher.cancel()
+            await asyncio.gather(cancellation_watcher, return_exceptions=True)
+
+        if cancellation_event.is_set():
+            cancelled = {
+                "status": "CANCELLED", "result_code": "cancelled_by_admin",
+                "result_summary": result.output or "The package manager was stopped.",
+                "error_message": "Software operation cancelled.",
+            }
+            jobs[offer.job_id] = cancelled
+            self._save_job_journal(jobs)
             return
 
         try:
