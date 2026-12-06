@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900" viewBox="0 0 1200 900" role="img" aria-labelledby="title description">
+  <title id="title">LabGuard system architecture</title>
+  <desc id="description">Three-layer architecture showing the administrator dashboard, LabGuard and AI servers with PostgreSQL and file storage, and lab clients and cameras.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L10,5 L0,10 z" fill="#435466"/>
+    </marker>
+    <marker id="arrow-start" markerWidth="10" markerHeight="10" refX="2" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M10,0 L0,5 L10,10 z" fill="#435466"/>
+    </marker>
+    <style>
+      text { font-family: "Segoe UI", Arial, sans-serif; fill: #172b3a; }
+      .layer-title { font-size: 17px; font-weight: 700; letter-spacing: 0.7px; }
+      .node-title { font-size: 19px; font-weight: 700; }
+      .node-detail { font-size: 14px; fill: #45596a; }
+      .connector { fill: none; stroke: #435466; stroke-width: 2.2; }
+      .connector-label { font-size: 12px; font-weight: 600; fill: #34495b; }
+    </style>
+  </defs>
+
+  <rect width="1200" height="900" fill="#ffffff"/>
+
+  <rect x="60" y="35" width="1080" height="150" rx="18" fill="#eef5ff" stroke="#2874a6" stroke-width="2"/>
+  <text class="layer-title" x="86" y="68" fill="#205d84">1 · PRESENTATION LAYER</text>
+
+  <rect x="60" y="225" width="1080" height="380" rx="18" fill="#f1f8f3" stroke="#348552" stroke-width="2"/>
+  <text class="layer-title" x="86" y="260" fill="#286a40">2 · SERVER &amp; AI LAYER</text>
+
+  <rect x="60" y="645" width="1080" height="210" rx="18" fill="#fff7ed" stroke="#c87928" stroke-width="2"/>
+  <text class="layer-title" x="86" y="680" fill="#92571c">3 · CLIENT &amp; LAB LAYER</text>
+
+  <g aria-label="Administrator browser">
+    <rect x="420" y="88" width="360" height="66" rx="12" fill="#ffffff" stroke="#8eb6d1" stroke-width="1.5"/>
+    <text class="node-title" x="600" y="116" text-anchor="middle">Administrator browser</text>
+    <text class="node-detail" x="600" y="139" text-anchor="middle">LabGuard React dashboard</text>
+  </g>
+
+  <g aria-label="LabGuard server">
+    <rect x="340" y="300" width="440" height="100" rx="14" fill="#ffffff" stroke="#82b995" stroke-width="1.5"/>
+    <text class="node-title" x="560" y="339" text-anchor="middle">LabGuard server</text>
+    <text class="node-detail" x="560" y="367" text-anchor="middle">FastAPI · authentication · jobs · audit</text>
+  </g>
+
+  <g aria-label="AI server">
+    <rect x="870" y="300" width="230" height="100" rx="14" fill="#ffffff" stroke="#82b995" stroke-width="1.5"/>
+    <text class="node-title" x="985" y="339" text-anchor="middle">AI server</text>
+    <text class="node-detail" x="985" y="367" text-anchor="middle">LLM assistance</text>
+  </g>
+
+  <g aria-label="PostgreSQL database">
+    <rect x="110" y="485" width="300" height="82" rx="14" fill="#ffffff" stroke="#82b995" stroke-width="1.5"/>
+    <ellipse cx="260" cy="503" rx="125" ry="10" fill="#f7fbf8" stroke="#82b995" stroke-width="1.5"/>
+    <text class="node-title" x="260" y="540" text-anchor="middle">PostgreSQL</text>
+  </g>
+
+  <g aria-label="File storage">
+    <rect x="790" y="485" width="320" height="82" rx="14" fill="#ffffff" stroke="#82b995" stroke-width="1.5"/>
+    <text class="node-title" x="950" y="520" text-anchor="middle">File storage</text>
+    <text class="node-detail" x="950" y="545" text-anchor="middle">screenshots · uploads · camera evidence</text>
+  </g>
+
+  <g aria-label="LabGuard client">
+    <rect x="390" y="705" width="420" height="85" rx="14" fill="#ffffff" stroke="#d6a56d" stroke-width="1.5"/>
+    <text class="node-title" x="600" y="740" text-anchor="middle">LabGuard Client</text>
+    <text class="node-detail" x="600" y="767" text-anchor="middle">Windows agent / service on lab PCs</text>
+  </g>
+
+  <g aria-label="Lab cameras">
+    <rect x="850" y="705" width="250" height="85" rx="14" fill="#ffffff" stroke="#d6a56d" stroke-width="1.5"/>
+    <text class="node-title" x="975" y="740" text-anchor="middle">Lab cameras</text>
+    <text class="node-detail" x="975" y="767" text-anchor="middle">RTSP streams</text>
+  </g>
+
+  <path class="connector" d="M600 154 V300" marker-start="url(#arrow-start)" marker-end="url(#arrow)"/>
+  <rect x="608" y="199" width="174" height="25" rx="6" fill="#eef5ff"/>
+  <text class="connector-label" x="617" y="216">HTTPS REST · admin SSE</text>
+
+  <path class="connector" d="M780 326 H870" marker-end="url(#arrow)"/>
+  <rect x="786" y="307" width="78" height="17" rx="4" fill="#f1f8f3"/>
+  <text class="connector-label" x="825" y="320" text-anchor="middle">AI request</text>
+  <path class="connector" d="M870 374 H780" marker-end="url(#arrow)"/>
+  <rect x="785" y="377" width="84" height="17" rx="4" fill="#f1f8f3"/>
+  <text class="connector-label" x="827" y="390" text-anchor="middle">Response</text>
+
+  <path class="connector" d="M445 400 L330 480" marker-end="url(#arrow)"/>
+  <path class="connector" d="M700 400 L890 480" marker-end="url(#arrow)"/>
+
+  <path class="connector" d="M600 400 V705" marker-start="url(#arrow-start)" marker-end="url(#arrow)"/>
+  <rect x="610" y="610" width="144" height="25" rx="6" fill="#ffffff"/>
+  <text class="connector-label" x="620" y="627">Authenticated WSS</text>
+
+  <path class="connector" d="M975 700 V620 H1130 V280 H760 V300" marker-end="url(#arrow)"/>
+  <rect x="1015" y="598" width="99" height="24" rx="6" fill="#fff7ed"/>
+  <text class="connector-label" x="1064" y="615" text-anchor="middle">RTSP frames</text>
+</svg>
