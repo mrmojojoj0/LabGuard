@@ -17,6 +17,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from typing import Any
 
 
@@ -31,8 +32,14 @@ from labguard_client.features.software.gui_automation import (  # noqa: E402
 
 
 DEFAULT_OUTPUT = Path(__file__).with_name("gui_components.json")
+DEFAULT_CLICK_LOG = Path(__file__).with_name("gui_click_events.jsonl")
 REPORT_FORMAT = "labguard.gui-capture"
 REPORT_SCHEMA_VERSION = 1
+_CLICKABLE_TYPES = {
+    "button", "checkbox", "combobox", "edit", "hyperlink", "listitem",
+    "menuitem", "radiobutton", "splitbutton", "tabitem", "togglebutton",
+    "treeitem",
+}
 
 
 def _clean(value: Any, limit: int = 1000) -> str:
@@ -239,6 +246,10 @@ def _control_record(control: Any) -> dict[str, Any]:
         enabled: bool | str = bool(control.is_enabled())
     except Exception:
         enabled = "unknown"
+    try:
+        has_keyboard_focus: bool | None = bool(control.has_keyboard_focus())
+    except Exception:
+        has_keyboard_focus = None
 
     control_type = _element_info(control, "control_type", "Unknown") or "Unknown"
     record = {
@@ -252,6 +263,7 @@ def _control_record(control: Any) -> dict[str, Any]:
         "bounds": bounds,
         "visible": visible,
         "enabled": enabled,
+        "has_keyboard_focus": has_keyboard_focus,
     }
     kind = _checkable_kind(control)
     if kind in {"checkbox", "radio"}:
@@ -607,6 +619,229 @@ def _collect_window(window: Any, max_depth: int,
     return tree, text_by_type, count
 
 
+def _is_clickable_control(control: Any, record: dict[str, Any]) -> bool:
+    control_type = str(record.get("type", "")).casefold()
+    return control_type in _CLICKABLE_TYPES or _checkable_kind(control) is not None
+
+
+def _collect_clickable_controls(windows: list[Any], max_depth: int,
+                                max_components: int) -> list[dict[str, Any]]:
+    """Collect visible interactive controls while keeping their live wrappers."""
+    controls: list[dict[str, Any]] = []
+    for window in windows:
+        dialog = _foreground_dialog(window)
+        title = _window_title(dialog)
+        count = 0
+
+        def visit(control: Any, depth: int) -> None:
+            nonlocal count
+            if count >= max_components:
+                return
+            if (depth > 0
+                    and str(_element_info(control, "control_type", "")).casefold() == "window"):
+                return
+            try:
+                if not control.is_visible():
+                    return
+            except Exception:
+                pass
+
+            record = _control_record(control)
+            count += 1
+            if _is_clickable_control(control, record):
+                controls.append({
+                    "control": control,
+                    "window_title": title,
+                    "process_id": _window_pid(dialog),
+                })
+
+            if depth >= max_depth or count >= max_components:
+                return
+            try:
+                children = control.children()
+            except Exception:
+                return
+            for child in children:
+                visit(child, depth + 1)
+                if count >= max_components:
+                    return
+
+        visit(dialog, 0)
+    return controls
+
+
+def _semantic_ui_state(windows: list[Any], max_depth: int,
+                       max_components: int) -> str:
+    """Serialize visible UI content while ignoring focus and screen coordinates."""
+    stable_fields = (
+        "type", "name", "text", "value", "selection_state", "automation_id",
+        "class_name", "visible", "enabled",
+    )
+
+    def stable_node(node: dict[str, Any] | None) -> dict[str, Any] | None:
+        if node is None:
+            return None
+        return {
+            **{key: node.get(key) for key in stable_fields},
+            "children": [stable_node(child) for child in node.get("children", [])],
+        }
+
+    state = []
+    for window in windows:
+        dialog = _foreground_dialog(window)
+        tree, _text_by_type, _count = _collect_window(
+            dialog, max_depth, max_components)
+        state.append({
+            "title": _window_title(dialog),
+            "process_id": _window_pid(dialog),
+            "tree": stable_node(tree),
+        })
+    return json.dumps(state, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _same_control_target(original: dict[str, Any], candidate: dict[str, Any]) -> bool:
+    original_record = _control_record(original["control"])
+    candidate_record = _control_record(candidate["control"])
+    identity_fields = ("type", "name", "text", "automation_id", "class_name")
+    return (
+        original["process_id"] == candidate["process_id"]
+        and original["window_title"] == candidate["window_title"]
+        and all(original_record.get(key) == candidate_record.get(key)
+                for key in identity_fields)
+    )
+
+
+def _print_clickable_controls(controls: list[dict[str, Any]]) -> None:
+    if not controls:
+        print("No visible interactive controls found.")
+        return
+
+    print("\nInteractive controls (enter a number to click):")
+    for number, item in enumerate(controls, start=1):
+        record = _control_record(item["control"])
+        label = record["text"] or record["name"] or record["automation_id"] or "(unnamed)"
+        details = f"{number}. [{record['type']}] {label}"
+        if record["selection_state"] is not None:
+            details += f" — state: {record['selection_state']}"
+        if record["enabled"] is False:
+            details += " — disabled"
+        if len(controls) > 1:
+            details += f" — window: {item['window_title']}"
+        print(details)
+
+
+def _append_click_event(log_path: Path, event: dict[str, Any]) -> None:
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    with log_path.open("a", encoding="utf-8", newline="\n") as output:
+        output.write(json.dumps(event, ensure_ascii=False, separators=(",", ":")))
+        output.write("\n")
+
+
+def _choose_click_method() -> str:
+    print("\nChoose how gui_tester should activate controls for this run:")
+    print("  1. Mouse simulation (click_input)")
+    print("  2. UI Automation pattern (Button InvokePattern; requires --backend uia)")
+    while True:
+        choice = input("Select [1/2] (default 1): ").strip().casefold()
+        if choice in {"", "1", "mouse", "m"}:
+            print("Using mouse simulation for the rest of this run.")
+            return "mouse"
+        if choice in {"2", "automation", "uia", "a"}:
+            print("Using UI Automation pattern activation for the rest of this run.")
+            return "automation"
+        print("Enter 1 for mouse simulation or 2 for UI Automation.")
+
+
+def _click_control(item: dict[str, Any], number: int, log_path: Path,
+                   session_number: int, capture_number: int,
+                   click_method: str, fallback_from: str | None = None) -> str:
+    control = item["control"]
+    before = _control_record(control)
+    status = "success"
+    error_message = None
+    activation_call = None
+
+    if before["visible"] is False:
+        status = "skipped_not_visible"
+        error_message = "Control is no longer visible. Scan again before clicking."
+    elif before["enabled"] is False:
+        status = "skipped_disabled"
+        error_message = "Control is disabled."
+    else:
+        try:
+            if click_method == "mouse":
+                control.click_input()
+                activation_call = "click_input"
+            elif before["type"].casefold() == "button":
+                invoke = getattr(control, "invoke", None)
+                if not callable(invoke):
+                    raise RuntimeError(
+                        "This control has no UIA InvokePattern; use --backend uia "
+                        "or choose mouse simulation."
+                    )
+                invoke()
+                activation_call = "uia_invoke"
+            else:
+                control.click()
+                activation_call = "uia_click"
+            time.sleep(0.15)
+        except Exception as exc:
+            status = "failed"
+            error_message = _clean(f"{type(exc).__name__}: {exc}")
+
+    try:
+        after = _control_record(control)
+    except Exception:
+        after = before
+
+    event = {
+        "timestamp": datetime.now().astimezone().isoformat(timespec="milliseconds"),
+        "event": "click_input" if click_method == "mouse" else "click",
+        "click_method": click_method,
+        "activation_call": activation_call,
+        "status": status,
+        "session_number": session_number,
+        "capture_number": capture_number,
+        "listed_number": number,
+        "window_title": item["window_title"],
+        "process_id": item["process_id"],
+        "control": {
+            key: before.get(key)
+            for key in ("type", "name", "text", "value", "automation_id",
+                        "class_name", "bounds")
+        },
+        "enabled_before": before["enabled"],
+        "has_keyboard_focus_before": before["has_keyboard_focus"],
+        "has_keyboard_focus_after": after["has_keyboard_focus"],
+        "state_before": before["selection_state"],
+        "state_after": after["selection_state"],
+        "state_diagnostics_before": before.get("selection_state_diagnostics"),
+        "state_diagnostics_after": after.get("selection_state_diagnostics"),
+        "error": error_message,
+    }
+    if fallback_from:
+        event["fallback_from"] = fallback_from
+    try:
+        _append_click_event(log_path, event)
+        if status == "success":
+            print("Activation method returned; this does not confirm the installer advanced. "
+                  f"Logged to {log_path.resolve()}.")
+        else:
+            print(f"Click event {status}; logged to {log_path.resolve()}.")
+    except OSError as exc:
+        print(f"Click event {status}, but its log could not be written: {exc}",
+              file=sys.stderr)
+
+    label = before["text"] or before["name"] or before["automation_id"] or "(unnamed)"
+    if status == "success":
+        print(f"Activated [{before['type']}] {label} via {activation_call}; "
+              f"focus {before['has_keyboard_focus']} -> {after['has_keyboard_focus']}, "
+              f"state {before['selection_state']} -> {after['selection_state']}.")
+    elif error_message:
+        print(f"Could not click [{before['type']}] {label}: {error_message}")
+    return status
+
+
 def _write_report(output_path: Path, report: dict[str, Any]) -> None:
     temporary_path = output_path.with_name(f".{output_path.name}.tmp")
     try:
@@ -704,6 +939,8 @@ def main() -> int:
                         help="path to an .exe, .msi, or .msix installer")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT,
                         help=f"append captures to this formatted JSON report (default: {DEFAULT_OUTPUT})")
+    parser.add_argument("--click-log", type=Path, default=DEFAULT_CLICK_LOG,
+                        help=f"append numbered-control click events here (default: {DEFAULT_CLICK_LOG})")
     parser.add_argument("--window-title", help="select visible installer windows by title substring")
     parser.add_argument("--all-windows", action="store_true",
                         help="include all visible windows in each capture")
@@ -713,6 +950,8 @@ def main() -> int:
                         help="relaunch this tester with administrator access after Windows consent")
     parser.add_argument("--backend", choices=("uia", "win32"), default="uia",
                         help="pywinauto accessibility backend (default: uia)")
+    parser.add_argument("--click-method", choices=("mouse", "automation"),
+                        help="control activation method (default: ask on first click)")
     parser.add_argument("--max-depth", type=int, default=20,
                         help="maximum component tree depth")
     parser.add_argument("--max-components", type=int, default=3000,
@@ -812,36 +1051,167 @@ def main() -> int:
         print(f"Launched {installer_path.name} using {launch_method}.")
     print(f"Tester administrator access: {'yes' if running_as_admin else 'no'}.")
     print(f"Captures will be appended to: {args.output.resolve()}")
+    print(f"Click events will be appended to: {args.click_log.resolve()}")
     if not process_id and not args.window_title and not args.all_windows:
         print("Windows did not return an installer process ID; use --window-title to target its window.")
-    print("Advance the installer manually. Enter N to capture the current installer screen; enter Q to quit.")
+    print("Advance the installer manually. Scan with N, then enter a listed number to click a control.")
 
     capture_number = 0
+    click_method = args.click_method
+    current_ui_state: str | None = None
+    clickable_controls: list[dict[str, Any]] = []
     while True:
         try:
-            command = input("[N] Capture  [Q] Quit: ").strip().casefold()
+            prompt = "[N] Scan  [Q] Quit: "
+            if clickable_controls:
+                prompt = "[N] Rescan  [number] Click  [Q] Quit: "
+            command = input(prompt).strip().casefold()
         except EOFError:
             break
         if command in {"q", "quit", "exit"}:
             break
-        if command != "n":
-            print("Enter N to capture or Q to quit.")
+        if command == "n":
+            capture_number += 1
+            try:
+                with process_ids_lock:
+                    process_ids = set(tracked_pids)
+                windows, match_method, visible_windows_scanned, candidate_titles = _select_windows(
+                    desktop, process_ids, baseline_handles,
+                    args.window_title, args.all_windows, installer_path)
+                _append_capture(args.output, report, session, capture_number, windows,
+                                args.max_depth, args.max_components,
+                                match_method, visible_windows_scanned, candidate_titles)
+                current_ui_state = _semantic_ui_state(
+                    windows, args.max_depth, args.max_components)
+                print(f"Saved capture {capture_number}.")
+            except Exception as exc:
+                clickable_controls = []
+                _append_capture_error(args.output, report, session, capture_number, exc)
+                print(f"Capture failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+                continue
+            try:
+                clickable_controls = _collect_clickable_controls(
+                    windows, args.max_depth, args.max_components)
+                _print_clickable_controls(clickable_controls)
+            except Exception as exc:
+                clickable_controls = []
+                print(f"Could not list interactive controls: {type(exc).__name__}: {exc}",
+                      file=sys.stderr)
             continue
 
-        capture_number += 1
-        try:
-            with process_ids_lock:
-                process_ids = set(tracked_pids)
-            windows, match_method, visible_windows_scanned, candidate_titles = _select_windows(
-                desktop, process_ids, baseline_handles,
-                args.window_title, args.all_windows, installer_path)
-            _append_capture(args.output, report, session, capture_number, windows,
-                            args.max_depth, args.max_components,
-                            match_method, visible_windows_scanned, candidate_titles)
-            print(f"Saved capture {capture_number}.")
-        except Exception as exc:
-            _append_capture_error(args.output, report, session, capture_number, exc)
-            print(f"Capture failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+        if command.isdigit():
+            try:
+                number = int(command)
+            except ValueError:
+                number = 0
+            if not 1 <= number <= len(clickable_controls):
+                print(f"Choose a number from 1 to {len(clickable_controls)}.")
+                continue
+
+            if click_method is None:
+                try:
+                    click_method = _choose_click_method()
+                except EOFError:
+                    print("No click method selected; click skipped.")
+                    continue
+            selected_control = clickable_controls[number - 1]
+            click_status = _click_control(
+                selected_control, number, args.click_log,
+                session["session_number"], capture_number, click_method)
+
+            if click_method == "automation" and click_status in {"success", "failed"}:
+                time.sleep(1.0)
+                try:
+                    with process_ids_lock:
+                        process_ids = set(tracked_pids)
+                    windows, match_method, visible_count, candidate_titles = _select_windows(
+                        desktop, process_ids, baseline_handles,
+                        args.window_title, args.all_windows, installer_path)
+                    capture_number += 1
+                    _append_capture(
+                        args.output, report, session, capture_number, windows,
+                        args.max_depth, args.max_components,
+                        match_method, visible_count, candidate_titles)
+                    verified_ui_state = _semantic_ui_state(
+                        windows, args.max_depth, args.max_components)
+                    clickable_controls = _collect_clickable_controls(
+                        windows, args.max_depth, args.max_components)
+                    print(f"Saved post-automation capture {capture_number}.")
+
+                    if current_ui_state is None:
+                        print("Could not compare the UI state; mouse fallback was skipped.")
+                    elif verified_ui_state != current_ui_state:
+                        print("The visible installer UI changed after the automation attempt; "
+                              "mouse fallback was skipped.")
+                    else:
+                        retry_control = next((
+                            (index, candidate)
+                            for index, candidate in enumerate(clickable_controls, start=1)
+                            if _same_control_target(selected_control, candidate)
+                        ), None)
+                        if retry_control is None:
+                            print("The page appears unchanged, but the selected control was "
+                                  "not found again; mouse fallback was skipped.")
+                        else:
+                            try:
+                                answer = input(
+                                    "The page appears unchanged. Try one mouse-simulation click "
+                                    "on the same control? [y/N]: "
+                                ).strip().casefold()
+                            except EOFError:
+                                answer = ""
+                            if answer in {"y", "yes"}:
+                                retry_number, retry_item = retry_control
+                                retry_status = _click_control(
+                                    retry_item, retry_number, args.click_log,
+                                    session["session_number"], capture_number,
+                                    "mouse", fallback_from="automation")
+                                if retry_status == "success":
+                                    time.sleep(0.5)
+                                    with process_ids_lock:
+                                        process_ids = set(tracked_pids)
+                                    windows, match_method, visible_count, candidate_titles = _select_windows(
+                                        desktop, process_ids, baseline_handles,
+                                        args.window_title, args.all_windows, installer_path)
+                                    capture_number += 1
+                                    _append_capture(
+                                        args.output, report, session, capture_number, windows,
+                                        args.max_depth, args.max_components,
+                                        match_method, visible_count, candidate_titles)
+                                    verified_ui_state = _semantic_ui_state(
+                                        windows, args.max_depth, args.max_components)
+                                    clickable_controls = _collect_clickable_controls(
+                                        windows, args.max_depth, args.max_components)
+                                    print(f"Saved post-fallback capture {capture_number}; "
+                                          f"UI changed: {verified_ui_state != current_ui_state}.")
+
+                    current_ui_state = verified_ui_state
+                    _print_clickable_controls(clickable_controls)
+                except Exception as exc:
+                    clickable_controls = []
+                    current_ui_state = None
+                    print(f"Could not verify the automation attempt; skipped mouse fallback: "
+                          f"{type(exc).__name__}: {exc}", file=sys.stderr)
+                continue
+
+            try:
+                with process_ids_lock:
+                    process_ids = set(tracked_pids)
+                windows, _match_method, _visible_count, _candidate_titles = _select_windows(
+                    desktop, process_ids, baseline_handles,
+                    args.window_title, args.all_windows, installer_path)
+                current_ui_state = _semantic_ui_state(
+                    windows, args.max_depth, args.max_components)
+                clickable_controls = _collect_clickable_controls(
+                    windows, args.max_depth, args.max_components)
+                _print_clickable_controls(clickable_controls)
+            except Exception as exc:
+                clickable_controls = []
+                print(f"Could not refresh controls after click: {type(exc).__name__}: {exc}",
+                      file=sys.stderr)
+            continue
+
+        print("Enter N to scan, a listed number to click, or Q to quit.")
 
     stop_monitor.set()
     session["finished_at"] = datetime.now().astimezone().isoformat(timespec="milliseconds")

@@ -42,6 +42,7 @@ const EMPTY_ASSIGNMENTS: Layout["assignments"] = [];
 type DeviceWithStatus = { device: Device; status: DeviceStatus | null };
 type DeviceCardProps = DeviceWithStatus & {
   editable: boolean;
+  compact?: boolean;
 
   onInspect: (device: Device) => void;
 };
@@ -68,7 +69,13 @@ function LabStatus({ value }: { value: string }) {
   );
 }
 
-function DeviceCard({ device, status, editable, onInspect }: DeviceCardProps) {
+function DeviceCard({
+  device,
+  status,
+  editable,
+  compact = false,
+  onInspect,
+}: DeviceCardProps) {
   const canDrag =
     editable && device.enabled && device.enrollment_state === "APPROVED";
   const drag = useDraggable({ id: `device:${device.id}`, disabled: !canDrag });
@@ -80,19 +87,21 @@ function DeviceCard({ device, status, editable, onInspect }: DeviceCardProps) {
   return (
     <article
       ref={drag.ref}
-      className={`relative flex min-h-[73px] min-w-0 items-center rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-2 shadow-sm transition hover:border-[var(--color-border-strong)] hover:shadow-md ${drag.isDragging ? "opacity-40" : ""} ${canDrag ? "" : "bg-[var(--color-surface-subtle)]"}`}
+      className={compact
+        ? `relative flex  min-w-0 items-center rounded-md border-0 bg-transparent p-0 shadow-none transition ${drag.isDragging ? "opacity-40" : ""}`
+        : `relative flex  min-w-0 items-center rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-2 shadow-sm transition hover:border-[var(--color-border-strong)] hover:shadow-md ${drag.isDragging ? "opacity-40" : ""} ${canDrag ? "" : "bg-[var(--color-surface-subtle)]"}`}
     >
       <button
         type="button"
-        className="flex min-w-0 flex-1 flex-col items-center gap-2 border-0 bg-transparent p-0.5 text-left"
+        className={`flex min-w-0 flex-1 items-center border-0 bg-transparent p-0.5 text-left ${compact ? "flex-row gap-1" : "flex-col gap-2"}`}
         onClick={() => onInspect(device)}
         aria-label={`View ${displayName} details`}
       >
         <div className="flex items-center gap-2">
-          <span className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-lg bg-[var(--color-primary-soft)] text-[var(--color-primary)]">
-            <Monitor size={19} />
+          <span className={`grid shrink-0 place-items-center rounded-lg bg-[var(--color-primary-soft)] text-[var(--color-primary)] ${compact ? "h-9 w-9" : "h-[30px] w-[30px]"}`}>
+            <Monitor size={compact ? 20 : 19} />
           </span>
-          <span className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className={`flex min-w-0 flex-1 flex-col ${compact ? "gap-0.5" : "gap-1"}`}>
             <strong
               className="truncate text-[9px] font-bold text-[var(--color-foreground)]"
               title={displayName}
@@ -102,16 +111,17 @@ function DeviceCard({ device, status, editable, onInspect }: DeviceCardProps) {
             <small className="truncate text-[8px] text-[var(--color-muted)]">
               {device.hostname}
             </small>
+            {compact && <LabStatus value={state} />}
           </span>
         </div>
-        <LabStatus value={state} />
+        {!compact && <LabStatus value={state} />}
       </button>
 
       {canDrag && (
         <button
           ref={drag.handleRef}
           type="button"
-          className="grid h-7 w-6 shrink-0 cursor-grab touch-none place-items-center rounded-md border-0 bg-transparent text-[var(--color-muted)] hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-primary)] active:cursor-grabbing"
+          className="grid h-7 w-3 shrink-0 cursor-grab touch-none place-items-center rounded-md border-0 bg-transparent text-[var(--color-muted)] hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-primary)] active:cursor-grabbing"
           aria-label={`Drag ${displayName}`}
           title="Drag to move"
         >
@@ -144,9 +154,9 @@ function FloorCell({
   return (
     <div
       ref={droppable.ref}
-      className={`relative flex min-h-[135px] min-w-0 flex-col justify-center rounded-lg border p-2 pt-6 transition ${droppable.isDropTarget ? "border-[var(--color-primary)] bg-[var(--color-primary-soft)] shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_18%,transparent)]" : device ? "border-[var(--color-border)] bg-[var(--color-surface)]" : "border-dashed border-[var(--color-border)] bg-[var(--color-surface-subtle)]"}`}
+      className={`relative flex min-h-[30px] min-w-0 flex-col justify-center rounded-lg border p-1.5 pt-5 transition ${droppable.isDropTarget ? "border-[var(--color-primary)] bg-[var(--color-primary-soft)] shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_18%,transparent)]" : device ? "border-[var(--color-border)] bg-[var(--color-surface)]" : "border-dashed border-[var(--color-border)] bg-[var(--color-surface-subtle)]"}`}
     >
-      <span className="absolute left-2 top-2 font-mono text-[8px] font-semibold text-[var(--color-muted)]">
+      <span className="absolute left-1.5 top-1.5 rounded bg-[var(--color-surface-subtle)] px-1 py-0.5 font-mono text-[7px] font-semibold text-[var(--color-muted)]">
         R{row + 1} · C{column + 1}
       </span>
       {device ? (
@@ -154,12 +164,13 @@ function FloorCell({
           device={device}
           status={status}
           editable={editable}
+          compact
           onInspect={onInspect}
         />
       ) : (
-        <div className="flex min-h-[78px] flex-col items-center justify-center gap-2 text-[var(--color-muted)]">
-          <Plus size={17} />
-          <span className="text-[9px]">
+        <div className="flex min-h-[32px] flex-col items-center justify-center gap-1 text-[var(--color-muted)]">
+          <Plus size={14} />
+          <span className="text-[8px]">
             {editable ? "Drop computer here" : "Empty workstation"}
           </span>
         </div>

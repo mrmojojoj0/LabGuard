@@ -543,6 +543,4755 @@
         }
       ],
       "finished_at": "2026-12-04T09:59:32.187+06:00"
+    },
+    {
+      "session_number": 2,
+      "started_at": "2026-12-07T00:25:21.937+06:00",
+      "installer": {
+        "path": "C:\\Users\\sakin\\Downloads\\Wireshark-5.0.0-x64.exe",
+        "name": "Wireshark-5.0.0-x64.exe"
+      },
+      "launch_method": "executable",
+      "tester_is_admin": true,
+      "initial_process_id": 11708,
+      "settings": {
+        "backend": "uia",
+        "window_title_filter": null,
+        "all_windows": false,
+        "max_depth": 20,
+        "max_components": 3000
+      },
+      "captures": [
+        {
+          "capture_number": 1,
+          "captured_at": "2026-12-07T00:25:29.236+06:00",
+          "status": "success",
+          "selection_method": "installer process ID match (topmost window per process)",
+          "visible_windows_scanned": 12,
+          "window_count": 1,
+          "candidate_titles": [],
+          "windows": [
+            {
+              "title": "Wireshark 5.0.0 x64 Setup",
+              "process_id": 11708,
+              "component_count": 13,
+              "component_limit_reached": false,
+              "text_by_type": {
+                "Window": [
+                  "Wireshark 5.0.0 x64 Setup"
+                ],
+                "Button": [
+                  "Next >",
+                  "Cancel",
+                  "Minimize",
+                  "Maximize",
+                  "Close"
+                ],
+                "Text": [
+                  "Wireshark® Installer",
+                  "Welcome to Wireshark 5.0.0 x64 Setup",
+                  "This wizard will guide you through the installation of Wireshark. Before starting the installation, make sure Wireshark is not running. Click 'Next' to continue."
+                ],
+                "TitleBar value": [
+                  "Wireshark 5.0.0 x64 Setup"
+                ],
+                "MenuBar": [
+                  "System"
+                ],
+                "MenuItem": [
+                  "System"
+                ]
+              },
+              "component_tree": {
+                "type": "Window",
+                "name": "Wireshark 5.0.0 x64 Setup",
+                "text": "Wireshark 5.0.0 x64 Setup",
+                "value": "",
+                "selection_state": null,
+                "automation_id": "",
+                "class_name": "#32770",
+                "bounds": {
+                  "left": 1028,
+                  "top": 501,
+                  "right": 1531,
+                  "bottom": 891,
+                  "width": 503,
+                  "height": 390
+                },
+                "visible": true,
+                "enabled": true,
+                "children": [
+                  {
+                    "type": "Button",
+                    "name": "Next >",
+                    "text": "Next >",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1",
+                    "class_name": "Button",
+                    "bounds": {
+                      "left": 1355,
+                      "top": 854,
+                      "right": 1430,
+                      "bottom": 877,
+                      "width": 75,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Button",
+                    "name": "Cancel",
+                    "text": "Cancel",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "2",
+                    "class_name": "Button",
+                    "bounds": {
+                      "left": 1441,
+                      "top": 854,
+                      "right": 1516,
+                      "bottom": 877,
+                      "width": 75,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Wireshark® Installer",
+                    "text": "Wireshark® Installer",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1034",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1031,
+                      "top": 527,
+                      "right": 1529,
+                      "bottom": 584,
+                      "width": 498,
+                      "height": 57
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Image",
+                    "name": "",
+                    "text": "",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1200",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1031,
+                      "top": 527,
+                      "right": 1195,
+                      "bottom": 841,
+                      "width": 164,
+                      "height": 314
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Welcome to Wireshark 5.0.0 x64 Setup",
+                    "text": "Welcome to Wireshark 5.0.0 x64 Setup",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1201",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1211,
+                      "top": 543,
+                      "right": 1504,
+                      "bottom": 605,
+                      "width": 293,
+                      "height": 62
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "This wizard will guide you through the installation of Wireshark. Before starting the installation, make sure Wireshark is not running. Click 'Next' to continue.",
+                    "text": "This wizard will guide you through the installation of Wireshark. Before starting the installation, make sure Wireshark is not running. Click 'Next' to continue.",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1202",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1211,
+                      "top": 616,
+                      "right": 1504,
+                      "bottom": 827,
+                      "width": 293,
+                      "height": 211
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "TitleBar",
+                    "name": "",
+                    "text": "",
+                    "value": "Wireshark 5.0.0 x64 Setup",
+                    "selection_state": null,
+                    "automation_id": "",
+                    "class_name": "",
+                    "bounds": {
+                      "left": 1047,
+                      "top": 504,
+                      "right": 1528,
+                      "bottom": 527,
+                      "width": 481,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": [
+                      {
+                        "type": "MenuBar",
+                        "name": "System",
+                        "text": "System",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "MenuBar",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1036,
+                          "top": 509,
+                          "right": 1058,
+                          "bottom": 531,
+                          "width": 22,
+                          "height": 22
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "children": [
+                          {
+                            "type": "MenuItem",
+                            "name": "System",
+                            "text": "System",
+                            "value": "",
+                            "selection_state": null,
+                            "automation_id": "",
+                            "class_name": "",
+                            "bounds": {
+                              "left": 1036,
+                              "top": 509,
+                              "right": 1058,
+                              "bottom": 531,
+                              "width": 22,
+                              "height": 22
+                            },
+                            "visible": true,
+                            "enabled": true,
+                            "children": []
+                          }
+                        ]
+                      },
+                      {
+                        "type": "Button",
+                        "name": "Minimize",
+                        "text": "Minimize",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1389,
+                          "top": 502,
+                          "right": 1436,
+                          "bottom": 527,
+                          "width": 47,
+                          "height": 25
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "children": []
+                      },
+                      {
+                        "type": "Button",
+                        "name": "Maximize",
+                        "text": "Maximize",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1436,
+                          "top": 502,
+                          "right": 1482,
+                          "bottom": 527,
+                          "width": 46,
+                          "height": 25
+                        },
+                        "visible": true,
+                        "enabled": false,
+                        "children": []
+                      },
+                      {
+                        "type": "Button",
+                        "name": "Close",
+                        "text": "Close",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1482,
+                          "top": 502,
+                          "right": 1529,
+                          "bottom": 527,
+                          "width": 47,
+                          "height": 25
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "children": []
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "finished_at": "2026-12-07T00:58:22.845+06:00"
+    },
+    {
+      "session_number": 3,
+      "started_at": "2026-12-07T00:58:34.756+06:00",
+      "installer": {
+        "path": "C:\\Users\\sakin\\Downloads\\Wireshark-5.0.0-x64.exe",
+        "name": "Wireshark-5.0.0-x64.exe"
+      },
+      "launch_method": "executable",
+      "tester_is_admin": true,
+      "initial_process_id": 3820,
+      "settings": {
+        "backend": "uia",
+        "window_title_filter": null,
+        "all_windows": false,
+        "max_depth": 20,
+        "max_components": 3000
+      },
+      "captures": [
+        {
+          "capture_number": 1,
+          "captured_at": "2026-12-07T00:58:59.709+06:00",
+          "status": "success",
+          "selection_method": "installer process ID match (topmost window per process)",
+          "visible_windows_scanned": 12,
+          "window_count": 1,
+          "candidate_titles": [],
+          "windows": [
+            {
+              "title": "Wireshark 5.0.0 x64 Setup",
+              "process_id": 3820,
+              "component_count": 13,
+              "component_limit_reached": false,
+              "text_by_type": {
+                "Window": [
+                  "Wireshark 5.0.0 x64 Setup"
+                ],
+                "Button": [
+                  "Next >",
+                  "Cancel",
+                  "Minimize",
+                  "Maximize",
+                  "Close"
+                ],
+                "Text": [
+                  "Wireshark® Installer",
+                  "Welcome to Wireshark 5.0.0 x64 Setup",
+                  "This wizard will guide you through the installation of Wireshark. Before starting the installation, make sure Wireshark is not running. Click 'Next' to continue."
+                ],
+                "TitleBar value": [
+                  "Wireshark 5.0.0 x64 Setup"
+                ],
+                "MenuBar": [
+                  "System"
+                ],
+                "MenuItem": [
+                  "System"
+                ]
+              },
+              "component_tree": {
+                "type": "Window",
+                "name": "Wireshark 5.0.0 x64 Setup",
+                "text": "Wireshark 5.0.0 x64 Setup",
+                "value": "",
+                "selection_state": null,
+                "automation_id": "",
+                "class_name": "#32770",
+                "bounds": {
+                  "left": 1028,
+                  "top": 501,
+                  "right": 1531,
+                  "bottom": 891,
+                  "width": 503,
+                  "height": 390
+                },
+                "visible": true,
+                "enabled": true,
+                "children": [
+                  {
+                    "type": "Button",
+                    "name": "Next >",
+                    "text": "Next >",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1",
+                    "class_name": "Button",
+                    "bounds": {
+                      "left": 1355,
+                      "top": 854,
+                      "right": 1430,
+                      "bottom": 877,
+                      "width": 75,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Button",
+                    "name": "Cancel",
+                    "text": "Cancel",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "2",
+                    "class_name": "Button",
+                    "bounds": {
+                      "left": 1441,
+                      "top": 854,
+                      "right": 1516,
+                      "bottom": 877,
+                      "width": 75,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Wireshark® Installer",
+                    "text": "Wireshark® Installer",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1034",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1031,
+                      "top": 527,
+                      "right": 1529,
+                      "bottom": 584,
+                      "width": 498,
+                      "height": 57
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Image",
+                    "name": "",
+                    "text": "",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1200",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1031,
+                      "top": 527,
+                      "right": 1195,
+                      "bottom": 841,
+                      "width": 164,
+                      "height": 314
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Welcome to Wireshark 5.0.0 x64 Setup",
+                    "text": "Welcome to Wireshark 5.0.0 x64 Setup",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1201",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1211,
+                      "top": 543,
+                      "right": 1504,
+                      "bottom": 605,
+                      "width": 293,
+                      "height": 62
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "This wizard will guide you through the installation of Wireshark. Before starting the installation, make sure Wireshark is not running. Click 'Next' to continue.",
+                    "text": "This wizard will guide you through the installation of Wireshark. Before starting the installation, make sure Wireshark is not running. Click 'Next' to continue.",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1202",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1211,
+                      "top": 616,
+                      "right": 1504,
+                      "bottom": 827,
+                      "width": 293,
+                      "height": 211
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "TitleBar",
+                    "name": "",
+                    "text": "",
+                    "value": "Wireshark 5.0.0 x64 Setup",
+                    "selection_state": null,
+                    "automation_id": "",
+                    "class_name": "",
+                    "bounds": {
+                      "left": 1047,
+                      "top": 504,
+                      "right": 1528,
+                      "bottom": 527,
+                      "width": 481,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": [
+                      {
+                        "type": "MenuBar",
+                        "name": "System",
+                        "text": "System",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "MenuBar",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1036,
+                          "top": 509,
+                          "right": 1058,
+                          "bottom": 531,
+                          "width": 22,
+                          "height": 22
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "children": [
+                          {
+                            "type": "MenuItem",
+                            "name": "System",
+                            "text": "System",
+                            "value": "",
+                            "selection_state": null,
+                            "automation_id": "",
+                            "class_name": "",
+                            "bounds": {
+                              "left": 1036,
+                              "top": 509,
+                              "right": 1058,
+                              "bottom": 531,
+                              "width": 22,
+                              "height": 22
+                            },
+                            "visible": true,
+                            "enabled": true,
+                            "children": []
+                          }
+                        ]
+                      },
+                      {
+                        "type": "Button",
+                        "name": "Minimize",
+                        "text": "Minimize",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1389,
+                          "top": 502,
+                          "right": 1436,
+                          "bottom": 527,
+                          "width": 47,
+                          "height": 25
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "children": []
+                      },
+                      {
+                        "type": "Button",
+                        "name": "Maximize",
+                        "text": "Maximize",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1436,
+                          "top": 502,
+                          "right": 1482,
+                          "bottom": 527,
+                          "width": 46,
+                          "height": 25
+                        },
+                        "visible": true,
+                        "enabled": false,
+                        "children": []
+                      },
+                      {
+                        "type": "Button",
+                        "name": "Close",
+                        "text": "Close",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1482,
+                          "top": 502,
+                          "right": 1529,
+                          "bottom": 527,
+                          "width": 47,
+                          "height": 25
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "children": []
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "finished_at": "2026-12-07T01:01:43.296+06:00"
+    },
+    {
+      "session_number": 4,
+      "started_at": "2026-12-07T01:01:52.912+06:00",
+      "installer": {
+        "path": "C:\\Users\\sakin\\Downloads\\Wireshark-5.0.0-x64.exe",
+        "name": "Wireshark-5.0.0-x64.exe"
+      },
+      "launch_method": "executable",
+      "tester_is_admin": true,
+      "initial_process_id": 13200,
+      "settings": {
+        "backend": "uia",
+        "window_title_filter": null,
+        "all_windows": false,
+        "max_depth": 20,
+        "max_components": 3000
+      },
+      "captures": [
+        {
+          "capture_number": 1,
+          "captured_at": "2026-12-07T01:02:01.977+06:00",
+          "status": "success",
+          "selection_method": "installer process ID match (topmost window per process)",
+          "visible_windows_scanned": 12,
+          "window_count": 1,
+          "candidate_titles": [],
+          "windows": [
+            {
+              "title": "Wireshark 5.0.0 x64 Setup",
+              "process_id": 13200,
+              "component_count": 18,
+              "component_limit_reached": false,
+              "text_by_type": {
+                "Window": [
+                  "Wireshark 5.0.0 x64 Setup"
+                ],
+                "Button": [
+                  "< Back",
+                  "Next >",
+                  "Cancel",
+                  "You can learn more at https://www.wireshark.org/certifications.",
+                  "Minimize",
+                  "Maximize",
+                  "Close"
+                ],
+                "Text": [
+                  "Wireshark® Installer",
+                  "Wireshark® Installer",
+                  "Wireshark® Installer",
+                  "Do you use Wireshark professionally?",
+                  "Become a Wireshark Certified analyst!",
+                  "The WCA is designed to formally recognize engineers who demonstrate professional-level proficiency in network protocol analysis and advanced troubleshooting using Wireshark."
+                ],
+                "Image": [
+                  "Become a Wireshark Certified analyst!"
+                ],
+                "TitleBar value": [
+                  "Wireshark 5.0.0 x64 Setup"
+                ],
+                "MenuBar": [
+                  "System"
+                ],
+                "MenuItem": [
+                  "System"
+                ]
+              },
+              "component_tree": {
+                "type": "Window",
+                "name": "Wireshark 5.0.0 x64 Setup",
+                "text": "Wireshark 5.0.0 x64 Setup",
+                "value": "",
+                "selection_state": null,
+                "automation_id": "",
+                "class_name": "#32770",
+                "bounds": {
+                  "left": 1028,
+                  "top": 501,
+                  "right": 1531,
+                  "bottom": 891,
+                  "width": 503,
+                  "height": 390
+                },
+                "visible": true,
+                "enabled": true,
+                "children": [
+                  {
+                    "type": "Button",
+                    "name": "< Back",
+                    "text": "< Back",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "3",
+                    "class_name": "Button",
+                    "bounds": {
+                      "left": 1280,
+                      "top": 854,
+                      "right": 1355,
+                      "bottom": 877,
+                      "width": 75,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Button",
+                    "name": "Next >",
+                    "text": "Next >",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1",
+                    "class_name": "Button",
+                    "bounds": {
+                      "left": 1355,
+                      "top": 854,
+                      "right": 1430,
+                      "bottom": 877,
+                      "width": 75,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Button",
+                    "name": "Cancel",
+                    "text": "Cancel",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "2",
+                    "class_name": "Button",
+                    "bounds": {
+                      "left": 1441,
+                      "top": 854,
+                      "right": 1516,
+                      "bottom": 877,
+                      "width": 75,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Wireshark® Installer",
+                    "text": "Wireshark® Installer",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1256",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1039,
+                      "top": 833,
+                      "right": 1522,
+                      "bottom": 846,
+                      "width": 483,
+                      "height": 13
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Wireshark® Installer",
+                    "text": "Wireshark® Installer",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1028",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1039,
+                      "top": 833,
+                      "right": 1522,
+                      "bottom": 846,
+                      "width": 483,
+                      "height": 13
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Wireshark® Installer",
+                    "text": "Wireshark® Installer",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1034",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1031,
+                      "top": 527,
+                      "right": 1529,
+                      "bottom": 584,
+                      "width": 498,
+                      "height": 57
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Do you use Wireshark professionally?",
+                    "text": "Do you use Wireshark professionally?",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1037",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1046,
+                      "top": 535,
+                      "right": 1466,
+                      "bottom": 551,
+                      "width": 420,
+                      "height": 16
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Become a Wireshark Certified analyst!",
+                    "text": "Become a Wireshark Certified analyst!",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1038",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1054,
+                      "top": 553,
+                      "right": 1467,
+                      "bottom": 579,
+                      "width": 413,
+                      "height": 26
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Image",
+                    "name": "Become a Wireshark Certified analyst!",
+                    "text": "Become a Wireshark Certified analyst!",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1039",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1481,
+                      "top": 540,
+                      "right": 1513,
+                      "bottom": 572,
+                      "width": 32,
+                      "height": 32
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "The WCA is designed to formally recognize engineers who demonstrate professional-level proficiency in network protocol analysis and advanced troubleshooting using Wireshark.",
+                    "text": "The WCA is designed to formally recognize engineers who demonstrate professional-level proficiency in network protocol analysis and advanced troubleshooting using Wireshark.",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1200",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1069,
+                      "top": 616,
+                      "right": 1429,
+                      "bottom": 655,
+                      "width": 360,
+                      "height": 39
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Button",
+                    "name": "You can learn more at https://www.wireshark.org/certifications.",
+                    "text": "You can learn more at https://www.wireshark.org/certifications.",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1201",
+                    "class_name": "Button",
+                    "bounds": {
+                      "left": 1069,
+                      "top": 681,
+                      "right": 1429,
+                      "bottom": 694,
+                      "width": 360,
+                      "height": 13
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "TitleBar",
+                    "name": "",
+                    "text": "",
+                    "value": "Wireshark 5.0.0 x64 Setup",
+                    "selection_state": null,
+                    "automation_id": "",
+                    "class_name": "",
+                    "bounds": {
+                      "left": 1047,
+                      "top": 504,
+                      "right": 1528,
+                      "bottom": 527,
+                      "width": 481,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": [
+                      {
+                        "type": "MenuBar",
+                        "name": "System",
+                        "text": "System",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "MenuBar",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1036,
+                          "top": 509,
+                          "right": 1058,
+                          "bottom": 531,
+                          "width": 22,
+                          "height": 22
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "children": [
+                          {
+                            "type": "MenuItem",
+                            "name": "System",
+                            "text": "System",
+                            "value": "",
+                            "selection_state": null,
+                            "automation_id": "",
+                            "class_name": "",
+                            "bounds": {
+                              "left": 1036,
+                              "top": 509,
+                              "right": 1058,
+                              "bottom": 531,
+                              "width": 22,
+                              "height": 22
+                            },
+                            "visible": true,
+                            "enabled": true,
+                            "children": []
+                          }
+                        ]
+                      },
+                      {
+                        "type": "Button",
+                        "name": "Minimize",
+                        "text": "Minimize",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1389,
+                          "top": 502,
+                          "right": 1436,
+                          "bottom": 527,
+                          "width": 47,
+                          "height": 25
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "children": []
+                      },
+                      {
+                        "type": "Button",
+                        "name": "Maximize",
+                        "text": "Maximize",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1436,
+                          "top": 502,
+                          "right": 1482,
+                          "bottom": 527,
+                          "width": 46,
+                          "height": 25
+                        },
+                        "visible": true,
+                        "enabled": false,
+                        "children": []
+                      },
+                      {
+                        "type": "Button",
+                        "name": "Close",
+                        "text": "Close",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1482,
+                          "top": 502,
+                          "right": 1529,
+                          "bottom": 527,
+                          "width": 47,
+                          "height": 25
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "children": []
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "capture_number": 2,
+          "captured_at": "2026-12-07T01:02:51.783+06:00",
+          "status": "success",
+          "selection_method": "installer process ID match (topmost window per process)",
+          "visible_windows_scanned": 12,
+          "window_count": 1,
+          "candidate_titles": [],
+          "windows": [
+            {
+              "title": "Wireshark 5.0.0 x64 Setup",
+              "process_id": 13200,
+              "component_count": 35,
+              "component_limit_reached": false,
+              "text_by_type": {
+                "Window": [
+                  "Wireshark 5.0.0 x64 Setup"
+                ],
+                "Button": [
+                  "< Back",
+                  "Next >",
+                  "Cancel",
+                  "Line up",
+                  "Page down",
+                  "Line down",
+                  "Minimize",
+                  "Maximize",
+                  "Close"
+                ],
+                "Text": [
+                  "Wireshark® Installer",
+                  "Wireshark® Installer",
+                  "Wireshark® Installer",
+                  "Choose Components",
+                  "Choose which features of Wireshark 5.0.0 x64 you want to install.",
+                  "The following components are available for installation.",
+                  "The following components are available for installation.",
+                  "Select components to install:",
+                  "Space required: 299.5 MB",
+                  "Position your mouse over a component to see its description."
+                ],
+                "Image": [
+                  "Choose which features of Wireshark 5.0.0 x64 you want to install."
+                ],
+                "Tree": [
+                  "Space required: 299.5 MB"
+                ],
+                "ScrollBar": [
+                  "Vertical"
+                ],
+                "Thumb": [
+                  "Position"
+                ],
+                "TreeItem": [
+                  "Wireshark",
+                  "TShark",
+                  "External capture tools (extcap)",
+                  "Androiddump",
+                  "Etwdump",
+                  "Randpktdump",
+                  "Sshdump, Ciscodump, and Wifidump"
+                ],
+                "Group": [
+                  "Description"
+                ],
+                "TitleBar value": [
+                  "Wireshark 5.0.0 x64 Setup"
+                ],
+                "MenuBar": [
+                  "System"
+                ],
+                "MenuItem": [
+                  "System"
+                ]
+              },
+              "component_tree": {
+                "type": "Window",
+                "name": "Wireshark 5.0.0 x64 Setup",
+                "text": "Wireshark 5.0.0 x64 Setup",
+                "value": "",
+                "selection_state": null,
+                "automation_id": "",
+                "class_name": "#32770",
+                "bounds": {
+                  "left": 1028,
+                  "top": 501,
+                  "right": 1531,
+                  "bottom": 891,
+                  "width": 503,
+                  "height": 390
+                },
+                "visible": true,
+                "enabled": true,
+                "children": [
+                  {
+                    "type": "Button",
+                    "name": "< Back",
+                    "text": "< Back",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "3",
+                    "class_name": "Button",
+                    "bounds": {
+                      "left": 1280,
+                      "top": 854,
+                      "right": 1355,
+                      "bottom": 877,
+                      "width": 75,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Button",
+                    "name": "Next >",
+                    "text": "Next >",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1",
+                    "class_name": "Button",
+                    "bounds": {
+                      "left": 1355,
+                      "top": 854,
+                      "right": 1430,
+                      "bottom": 877,
+                      "width": 75,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Button",
+                    "name": "Cancel",
+                    "text": "Cancel",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "2",
+                    "class_name": "Button",
+                    "bounds": {
+                      "left": 1441,
+                      "top": 854,
+                      "right": 1516,
+                      "bottom": 877,
+                      "width": 75,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Wireshark® Installer",
+                    "text": "Wireshark® Installer",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1256",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1039,
+                      "top": 833,
+                      "right": 1522,
+                      "bottom": 846,
+                      "width": 483,
+                      "height": 13
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Wireshark® Installer",
+                    "text": "Wireshark® Installer",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1028",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1039,
+                      "top": 833,
+                      "right": 1522,
+                      "bottom": 846,
+                      "width": 483,
+                      "height": 13
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Wireshark® Installer",
+                    "text": "Wireshark® Installer",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1034",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1031,
+                      "top": 527,
+                      "right": 1529,
+                      "bottom": 584,
+                      "width": 498,
+                      "height": 57
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Choose Components",
+                    "text": "Choose Components",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1037",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1046,
+                      "top": 535,
+                      "right": 1466,
+                      "bottom": 551,
+                      "width": 420,
+                      "height": 16
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Choose which features of Wireshark 5.0.0 x64 you want to install.",
+                    "text": "Choose which features of Wireshark 5.0.0 x64 you want to install.",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1038",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1054,
+                      "top": 553,
+                      "right": 1467,
+                      "bottom": 579,
+                      "width": 413,
+                      "height": 26
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Image",
+                    "name": "Choose which features of Wireshark 5.0.0 x64 you want to install.",
+                    "text": "Choose which features of Wireshark 5.0.0 x64 you want to install.",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1039",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1481,
+                      "top": 540,
+                      "right": 1513,
+                      "bottom": 572,
+                      "width": 32,
+                      "height": 32
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "The following components are available for installation.",
+                    "text": "The following components are available for installation.",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1006",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1054,
+                      "top": 600,
+                      "right": 1504,
+                      "bottom": 641,
+                      "width": 450,
+                      "height": 41
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "The following components are available for installation.",
+                    "text": "The following components are available for installation.",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1021",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1054,
+                      "top": 644,
+                      "right": 1197,
+                      "bottom": 657,
+                      "width": 143,
+                      "height": 13
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Select components to install:",
+                    "text": "Select components to install:",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1022",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1054,
+                      "top": 665,
+                      "right": 1197,
+                      "bottom": 771,
+                      "width": 143,
+                      "height": 106
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Space required: 299.5 MB",
+                    "text": "Space required: 299.5 MB",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1023",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1054,
+                      "top": 787,
+                      "right": 1204,
+                      "bottom": 816,
+                      "width": 150,
+                      "height": 29
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Tree",
+                    "name": "Space required: 299.5 MB",
+                    "text": "Space required: 299.5 MB",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1032",
+                    "class_name": "SysTreeView32",
+                    "bounds": {
+                      "left": 1207,
+                      "top": 665,
+                      "right": 1500,
+                      "bottom": 771,
+                      "width": 293,
+                      "height": 106
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": [
+                      {
+                        "type": "ScrollBar",
+                        "name": "Vertical",
+                        "text": "Vertical",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "NonClientVerticalScrollBar",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1481,
+                          "top": 667,
+                          "right": 1498,
+                          "bottom": 769,
+                          "width": 17,
+                          "height": 102
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "children": [
+                          {
+                            "type": "Button",
+                            "name": "Line up",
+                            "text": "Line up",
+                            "value": "",
+                            "selection_state": null,
+                            "automation_id": "UpButton",
+                            "class_name": "",
+                            "bounds": {
+                              "left": 1481,
+                              "top": 667,
+                              "right": 1498,
+                              "bottom": 684,
+                              "width": 17,
+                              "height": 17
+                            },
+                            "visible": true,
+                            "enabled": true,
+                            "children": []
+                          },
+                          {
+                            "type": "Thumb",
+                            "name": "Position",
+                            "text": "Position",
+                            "value": "",
+                            "selection_state": null,
+                            "automation_id": "ScrollbarThumb",
+                            "class_name": "",
+                            "bounds": {
+                              "left": 1481,
+                              "top": 684,
+                              "right": 1498,
+                              "bottom": 735,
+                              "width": 17,
+                              "height": 51
+                            },
+                            "visible": true,
+                            "enabled": true,
+                            "children": []
+                          },
+                          {
+                            "type": "Button",
+                            "name": "Page down",
+                            "text": "Page down",
+                            "value": "",
+                            "selection_state": null,
+                            "automation_id": "DownPageButton",
+                            "class_name": "",
+                            "bounds": {
+                              "left": 1481,
+                              "top": 735,
+                              "right": 1498,
+                              "bottom": 752,
+                              "width": 17,
+                              "height": 17
+                            },
+                            "visible": true,
+                            "enabled": true,
+                            "children": []
+                          },
+                          {
+                            "type": "Button",
+                            "name": "Line down",
+                            "text": "Line down",
+                            "value": "",
+                            "selection_state": null,
+                            "automation_id": "DownButton",
+                            "class_name": "",
+                            "bounds": {
+                              "left": 1481,
+                              "top": 752,
+                              "right": 1498,
+                              "bottom": 769,
+                              "width": 17,
+                              "height": 17
+                            },
+                            "visible": true,
+                            "enabled": true,
+                            "children": []
+                          }
+                        ]
+                      },
+                      {
+                        "type": "TreeItem",
+                        "name": "Wireshark",
+                        "text": "Wireshark",
+                        "value": "",
+                        "selection_state": "selected",
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1247,
+                          "top": 667,
+                          "right": 1299,
+                          "bottom": 683,
+                          "width": 52,
+                          "height": 16
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "children": []
+                      },
+                      {
+                        "type": "TreeItem",
+                        "name": "TShark",
+                        "text": "TShark",
+                        "value": "",
+                        "selection_state": "not selected",
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1247,
+                          "top": 683,
+                          "right": 1284,
+                          "bottom": 699,
+                          "width": 37,
+                          "height": 16
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "children": []
+                      },
+                      {
+                        "type": "TreeItem",
+                        "name": "External capture tools (extcap)",
+                        "text": "External capture tools (extcap)",
+                        "value": "",
+                        "selection_state": "not selected",
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1247,
+                          "top": 699,
+                          "right": 1401,
+                          "bottom": 715,
+                          "width": 154,
+                          "height": 16
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "children": [
+                          {
+                            "type": "TreeItem",
+                            "name": "Androiddump",
+                            "text": "Androiddump",
+                            "value": "",
+                            "selection_state": "not selected",
+                            "automation_id": "",
+                            "class_name": "",
+                            "bounds": {
+                              "left": 1266,
+                              "top": 715,
+                              "right": 1333,
+                              "bottom": 731,
+                              "width": 67,
+                              "height": 16
+                            },
+                            "visible": true,
+                            "enabled": true,
+                            "children": []
+                          },
+                          {
+                            "type": "TreeItem",
+                            "name": "Etwdump",
+                            "text": "Etwdump",
+                            "value": "",
+                            "selection_state": "not selected",
+                            "automation_id": "",
+                            "class_name": "",
+                            "bounds": {
+                              "left": 1266,
+                              "top": 731,
+                              "right": 1314,
+                              "bottom": 747,
+                              "width": 48,
+                              "height": 16
+                            },
+                            "visible": true,
+                            "enabled": true,
+                            "children": []
+                          },
+                          {
+                            "type": "TreeItem",
+                            "name": "Randpktdump",
+                            "text": "Randpktdump",
+                            "value": "",
+                            "selection_state": "not selected",
+                            "automation_id": "",
+                            "class_name": "",
+                            "bounds": {
+                              "left": 1266,
+                              "top": 747,
+                              "right": 1336,
+                              "bottom": 763,
+                              "width": 70,
+                              "height": 16
+                            },
+                            "visible": true,
+                            "enabled": true,
+                            "children": []
+                          },
+                          {
+                            "type": "TreeItem",
+                            "name": "Sshdump, Ciscodump, and Wifidump",
+                            "text": "Sshdump, Ciscodump, and Wifidump",
+                            "value": "",
+                            "selection_state": "not selected",
+                            "automation_id": "",
+                            "class_name": "",
+                            "bounds": {
+                              "left": 1266,
+                              "top": 763,
+                              "right": 1443,
+                              "bottom": 769,
+                              "width": 177,
+                              "height": 6
+                            },
+                            "visible": true,
+                            "enabled": true,
+                            "children": []
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "Group",
+                    "name": "Description",
+                    "text": "Description",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1042",
+                    "class_name": "Button",
+                    "bounds": {
+                      "left": 1207,
+                      "top": 771,
+                      "right": 1500,
+                      "bottom": 828,
+                      "width": 293,
+                      "height": 57
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Position your mouse over a component to see its description.",
+                    "text": "Position your mouse over a component to see its description.",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1043",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1216,
+                      "top": 790,
+                      "right": 1491,
+                      "bottom": 819,
+                      "width": 275,
+                      "height": 29
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "TitleBar",
+                    "name": "",
+                    "text": "",
+                    "value": "Wireshark 5.0.0 x64 Setup",
+                    "selection_state": null,
+                    "automation_id": "",
+                    "class_name": "",
+                    "bounds": {
+                      "left": 1047,
+                      "top": 504,
+                      "right": 1528,
+                      "bottom": 527,
+                      "width": 481,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": [
+                      {
+                        "type": "MenuBar",
+                        "name": "System",
+                        "text": "System",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "MenuBar",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1036,
+                          "top": 509,
+                          "right": 1058,
+                          "bottom": 531,
+                          "width": 22,
+                          "height": 22
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "children": [
+                          {
+                            "type": "MenuItem",
+                            "name": "System",
+                            "text": "System",
+                            "value": "",
+                            "selection_state": null,
+                            "automation_id": "",
+                            "class_name": "",
+                            "bounds": {
+                              "left": 1036,
+                              "top": 509,
+                              "right": 1058,
+                              "bottom": 531,
+                              "width": 22,
+                              "height": 22
+                            },
+                            "visible": true,
+                            "enabled": true,
+                            "children": []
+                          }
+                        ]
+                      },
+                      {
+                        "type": "Button",
+                        "name": "Minimize",
+                        "text": "Minimize",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1389,
+                          "top": 502,
+                          "right": 1436,
+                          "bottom": 527,
+                          "width": 47,
+                          "height": 25
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "children": []
+                      },
+                      {
+                        "type": "Button",
+                        "name": "Maximize",
+                        "text": "Maximize",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1436,
+                          "top": 502,
+                          "right": 1482,
+                          "bottom": 527,
+                          "width": 46,
+                          "height": 25
+                        },
+                        "visible": true,
+                        "enabled": false,
+                        "children": []
+                      },
+                      {
+                        "type": "Button",
+                        "name": "Close",
+                        "text": "Close",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1482,
+                          "top": 502,
+                          "right": 1529,
+                          "bottom": 527,
+                          "width": 47,
+                          "height": 25
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "children": []
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "capture_number": 3,
+          "captured_at": "2026-12-07T01:03:46.281+06:00",
+          "status": "success",
+          "selection_method": "installer process ID match (topmost window per process)",
+          "visible_windows_scanned": 12,
+          "window_count": 1,
+          "candidate_titles": [],
+          "windows": [
+            {
+              "title": "Wireshark 5.0.0 x64 Setup",
+              "process_id": 13200,
+              "component_count": 35,
+              "component_limit_reached": false,
+              "text_by_type": {
+                "Window": [
+                  "Wireshark 5.0.0 x64 Setup"
+                ],
+                "Button": [
+                  "< Back",
+                  "Next >",
+                  "Cancel",
+                  "Line up",
+                  "Page down",
+                  "Line down",
+                  "Restore",
+                  "Maximize",
+                  "Close"
+                ],
+                "Text": [
+                  "Wireshark® Installer",
+                  "Wireshark® Installer",
+                  "Wireshark® Installer",
+                  "Choose Components",
+                  "Choose which features of Wireshark 5.0.0 x64 you want to install.",
+                  "The following components are available for installation.",
+                  "The following components are available for installation.",
+                  "Select components to install:",
+                  "Space required: 299.5 MB",
+                  "Position your mouse over a component to see its description."
+                ],
+                "Image": [
+                  "Choose which features of Wireshark 5.0.0 x64 you want to install."
+                ],
+                "Tree": [
+                  "Space required: 299.5 MB"
+                ],
+                "ScrollBar": [
+                  "Vertical"
+                ],
+                "Thumb": [
+                  "Position"
+                ],
+                "TreeItem": [
+                  "Wireshark",
+                  "TShark",
+                  "External capture tools (extcap)",
+                  "Androiddump",
+                  "Etwdump",
+                  "Randpktdump",
+                  "Sshdump, Ciscodump, and Wifidump"
+                ],
+                "Group": [
+                  "Description"
+                ],
+                "TitleBar value": [
+                  "Wireshark 5.0.0 x64 Setup"
+                ],
+                "MenuBar": [
+                  "System"
+                ],
+                "MenuItem": [
+                  "System"
+                ]
+              },
+              "component_tree": {
+                "type": "Window",
+                "name": "Wireshark 5.0.0 x64 Setup",
+                "text": "Wireshark 5.0.0 x64 Setup",
+                "value": "",
+                "selection_state": null,
+                "automation_id": "",
+                "class_name": "#32770",
+                "bounds": {
+                  "left": 0,
+                  "top": 0,
+                  "right": 0,
+                  "bottom": 0,
+                  "width": 0,
+                  "height": 0
+                },
+                "visible": true,
+                "enabled": true,
+                "children": [
+                  {
+                    "type": "Button",
+                    "name": "< Back",
+                    "text": "< Back",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "3",
+                    "class_name": "Button",
+                    "bounds": {
+                      "left": -31751,
+                      "top": -31673,
+                      "right": -31676,
+                      "bottom": -31650,
+                      "width": 75,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Button",
+                    "name": "Next >",
+                    "text": "Next >",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1",
+                    "class_name": "Button",
+                    "bounds": {
+                      "left": -31676,
+                      "top": -31673,
+                      "right": -31601,
+                      "bottom": -31650,
+                      "width": 75,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Button",
+                    "name": "Cancel",
+                    "text": "Cancel",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "2",
+                    "class_name": "Button",
+                    "bounds": {
+                      "left": -31590,
+                      "top": -31673,
+                      "right": -31515,
+                      "bottom": -31650,
+                      "width": 75,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Wireshark® Installer",
+                    "text": "Wireshark® Installer",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1256",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": -31992,
+                      "top": -31694,
+                      "right": -31509,
+                      "bottom": -31681,
+                      "width": 483,
+                      "height": 13
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Wireshark® Installer",
+                    "text": "Wireshark® Installer",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1028",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": -31992,
+                      "top": -31694,
+                      "right": -31509,
+                      "bottom": -31681,
+                      "width": 483,
+                      "height": 13
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Wireshark® Installer",
+                    "text": "Wireshark® Installer",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1034",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": -32000,
+                      "top": -32000,
+                      "right": -31502,
+                      "bottom": -31943,
+                      "width": 498,
+                      "height": 57
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Choose Components",
+                    "text": "Choose Components",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1037",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": -31985,
+                      "top": -31992,
+                      "right": -31565,
+                      "bottom": -31976,
+                      "width": 420,
+                      "height": 16
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Choose which features of Wireshark 5.0.0 x64 you want to install.",
+                    "text": "Choose which features of Wireshark 5.0.0 x64 you want to install.",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1038",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": -31977,
+                      "top": -31974,
+                      "right": -31564,
+                      "bottom": -31948,
+                      "width": 413,
+                      "height": 26
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Image",
+                    "name": "Choose which features of Wireshark 5.0.0 x64 you want to install.",
+                    "text": "Choose which features of Wireshark 5.0.0 x64 you want to install.",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1039",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": -31550,
+                      "top": -31987,
+                      "right": -31518,
+                      "bottom": -31955,
+                      "width": 32,
+                      "height": 32
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "The following components are available for installation.",
+                    "text": "The following components are available for installation.",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1006",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": -31977,
+                      "top": -31927,
+                      "right": -31527,
+                      "bottom": -31886,
+                      "width": 450,
+                      "height": 41
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "The following components are available for installation.",
+                    "text": "The following components are available for installation.",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1021",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": -31977,
+                      "top": -31883,
+                      "right": -31834,
+                      "bottom": -31870,
+                      "width": 143,
+                      "height": 13
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Select components to install:",
+                    "text": "Select components to install:",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1022",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": -31977,
+                      "top": -31862,
+                      "right": -31834,
+                      "bottom": -31756,
+                      "width": 143,
+                      "height": 106
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Space required: 299.5 MB",
+                    "text": "Space required: 299.5 MB",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1023",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": -31977,
+                      "top": -31740,
+                      "right": -31827,
+                      "bottom": -31711,
+                      "width": 150,
+                      "height": 29
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Tree",
+                    "name": "Space required: 299.5 MB",
+                    "text": "Space required: 299.5 MB",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1032",
+                    "class_name": "SysTreeView32",
+                    "bounds": {
+                      "left": -31824,
+                      "top": -31862,
+                      "right": -31531,
+                      "bottom": -31756,
+                      "width": 293,
+                      "height": 106
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": [
+                      {
+                        "type": "ScrollBar",
+                        "name": "Vertical",
+                        "text": "Vertical",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "NonClientVerticalScrollBar",
+                        "class_name": "",
+                        "bounds": {
+                          "left": -31550,
+                          "top": -31860,
+                          "right": -31533,
+                          "bottom": -31758,
+                          "width": 17,
+                          "height": 102
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "children": [
+                          {
+                            "type": "Button",
+                            "name": "Line up",
+                            "text": "Line up",
+                            "value": "",
+                            "selection_state": null,
+                            "automation_id": "UpButton",
+                            "class_name": "",
+                            "bounds": {
+                              "left": -31550,
+                              "top": -31860,
+                              "right": -31533,
+                              "bottom": -31843,
+                              "width": 17,
+                              "height": 17
+                            },
+                            "visible": true,
+                            "enabled": true,
+                            "children": []
+                          },
+                          {
+                            "type": "Thumb",
+                            "name": "Position",
+                            "text": "Position",
+                            "value": "",
+                            "selection_state": null,
+                            "automation_id": "ScrollbarThumb",
+                            "class_name": "",
+                            "bounds": {
+                              "left": -31550,
+                              "top": -31843,
+                              "right": -31533,
+                              "bottom": -31792,
+                              "width": 17,
+                              "height": 51
+                            },
+                            "visible": true,
+                            "enabled": true,
+                            "children": []
+                          },
+                          {
+                            "type": "Button",
+                            "name": "Page down",
+                            "text": "Page down",
+                            "value": "",
+                            "selection_state": null,
+                            "automation_id": "DownPageButton",
+                            "class_name": "",
+                            "bounds": {
+                              "left": -31550,
+                              "top": -31792,
+                              "right": -31533,
+                              "bottom": -31775,
+                              "width": 17,
+                              "height": 17
+                            },
+                            "visible": true,
+                            "enabled": true,
+                            "children": []
+                          },
+                          {
+                            "type": "Button",
+                            "name": "Line down",
+                            "text": "Line down",
+                            "value": "",
+                            "selection_state": null,
+                            "automation_id": "DownButton",
+                            "class_name": "",
+                            "bounds": {
+                              "left": -31550,
+                              "top": -31775,
+                              "right": -31533,
+                              "bottom": -31758,
+                              "width": 17,
+                              "height": 17
+                            },
+                            "visible": true,
+                            "enabled": true,
+                            "children": []
+                          }
+                        ]
+                      },
+                      {
+                        "type": "TreeItem",
+                        "name": "Wireshark",
+                        "text": "Wireshark",
+                        "value": "",
+                        "selection_state": "selected",
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": -31784,
+                          "top": -31860,
+                          "right": -31732,
+                          "bottom": -31844,
+                          "width": 52,
+                          "height": 16
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "children": []
+                      },
+                      {
+                        "type": "TreeItem",
+                        "name": "TShark",
+                        "text": "TShark",
+                        "value": "",
+                        "selection_state": "not selected",
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": -31784,
+                          "top": -31844,
+                          "right": -31747,
+                          "bottom": -31828,
+                          "width": 37,
+                          "height": 16
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "children": []
+                      },
+                      {
+                        "type": "TreeItem",
+                        "name": "External capture tools (extcap)",
+                        "text": "External capture tools (extcap)",
+                        "value": "",
+                        "selection_state": "not selected",
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": -31784,
+                          "top": -31828,
+                          "right": -31630,
+                          "bottom": -31812,
+                          "width": 154,
+                          "height": 16
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "children": [
+                          {
+                            "type": "TreeItem",
+                            "name": "Androiddump",
+                            "text": "Androiddump",
+                            "value": "",
+                            "selection_state": "not selected",
+                            "automation_id": "",
+                            "class_name": "",
+                            "bounds": {
+                              "left": -31765,
+                              "top": -31812,
+                              "right": -31698,
+                              "bottom": -31796,
+                              "width": 67,
+                              "height": 16
+                            },
+                            "visible": true,
+                            "enabled": true,
+                            "children": []
+                          },
+                          {
+                            "type": "TreeItem",
+                            "name": "Etwdump",
+                            "text": "Etwdump",
+                            "value": "",
+                            "selection_state": "not selected",
+                            "automation_id": "",
+                            "class_name": "",
+                            "bounds": {
+                              "left": -31765,
+                              "top": -31796,
+                              "right": -31717,
+                              "bottom": -31780,
+                              "width": 48,
+                              "height": 16
+                            },
+                            "visible": true,
+                            "enabled": true,
+                            "children": []
+                          },
+                          {
+                            "type": "TreeItem",
+                            "name": "Randpktdump",
+                            "text": "Randpktdump",
+                            "value": "",
+                            "selection_state": "not selected",
+                            "automation_id": "",
+                            "class_name": "",
+                            "bounds": {
+                              "left": -31765,
+                              "top": -31780,
+                              "right": -31695,
+                              "bottom": -31764,
+                              "width": 70,
+                              "height": 16
+                            },
+                            "visible": true,
+                            "enabled": true,
+                            "children": []
+                          },
+                          {
+                            "type": "TreeItem",
+                            "name": "Sshdump, Ciscodump, and Wifidump",
+                            "text": "Sshdump, Ciscodump, and Wifidump",
+                            "value": "",
+                            "selection_state": "not selected",
+                            "automation_id": "",
+                            "class_name": "",
+                            "bounds": {
+                              "left": -31765,
+                              "top": -31764,
+                              "right": -31588,
+                              "bottom": -31758,
+                              "width": 177,
+                              "height": 6
+                            },
+                            "visible": true,
+                            "enabled": true,
+                            "children": []
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "Group",
+                    "name": "Description",
+                    "text": "Description",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1042",
+                    "class_name": "Button",
+                    "bounds": {
+                      "left": -31824,
+                      "top": -31756,
+                      "right": -31531,
+                      "bottom": -31699,
+                      "width": 293,
+                      "height": 57
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Position your mouse over a component to see its description.",
+                    "text": "Position your mouse over a component to see its description.",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1043",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": -31815,
+                      "top": -31737,
+                      "right": -31540,
+                      "bottom": -31708,
+                      "width": 275,
+                      "height": 29
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": []
+                  },
+                  {
+                    "type": "TitleBar",
+                    "name": "",
+                    "text": "",
+                    "value": "Wireshark 5.0.0 x64 Setup",
+                    "selection_state": null,
+                    "automation_id": "",
+                    "class_name": "",
+                    "bounds": {
+                      "left": -31981,
+                      "top": -31997,
+                      "right": -31843,
+                      "bottom": -31974,
+                      "width": 138,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "children": [
+                      {
+                        "type": "MenuBar",
+                        "name": "System",
+                        "text": "System",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "MenuBar",
+                        "class_name": "",
+                        "bounds": {
+                          "left": -31992,
+                          "top": -31992,
+                          "right": -31970,
+                          "bottom": -31970,
+                          "width": 22,
+                          "height": 22
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "children": [
+                          {
+                            "type": "MenuItem",
+                            "name": "System",
+                            "text": "System",
+                            "value": "",
+                            "selection_state": null,
+                            "automation_id": "",
+                            "class_name": "",
+                            "bounds": {
+                              "left": -31992,
+                              "top": -31992,
+                              "right": -31970,
+                              "bottom": -31970,
+                              "width": 22,
+                              "height": 22
+                            },
+                            "visible": true,
+                            "enabled": true,
+                            "children": []
+                          }
+                        ]
+                      },
+                      {
+                        "type": "Button",
+                        "name": "Restore",
+                        "text": "Restore",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": -31982,
+                          "top": -31999,
+                          "right": -31935,
+                          "bottom": -31974,
+                          "width": 47,
+                          "height": 25
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "children": []
+                      },
+                      {
+                        "type": "Button",
+                        "name": "Maximize",
+                        "text": "Maximize",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": -31935,
+                          "top": -31999,
+                          "right": -31889,
+                          "bottom": -31974,
+                          "width": 46,
+                          "height": 25
+                        },
+                        "visible": true,
+                        "enabled": false,
+                        "children": []
+                      },
+                      {
+                        "type": "Button",
+                        "name": "Close",
+                        "text": "Close",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": -31889,
+                          "top": -31999,
+                          "right": -31842,
+                          "bottom": -31974,
+                          "width": 47,
+                          "height": 25
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "children": []
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "finished_at": "2026-12-07T01:08:57.256+06:00"
+    },
+    {
+      "session_number": 5,
+      "started_at": "2026-12-07T01:09:03.402+06:00",
+      "installer": {
+        "path": "C:\\Users\\sakin\\Downloads\\Wireshark-5.0.0-x64.exe",
+        "name": "Wireshark-5.0.0-x64.exe"
+      },
+      "launch_method": "executable",
+      "tester_is_admin": true,
+      "initial_process_id": 18240,
+      "settings": {
+        "backend": "uia",
+        "window_title_filter": null,
+        "all_windows": false,
+        "max_depth": 20,
+        "max_components": 3000
+      },
+      "captures": [
+        {
+          "capture_number": 1,
+          "captured_at": "2026-12-07T01:09:08.806+06:00",
+          "status": "success",
+          "selection_method": "installer process ID match (topmost window per process)",
+          "visible_windows_scanned": 12,
+          "window_count": 1,
+          "candidate_titles": [],
+          "windows": [
+            {
+              "title": "Wireshark 5.0.0 x64 Setup",
+              "process_id": 18240,
+              "component_count": 13,
+              "component_limit_reached": false,
+              "text_by_type": {
+                "Window": [
+                  "Wireshark 5.0.0 x64 Setup"
+                ],
+                "Button": [
+                  "Next >",
+                  "Cancel",
+                  "Minimize",
+                  "Maximize",
+                  "Close"
+                ],
+                "Text": [
+                  "Wireshark® Installer",
+                  "Welcome to Wireshark 5.0.0 x64 Setup",
+                  "This wizard will guide you through the installation of Wireshark. Before starting the installation, make sure Wireshark is not running. Click 'Next' to continue."
+                ],
+                "TitleBar value": [
+                  "Wireshark 5.0.0 x64 Setup"
+                ],
+                "MenuBar": [
+                  "System"
+                ],
+                "MenuItem": [
+                  "System"
+                ]
+              },
+              "component_tree": {
+                "type": "Window",
+                "name": "Wireshark 5.0.0 x64 Setup",
+                "text": "Wireshark 5.0.0 x64 Setup",
+                "value": "",
+                "selection_state": null,
+                "automation_id": "",
+                "class_name": "#32770",
+                "bounds": {
+                  "left": 1028,
+                  "top": 501,
+                  "right": 1531,
+                  "bottom": 891,
+                  "width": 503,
+                  "height": 390
+                },
+                "visible": true,
+                "enabled": true,
+                "has_keyboard_focus": false,
+                "children": [
+                  {
+                    "type": "Button",
+                    "name": "Next >",
+                    "text": "Next >",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1",
+                    "class_name": "Button",
+                    "bounds": {
+                      "left": 1355,
+                      "top": 854,
+                      "right": 1430,
+                      "bottom": 877,
+                      "width": 75,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Button",
+                    "name": "Cancel",
+                    "text": "Cancel",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "2",
+                    "class_name": "Button",
+                    "bounds": {
+                      "left": 1441,
+                      "top": 854,
+                      "right": 1516,
+                      "bottom": 877,
+                      "width": 75,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Wireshark® Installer",
+                    "text": "Wireshark® Installer",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1034",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1031,
+                      "top": 527,
+                      "right": 1529,
+                      "bottom": 584,
+                      "width": 498,
+                      "height": 57
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Image",
+                    "name": "",
+                    "text": "",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1200",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1031,
+                      "top": 527,
+                      "right": 1195,
+                      "bottom": 841,
+                      "width": 164,
+                      "height": 314
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Welcome to Wireshark 5.0.0 x64 Setup",
+                    "text": "Welcome to Wireshark 5.0.0 x64 Setup",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1201",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1211,
+                      "top": 543,
+                      "right": 1504,
+                      "bottom": 605,
+                      "width": 293,
+                      "height": 62
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "This wizard will guide you through the installation of Wireshark. Before starting the installation, make sure Wireshark is not running. Click 'Next' to continue.",
+                    "text": "This wizard will guide you through the installation of Wireshark. Before starting the installation, make sure Wireshark is not running. Click 'Next' to continue.",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1202",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1211,
+                      "top": 616,
+                      "right": 1504,
+                      "bottom": 827,
+                      "width": 293,
+                      "height": 211
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "TitleBar",
+                    "name": "",
+                    "text": "",
+                    "value": "Wireshark 5.0.0 x64 Setup",
+                    "selection_state": null,
+                    "automation_id": "",
+                    "class_name": "",
+                    "bounds": {
+                      "left": 1047,
+                      "top": 504,
+                      "right": 1528,
+                      "bottom": 527,
+                      "width": 481,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": [
+                      {
+                        "type": "MenuBar",
+                        "name": "System",
+                        "text": "System",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "MenuBar",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1036,
+                          "top": 509,
+                          "right": 1058,
+                          "bottom": 531,
+                          "width": 22,
+                          "height": 22
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "has_keyboard_focus": false,
+                        "children": [
+                          {
+                            "type": "MenuItem",
+                            "name": "System",
+                            "text": "System",
+                            "value": "",
+                            "selection_state": null,
+                            "automation_id": "",
+                            "class_name": "",
+                            "bounds": {
+                              "left": 1036,
+                              "top": 509,
+                              "right": 1058,
+                              "bottom": 531,
+                              "width": 22,
+                              "height": 22
+                            },
+                            "visible": true,
+                            "enabled": true,
+                            "has_keyboard_focus": false,
+                            "children": []
+                          }
+                        ]
+                      },
+                      {
+                        "type": "Button",
+                        "name": "Minimize",
+                        "text": "Minimize",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1389,
+                          "top": 502,
+                          "right": 1436,
+                          "bottom": 527,
+                          "width": 47,
+                          "height": 25
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "has_keyboard_focus": false,
+                        "children": []
+                      },
+                      {
+                        "type": "Button",
+                        "name": "Maximize",
+                        "text": "Maximize",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1436,
+                          "top": 502,
+                          "right": 1482,
+                          "bottom": 527,
+                          "width": 46,
+                          "height": 25
+                        },
+                        "visible": true,
+                        "enabled": false,
+                        "has_keyboard_focus": false,
+                        "children": []
+                      },
+                      {
+                        "type": "Button",
+                        "name": "Close",
+                        "text": "Close",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1482,
+                          "top": 502,
+                          "right": 1529,
+                          "bottom": 527,
+                          "width": 47,
+                          "height": 25
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "has_keyboard_focus": false,
+                        "children": []
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "capture_number": 2,
+          "captured_at": "2026-12-07T01:10:10.135+06:00",
+          "status": "success",
+          "selection_method": "installer process ID match (topmost window per process)",
+          "visible_windows_scanned": 12,
+          "window_count": 1,
+          "candidate_titles": [],
+          "windows": [
+            {
+              "title": "Wireshark 5.0.0 x64 Setup",
+              "process_id": 18240,
+              "component_count": 26,
+              "component_limit_reached": false,
+              "text_by_type": {
+                "Window": [
+                  "Wireshark 5.0.0 x64 Setup"
+                ],
+                "Button": [
+                  "< Back",
+                  "Noted",
+                  "Cancel",
+                  "Line up",
+                  "Page down",
+                  "Line down",
+                  "Minimize",
+                  "Maximize",
+                  "Close"
+                ],
+                "Text": [
+                  "Wireshark® Installer",
+                  "Wireshark® Installer",
+                  "Wireshark® Installer",
+                  "License Agreement",
+                  "Please review the license terms before installing Wireshark 5.0.0 x64.",
+                  "Wireshark is distributed under the GNU General Public License.",
+                  "This is not an end user license agreement (EULA). It is provided here for informational purposes only."
+                ],
+                "Image": [
+                  "Please review the license terms before installing Wireshark 5.0.0 x64."
+                ],
+                "Edit": [
+                  "Wireshark is distributed under the GNU General Public License."
+                ],
+                "Edit value": [
+                  "GNU GENERAL PUBLIC LICENSE Version 2, June 1991 Copyright (C) 1989, 1991 Free Software Foundation, Inc., <https://fsf.org/> Everyone is permitted to copy and distribute verbatim copies of this license document, but changing it is not allowed. Preamble The licenses for most software are designed to take away your freedom to share and change it. By contrast, the GNU General Public License is intended to guarantee your freedom to share and change free software--to make sure the software is free for all its users. This General Public License applies to most of the Free Software Foundation's software and to any other program whose authors commit to using it. (Some other Free Software Foundation software is covered by the GNU Lesser General Public License instead.) You can apply it to your programs, too. When we speak of free software, we are referring to freedom, not price. Our General Public Licenses are designed to make sure that you have the freedom to distribute copies of free software "
+                ],
+                "ScrollBar": [
+                  "Vertical"
+                ],
+                "Thumb": [
+                  "Position"
+                ],
+                "Hyperlink": [
+                  "https://fsf.org/",
+                  "https://www.gnu.org/licenses/"
+                ],
+                "TitleBar value": [
+                  "Wireshark 5.0.0 x64 Setup"
+                ],
+                "MenuBar": [
+                  "System"
+                ],
+                "MenuItem": [
+                  "System"
+                ]
+              },
+              "component_tree": {
+                "type": "Window",
+                "name": "Wireshark 5.0.0 x64 Setup",
+                "text": "Wireshark 5.0.0 x64 Setup",
+                "value": "",
+                "selection_state": null,
+                "automation_id": "",
+                "class_name": "#32770",
+                "bounds": {
+                  "left": 1028,
+                  "top": 501,
+                  "right": 1531,
+                  "bottom": 891,
+                  "width": 503,
+                  "height": 390
+                },
+                "visible": true,
+                "enabled": true,
+                "has_keyboard_focus": false,
+                "children": [
+                  {
+                    "type": "Button",
+                    "name": "< Back",
+                    "text": "< Back",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "3",
+                    "class_name": "Button",
+                    "bounds": {
+                      "left": 1280,
+                      "top": 854,
+                      "right": 1355,
+                      "bottom": 877,
+                      "width": 75,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Button",
+                    "name": "Noted",
+                    "text": "Noted",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1",
+                    "class_name": "Button",
+                    "bounds": {
+                      "left": 1355,
+                      "top": 854,
+                      "right": 1430,
+                      "bottom": 877,
+                      "width": 75,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Button",
+                    "name": "Cancel",
+                    "text": "Cancel",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "2",
+                    "class_name": "Button",
+                    "bounds": {
+                      "left": 1441,
+                      "top": 854,
+                      "right": 1516,
+                      "bottom": 877,
+                      "width": 75,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Wireshark® Installer",
+                    "text": "Wireshark® Installer",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1256",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1039,
+                      "top": 833,
+                      "right": 1522,
+                      "bottom": 846,
+                      "width": 483,
+                      "height": 13
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Wireshark® Installer",
+                    "text": "Wireshark® Installer",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1028",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1039,
+                      "top": 833,
+                      "right": 1522,
+                      "bottom": 846,
+                      "width": 483,
+                      "height": 13
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Wireshark® Installer",
+                    "text": "Wireshark® Installer",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1034",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1031,
+                      "top": 527,
+                      "right": 1529,
+                      "bottom": 584,
+                      "width": 498,
+                      "height": 57
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "License Agreement",
+                    "text": "License Agreement",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1037",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1046,
+                      "top": 535,
+                      "right": 1466,
+                      "bottom": 551,
+                      "width": 420,
+                      "height": 16
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Please review the license terms before installing Wireshark 5.0.0 x64.",
+                    "text": "Please review the license terms before installing Wireshark 5.0.0 x64.",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1038",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1054,
+                      "top": 553,
+                      "right": 1467,
+                      "bottom": 579,
+                      "width": 413,
+                      "height": 26
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Image",
+                    "name": "Please review the license terms before installing Wireshark 5.0.0 x64.",
+                    "text": "Please review the license terms before installing Wireshark 5.0.0 x64.",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1039",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1481,
+                      "top": 540,
+                      "right": 1513,
+                      "bottom": 572,
+                      "width": 32,
+                      "height": 32
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Wireshark is distributed under the GNU General Public License.",
+                    "text": "Wireshark is distributed under the GNU General Public License.",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1040",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1054,
+                      "top": 600,
+                      "right": 1504,
+                      "bottom": 624,
+                      "width": 450,
+                      "height": 24
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Edit",
+                    "name": "Wireshark is distributed under the GNU General Public License.",
+                    "text": "Wireshark is distributed under the GNU General Public License.",
+                    "value": "GNU GENERAL PUBLIC LICENSE Version 2, June 1991 Copyright (C) 1989, 1991 Free Software Foundation, Inc., <https://fsf.org/> Everyone is permitted to copy and distribute verbatim copies of this license document, but changing it is not allowed. Preamble The licenses for most software are designed to take away your freedom to share and change it. By contrast, the GNU General Public License is intended to guarantee your freedom to share and change free software--to make sure the software is free for all its users. This General Public License applies to most of the Free Software Foundation's software and to any other program whose authors commit to using it. (Some other Free Software Foundation software is covered by the GNU Lesser General Public License instead.) You can apply it to your programs, too. When we speak of free software, we are referring to freedom, not price. Our General Public Licenses are designed to make sure that you have the freedom to distribute copies of free software ",
+                    "selection_state": null,
+                    "automation_id": "1000",
+                    "class_name": "RichEdit20W",
+                    "bounds": {
+                      "left": 1054,
+                      "top": 624,
+                      "right": 1504,
+                      "bottom": 775,
+                      "width": 450,
+                      "height": 151
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": [
+                      {
+                        "type": "ScrollBar",
+                        "name": "Vertical",
+                        "text": "Vertical",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "NonClientVerticalScrollBar",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1485,
+                          "top": 626,
+                          "right": 1502,
+                          "bottom": 773,
+                          "width": 17,
+                          "height": 147
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "has_keyboard_focus": false,
+                        "children": [
+                          {
+                            "type": "Button",
+                            "name": "Line up",
+                            "text": "Line up",
+                            "value": "",
+                            "selection_state": null,
+                            "automation_id": "UpButton",
+                            "class_name": "",
+                            "bounds": {
+                              "left": 1485,
+                              "top": 626,
+                              "right": 1502,
+                              "bottom": 643,
+                              "width": 17,
+                              "height": 17
+                            },
+                            "visible": true,
+                            "enabled": true,
+                            "has_keyboard_focus": false,
+                            "children": []
+                          },
+                          {
+                            "type": "Thumb",
+                            "name": "Position",
+                            "text": "Position",
+                            "value": "",
+                            "selection_state": null,
+                            "automation_id": "ScrollbarThumb",
+                            "class_name": "",
+                            "bounds": {
+                              "left": 1485,
+                              "top": 643,
+                              "right": 1502,
+                              "bottom": 651,
+                              "width": 17,
+                              "height": 8
+                            },
+                            "visible": true,
+                            "enabled": true,
+                            "has_keyboard_focus": false,
+                            "children": []
+                          },
+                          {
+                            "type": "Button",
+                            "name": "Page down",
+                            "text": "Page down",
+                            "value": "",
+                            "selection_state": null,
+                            "automation_id": "DownPageButton",
+                            "class_name": "",
+                            "bounds": {
+                              "left": 1485,
+                              "top": 651,
+                              "right": 1502,
+                              "bottom": 756,
+                              "width": 17,
+                              "height": 105
+                            },
+                            "visible": true,
+                            "enabled": true,
+                            "has_keyboard_focus": false,
+                            "children": []
+                          },
+                          {
+                            "type": "Button",
+                            "name": "Line down",
+                            "text": "Line down",
+                            "value": "",
+                            "selection_state": null,
+                            "automation_id": "DownButton",
+                            "class_name": "",
+                            "bounds": {
+                              "left": 1485,
+                              "top": 756,
+                              "right": 1502,
+                              "bottom": 773,
+                              "width": 17,
+                              "height": 17
+                            },
+                            "visible": true,
+                            "enabled": true,
+                            "has_keyboard_focus": false,
+                            "children": []
+                          }
+                        ]
+                      },
+                      {
+                        "type": "Hyperlink",
+                        "name": "https://fsf.org/",
+                        "text": "https://fsf.org/",
+                        "value": "https://fsf.org/",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1068,
+                          "top": 679,
+                          "right": 1146,
+                          "bottom": 692,
+                          "width": 78,
+                          "height": 13
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "has_keyboard_focus": false,
+                        "children": []
+                      },
+                      {
+                        "type": "Hyperlink",
+                        "name": "https://www.gnu.org/licenses/",
+                        "text": "https://www.gnu.org/licenses/",
+                        "value": "https://www.gnu.org/licenses/",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 0,
+                          "top": 0,
+                          "right": 0,
+                          "bottom": 0,
+                          "width": 0,
+                          "height": 0
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "has_keyboard_focus": false,
+                        "children": []
+                      }
+                    ]
+                  },
+                  {
+                    "type": "Text",
+                    "name": "This is not an end user license agreement (EULA). It is provided here for informational purposes only.",
+                    "text": "This is not an end user license agreement (EULA). It is provided here for informational purposes only.",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1006",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1054,
+                      "top": 784,
+                      "right": 1504,
+                      "bottom": 826,
+                      "width": 450,
+                      "height": 42
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "TitleBar",
+                    "name": "",
+                    "text": "",
+                    "value": "Wireshark 5.0.0 x64 Setup",
+                    "selection_state": null,
+                    "automation_id": "",
+                    "class_name": "",
+                    "bounds": {
+                      "left": 1047,
+                      "top": 504,
+                      "right": 1528,
+                      "bottom": 527,
+                      "width": 481,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": [
+                      {
+                        "type": "MenuBar",
+                        "name": "System",
+                        "text": "System",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "MenuBar",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1036,
+                          "top": 509,
+                          "right": 1058,
+                          "bottom": 531,
+                          "width": 22,
+                          "height": 22
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "has_keyboard_focus": false,
+                        "children": [
+                          {
+                            "type": "MenuItem",
+                            "name": "System",
+                            "text": "System",
+                            "value": "",
+                            "selection_state": null,
+                            "automation_id": "",
+                            "class_name": "",
+                            "bounds": {
+                              "left": 1036,
+                              "top": 509,
+                              "right": 1058,
+                              "bottom": 531,
+                              "width": 22,
+                              "height": 22
+                            },
+                            "visible": true,
+                            "enabled": true,
+                            "has_keyboard_focus": false,
+                            "children": []
+                          }
+                        ]
+                      },
+                      {
+                        "type": "Button",
+                        "name": "Minimize",
+                        "text": "Minimize",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1389,
+                          "top": 502,
+                          "right": 1436,
+                          "bottom": 527,
+                          "width": 47,
+                          "height": 25
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "has_keyboard_focus": false,
+                        "children": []
+                      },
+                      {
+                        "type": "Button",
+                        "name": "Maximize",
+                        "text": "Maximize",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1436,
+                          "top": 502,
+                          "right": 1482,
+                          "bottom": 527,
+                          "width": 46,
+                          "height": 25
+                        },
+                        "visible": true,
+                        "enabled": false,
+                        "has_keyboard_focus": false,
+                        "children": []
+                      },
+                      {
+                        "type": "Button",
+                        "name": "Close",
+                        "text": "Close",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1482,
+                          "top": 502,
+                          "right": 1529,
+                          "bottom": 527,
+                          "width": 47,
+                          "height": 25
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "has_keyboard_focus": false,
+                        "children": []
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "finished_at": "2026-12-07T01:12:22.760+06:00"
+    },
+    {
+      "session_number": 6,
+      "started_at": "2026-12-07T01:12:28.014+06:00",
+      "installer": {
+        "path": "C:\\Users\\sakin\\Downloads\\Wireshark-5.0.0-x64.exe",
+        "name": "Wireshark-5.0.0-x64.exe"
+      },
+      "launch_method": "executable",
+      "tester_is_admin": true,
+      "initial_process_id": 18580,
+      "settings": {
+        "backend": "uia",
+        "window_title_filter": null,
+        "all_windows": false,
+        "max_depth": 20,
+        "max_components": 3000
+      },
+      "captures": [
+        {
+          "capture_number": 1,
+          "captured_at": "2026-12-07T01:12:39.789+06:00",
+          "status": "success",
+          "selection_method": "installer process ID match (topmost window per process)",
+          "visible_windows_scanned": 12,
+          "window_count": 1,
+          "candidate_titles": [],
+          "windows": [
+            {
+              "title": "Wireshark 5.0.0 x64 Setup",
+              "process_id": 18580,
+              "component_count": 18,
+              "component_limit_reached": false,
+              "text_by_type": {
+                "Window": [
+                  "Wireshark 5.0.0 x64 Setup"
+                ],
+                "Button": [
+                  "< Back",
+                  "Next >",
+                  "Cancel",
+                  "You can learn more at https://www.wireshark.org/certifications.",
+                  "Minimize",
+                  "Maximize",
+                  "Close"
+                ],
+                "Text": [
+                  "Wireshark® Installer",
+                  "Wireshark® Installer",
+                  "Wireshark® Installer",
+                  "Do you use Wireshark professionally?",
+                  "Become a Wireshark Certified analyst!",
+                  "The WCA is designed to formally recognize engineers who demonstrate professional-level proficiency in network protocol analysis and advanced troubleshooting using Wireshark."
+                ],
+                "Image": [
+                  "Become a Wireshark Certified analyst!"
+                ],
+                "TitleBar value": [
+                  "Wireshark 5.0.0 x64 Setup"
+                ],
+                "MenuBar": [
+                  "System"
+                ],
+                "MenuItem": [
+                  "System"
+                ]
+              },
+              "component_tree": {
+                "type": "Window",
+                "name": "Wireshark 5.0.0 x64 Setup",
+                "text": "Wireshark 5.0.0 x64 Setup",
+                "value": "",
+                "selection_state": null,
+                "automation_id": "",
+                "class_name": "#32770",
+                "bounds": {
+                  "left": 1028,
+                  "top": 501,
+                  "right": 1531,
+                  "bottom": 891,
+                  "width": 503,
+                  "height": 390
+                },
+                "visible": true,
+                "enabled": true,
+                "has_keyboard_focus": false,
+                "children": [
+                  {
+                    "type": "Button",
+                    "name": "< Back",
+                    "text": "< Back",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "3",
+                    "class_name": "Button",
+                    "bounds": {
+                      "left": 1280,
+                      "top": 854,
+                      "right": 1355,
+                      "bottom": 877,
+                      "width": 75,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Button",
+                    "name": "Next >",
+                    "text": "Next >",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1",
+                    "class_name": "Button",
+                    "bounds": {
+                      "left": 1355,
+                      "top": 854,
+                      "right": 1430,
+                      "bottom": 877,
+                      "width": 75,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Button",
+                    "name": "Cancel",
+                    "text": "Cancel",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "2",
+                    "class_name": "Button",
+                    "bounds": {
+                      "left": 1441,
+                      "top": 854,
+                      "right": 1516,
+                      "bottom": 877,
+                      "width": 75,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Wireshark® Installer",
+                    "text": "Wireshark® Installer",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1256",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1039,
+                      "top": 833,
+                      "right": 1522,
+                      "bottom": 846,
+                      "width": 483,
+                      "height": 13
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Wireshark® Installer",
+                    "text": "Wireshark® Installer",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1028",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1039,
+                      "top": 833,
+                      "right": 1522,
+                      "bottom": 846,
+                      "width": 483,
+                      "height": 13
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Wireshark® Installer",
+                    "text": "Wireshark® Installer",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1034",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1031,
+                      "top": 527,
+                      "right": 1529,
+                      "bottom": 584,
+                      "width": 498,
+                      "height": 57
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Do you use Wireshark professionally?",
+                    "text": "Do you use Wireshark professionally?",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1037",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1046,
+                      "top": 535,
+                      "right": 1466,
+                      "bottom": 551,
+                      "width": 420,
+                      "height": 16
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Become a Wireshark Certified analyst!",
+                    "text": "Become a Wireshark Certified analyst!",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1038",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1054,
+                      "top": 553,
+                      "right": 1467,
+                      "bottom": 579,
+                      "width": 413,
+                      "height": 26
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Image",
+                    "name": "Become a Wireshark Certified analyst!",
+                    "text": "Become a Wireshark Certified analyst!",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1039",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1481,
+                      "top": 540,
+                      "right": 1513,
+                      "bottom": 572,
+                      "width": 32,
+                      "height": 32
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "The WCA is designed to formally recognize engineers who demonstrate professional-level proficiency in network protocol analysis and advanced troubleshooting using Wireshark.",
+                    "text": "The WCA is designed to formally recognize engineers who demonstrate professional-level proficiency in network protocol analysis and advanced troubleshooting using Wireshark.",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1200",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1069,
+                      "top": 616,
+                      "right": 1429,
+                      "bottom": 655,
+                      "width": 360,
+                      "height": 39
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Button",
+                    "name": "You can learn more at https://www.wireshark.org/certifications.",
+                    "text": "You can learn more at https://www.wireshark.org/certifications.",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1201",
+                    "class_name": "Button",
+                    "bounds": {
+                      "left": 1069,
+                      "top": 681,
+                      "right": 1429,
+                      "bottom": 694,
+                      "width": 360,
+                      "height": 13
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "TitleBar",
+                    "name": "",
+                    "text": "",
+                    "value": "Wireshark 5.0.0 x64 Setup",
+                    "selection_state": null,
+                    "automation_id": "",
+                    "class_name": "",
+                    "bounds": {
+                      "left": 1047,
+                      "top": 504,
+                      "right": 1528,
+                      "bottom": 527,
+                      "width": 481,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": [
+                      {
+                        "type": "MenuBar",
+                        "name": "System",
+                        "text": "System",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "MenuBar",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1036,
+                          "top": 509,
+                          "right": 1058,
+                          "bottom": 531,
+                          "width": 22,
+                          "height": 22
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "has_keyboard_focus": false,
+                        "children": [
+                          {
+                            "type": "MenuItem",
+                            "name": "System",
+                            "text": "System",
+                            "value": "",
+                            "selection_state": null,
+                            "automation_id": "",
+                            "class_name": "",
+                            "bounds": {
+                              "left": 1036,
+                              "top": 509,
+                              "right": 1058,
+                              "bottom": 531,
+                              "width": 22,
+                              "height": 22
+                            },
+                            "visible": true,
+                            "enabled": true,
+                            "has_keyboard_focus": false,
+                            "children": []
+                          }
+                        ]
+                      },
+                      {
+                        "type": "Button",
+                        "name": "Minimize",
+                        "text": "Minimize",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1389,
+                          "top": 502,
+                          "right": 1436,
+                          "bottom": 527,
+                          "width": 47,
+                          "height": 25
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "has_keyboard_focus": false,
+                        "children": []
+                      },
+                      {
+                        "type": "Button",
+                        "name": "Maximize",
+                        "text": "Maximize",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1436,
+                          "top": 502,
+                          "right": 1482,
+                          "bottom": 527,
+                          "width": 46,
+                          "height": 25
+                        },
+                        "visible": true,
+                        "enabled": false,
+                        "has_keyboard_focus": false,
+                        "children": []
+                      },
+                      {
+                        "type": "Button",
+                        "name": "Close",
+                        "text": "Close",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1482,
+                          "top": 502,
+                          "right": 1529,
+                          "bottom": 527,
+                          "width": 47,
+                          "height": 25
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "has_keyboard_focus": false,
+                        "children": []
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "session_number": 7,
+      "started_at": "2026-12-07T01:13:37.545+06:00",
+      "installer": {
+        "path": "C:\\Users\\sakin\\Downloads\\Wireshark-5.0.0-x64.exe",
+        "name": "Wireshark-5.0.0-x64.exe"
+      },
+      "launch_method": "executable",
+      "tester_is_admin": true,
+      "initial_process_id": 14608,
+      "settings": {
+        "backend": "uia",
+        "window_title_filter": null,
+        "all_windows": false,
+        "max_depth": 20,
+        "max_components": 3000
+      },
+      "captures": [
+        {
+          "capture_number": 1,
+          "captured_at": "2026-12-07T01:13:44.354+06:00",
+          "status": "success",
+          "selection_method": "installer process ID match (topmost window per process)",
+          "visible_windows_scanned": 13,
+          "window_count": 1,
+          "candidate_titles": [],
+          "windows": [
+            {
+              "title": "Wireshark 5.0.0 x64 Setup",
+              "process_id": 14608,
+              "component_count": 13,
+              "component_limit_reached": false,
+              "text_by_type": {
+                "Window": [
+                  "Wireshark 5.0.0 x64 Setup"
+                ],
+                "Button": [
+                  "Next >",
+                  "Cancel",
+                  "Minimize",
+                  "Maximize",
+                  "Close"
+                ],
+                "Text": [
+                  "Wireshark® Installer",
+                  "Welcome to Wireshark 5.0.0 x64 Setup",
+                  "This wizard will guide you through the installation of Wireshark. Before starting the installation, make sure Wireshark is not running. Click 'Next' to continue."
+                ],
+                "TitleBar value": [
+                  "Wireshark 5.0.0 x64 Setup"
+                ],
+                "MenuBar": [
+                  "System"
+                ],
+                "MenuItem": [
+                  "System"
+                ]
+              },
+              "component_tree": {
+                "type": "Window",
+                "name": "Wireshark 5.0.0 x64 Setup",
+                "text": "Wireshark 5.0.0 x64 Setup",
+                "value": "",
+                "selection_state": null,
+                "automation_id": "",
+                "class_name": "#32770",
+                "bounds": {
+                  "left": 1028,
+                  "top": 501,
+                  "right": 1531,
+                  "bottom": 891,
+                  "width": 503,
+                  "height": 390
+                },
+                "visible": true,
+                "enabled": true,
+                "has_keyboard_focus": false,
+                "children": [
+                  {
+                    "type": "Button",
+                    "name": "Next >",
+                    "text": "Next >",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1",
+                    "class_name": "Button",
+                    "bounds": {
+                      "left": 1355,
+                      "top": 854,
+                      "right": 1430,
+                      "bottom": 877,
+                      "width": 75,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Button",
+                    "name": "Cancel",
+                    "text": "Cancel",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "2",
+                    "class_name": "Button",
+                    "bounds": {
+                      "left": 1441,
+                      "top": 854,
+                      "right": 1516,
+                      "bottom": 877,
+                      "width": 75,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Wireshark® Installer",
+                    "text": "Wireshark® Installer",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1034",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1031,
+                      "top": 527,
+                      "right": 1529,
+                      "bottom": 584,
+                      "width": 498,
+                      "height": 57
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Image",
+                    "name": "",
+                    "text": "",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1200",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1031,
+                      "top": 527,
+                      "right": 1195,
+                      "bottom": 841,
+                      "width": 164,
+                      "height": 314
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Welcome to Wireshark 5.0.0 x64 Setup",
+                    "text": "Welcome to Wireshark 5.0.0 x64 Setup",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1201",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1211,
+                      "top": 543,
+                      "right": 1504,
+                      "bottom": 605,
+                      "width": 293,
+                      "height": 62
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "This wizard will guide you through the installation of Wireshark. Before starting the installation, make sure Wireshark is not running. Click 'Next' to continue.",
+                    "text": "This wizard will guide you through the installation of Wireshark. Before starting the installation, make sure Wireshark is not running. Click 'Next' to continue.",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1202",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1211,
+                      "top": 616,
+                      "right": 1504,
+                      "bottom": 827,
+                      "width": 293,
+                      "height": 211
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "TitleBar",
+                    "name": "",
+                    "text": "",
+                    "value": "Wireshark 5.0.0 x64 Setup",
+                    "selection_state": null,
+                    "automation_id": "",
+                    "class_name": "",
+                    "bounds": {
+                      "left": 1047,
+                      "top": 504,
+                      "right": 1528,
+                      "bottom": 527,
+                      "width": 481,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": [
+                      {
+                        "type": "MenuBar",
+                        "name": "System",
+                        "text": "System",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "MenuBar",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1036,
+                          "top": 509,
+                          "right": 1058,
+                          "bottom": 531,
+                          "width": 22,
+                          "height": 22
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "has_keyboard_focus": false,
+                        "children": [
+                          {
+                            "type": "MenuItem",
+                            "name": "System",
+                            "text": "System",
+                            "value": "",
+                            "selection_state": null,
+                            "automation_id": "",
+                            "class_name": "",
+                            "bounds": {
+                              "left": 1036,
+                              "top": 509,
+                              "right": 1058,
+                              "bottom": 531,
+                              "width": 22,
+                              "height": 22
+                            },
+                            "visible": true,
+                            "enabled": true,
+                            "has_keyboard_focus": false,
+                            "children": []
+                          }
+                        ]
+                      },
+                      {
+                        "type": "Button",
+                        "name": "Minimize",
+                        "text": "Minimize",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1389,
+                          "top": 502,
+                          "right": 1436,
+                          "bottom": 527,
+                          "width": 47,
+                          "height": 25
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "has_keyboard_focus": false,
+                        "children": []
+                      },
+                      {
+                        "type": "Button",
+                        "name": "Maximize",
+                        "text": "Maximize",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1436,
+                          "top": 502,
+                          "right": 1482,
+                          "bottom": 527,
+                          "width": 46,
+                          "height": 25
+                        },
+                        "visible": true,
+                        "enabled": false,
+                        "has_keyboard_focus": false,
+                        "children": []
+                      },
+                      {
+                        "type": "Button",
+                        "name": "Close",
+                        "text": "Close",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1482,
+                          "top": 502,
+                          "right": 1529,
+                          "bottom": 527,
+                          "width": 47,
+                          "height": 25
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "has_keyboard_focus": false,
+                        "children": []
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "finished_at": "2026-12-07T01:14:08.905+06:00"
+    },
+    {
+      "session_number": 8,
+      "started_at": "2026-12-07T01:14:13.000+06:00",
+      "installer": {
+        "path": "C:\\Users\\sakin\\Downloads\\Wireshark-5.0.0-x64.exe",
+        "name": "Wireshark-5.0.0-x64.exe"
+      },
+      "launch_method": "executable",
+      "tester_is_admin": true,
+      "initial_process_id": 15992,
+      "settings": {
+        "backend": "uia",
+        "window_title_filter": null,
+        "all_windows": false,
+        "max_depth": 20,
+        "max_components": 3000
+      },
+      "captures": [
+        {
+          "capture_number": 1,
+          "captured_at": "2026-12-07T01:14:18.658+06:00",
+          "status": "success",
+          "selection_method": "installer process ID match (topmost window per process)",
+          "visible_windows_scanned": 14,
+          "window_count": 1,
+          "candidate_titles": [],
+          "windows": [
+            {
+              "title": "Wireshark 5.0.0 x64 Setup",
+              "process_id": 15992,
+              "component_count": 13,
+              "component_limit_reached": false,
+              "text_by_type": {
+                "Window": [
+                  "Wireshark 5.0.0 x64 Setup"
+                ],
+                "Button": [
+                  "Next >",
+                  "Cancel",
+                  "Minimize",
+                  "Maximize",
+                  "Close"
+                ],
+                "Text": [
+                  "Wireshark® Installer",
+                  "Welcome to Wireshark 5.0.0 x64 Setup",
+                  "This wizard will guide you through the installation of Wireshark. Before starting the installation, make sure Wireshark is not running. Click 'Next' to continue."
+                ],
+                "TitleBar value": [
+                  "Wireshark 5.0.0 x64 Setup"
+                ],
+                "MenuBar": [
+                  "System"
+                ],
+                "MenuItem": [
+                  "System"
+                ]
+              },
+              "component_tree": {
+                "type": "Window",
+                "name": "Wireshark 5.0.0 x64 Setup",
+                "text": "Wireshark 5.0.0 x64 Setup",
+                "value": "",
+                "selection_state": null,
+                "automation_id": "",
+                "class_name": "#32770",
+                "bounds": {
+                  "left": 1028,
+                  "top": 501,
+                  "right": 1531,
+                  "bottom": 891,
+                  "width": 503,
+                  "height": 390
+                },
+                "visible": true,
+                "enabled": true,
+                "has_keyboard_focus": false,
+                "children": [
+                  {
+                    "type": "Button",
+                    "name": "Next >",
+                    "text": "Next >",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1",
+                    "class_name": "Button",
+                    "bounds": {
+                      "left": 1355,
+                      "top": 854,
+                      "right": 1430,
+                      "bottom": 877,
+                      "width": 75,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Button",
+                    "name": "Cancel",
+                    "text": "Cancel",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "2",
+                    "class_name": "Button",
+                    "bounds": {
+                      "left": 1441,
+                      "top": 854,
+                      "right": 1516,
+                      "bottom": 877,
+                      "width": 75,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Wireshark® Installer",
+                    "text": "Wireshark® Installer",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1034",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1031,
+                      "top": 527,
+                      "right": 1529,
+                      "bottom": 584,
+                      "width": 498,
+                      "height": 57
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Image",
+                    "name": "",
+                    "text": "",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1200",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1031,
+                      "top": 527,
+                      "right": 1195,
+                      "bottom": 841,
+                      "width": 164,
+                      "height": 314
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "Welcome to Wireshark 5.0.0 x64 Setup",
+                    "text": "Welcome to Wireshark 5.0.0 x64 Setup",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1201",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1211,
+                      "top": 543,
+                      "right": 1504,
+                      "bottom": 605,
+                      "width": 293,
+                      "height": 62
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "Text",
+                    "name": "This wizard will guide you through the installation of Wireshark. Before starting the installation, make sure Wireshark is not running. Click 'Next' to continue.",
+                    "text": "This wizard will guide you through the installation of Wireshark. Before starting the installation, make sure Wireshark is not running. Click 'Next' to continue.",
+                    "value": "",
+                    "selection_state": null,
+                    "automation_id": "1202",
+                    "class_name": "Static",
+                    "bounds": {
+                      "left": 1211,
+                      "top": 616,
+                      "right": 1504,
+                      "bottom": 827,
+                      "width": 293,
+                      "height": 211
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": []
+                  },
+                  {
+                    "type": "TitleBar",
+                    "name": "",
+                    "text": "",
+                    "value": "Wireshark 5.0.0 x64 Setup",
+                    "selection_state": null,
+                    "automation_id": "",
+                    "class_name": "",
+                    "bounds": {
+                      "left": 1047,
+                      "top": 504,
+                      "right": 1528,
+                      "bottom": 527,
+                      "width": 481,
+                      "height": 23
+                    },
+                    "visible": true,
+                    "enabled": true,
+                    "has_keyboard_focus": false,
+                    "children": [
+                      {
+                        "type": "MenuBar",
+                        "name": "System",
+                        "text": "System",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "MenuBar",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1036,
+                          "top": 509,
+                          "right": 1058,
+                          "bottom": 531,
+                          "width": 22,
+                          "height": 22
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "has_keyboard_focus": false,
+                        "children": [
+                          {
+                            "type": "MenuItem",
+                            "name": "System",
+                            "text": "System",
+                            "value": "",
+                            "selection_state": null,
+                            "automation_id": "",
+                            "class_name": "",
+                            "bounds": {
+                              "left": 1036,
+                              "top": 509,
+                              "right": 1058,
+                              "bottom": 531,
+                              "width": 22,
+                              "height": 22
+                            },
+                            "visible": true,
+                            "enabled": true,
+                            "has_keyboard_focus": false,
+                            "children": []
+                          }
+                        ]
+                      },
+                      {
+                        "type": "Button",
+                        "name": "Minimize",
+                        "text": "Minimize",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1389,
+                          "top": 502,
+                          "right": 1436,
+                          "bottom": 527,
+                          "width": 47,
+                          "height": 25
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "has_keyboard_focus": false,
+                        "children": []
+                      },
+                      {
+                        "type": "Button",
+                        "name": "Maximize",
+                        "text": "Maximize",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1436,
+                          "top": 502,
+                          "right": 1482,
+                          "bottom": 527,
+                          "width": 46,
+                          "height": 25
+                        },
+                        "visible": true,
+                        "enabled": false,
+                        "has_keyboard_focus": false,
+                        "children": []
+                      },
+                      {
+                        "type": "Button",
+                        "name": "Close",
+                        "text": "Close",
+                        "value": "",
+                        "selection_state": null,
+                        "automation_id": "",
+                        "class_name": "",
+                        "bounds": {
+                          "left": 1482,
+                          "top": 502,
+                          "right": 1529,
+                          "bottom": 527,
+                          "width": 47,
+                          "height": 25
+                        },
+                        "visible": true,
+                        "enabled": true,
+                        "has_keyboard_focus": false,
+                        "children": []
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
     }
   ]
 }
