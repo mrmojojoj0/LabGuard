@@ -58,30 +58,65 @@ from labguard_client.features.files.delivery import receive_file_delivery
 from labguard_client.features.network.events import WfpEventReader
 
 
-def _remap_edit_control_id(original_snapshot: dict, current_snapshot: dict,
-                           control_id: str) -> str:
-    original_edits = [
-        item for item in interactive_controls(
-            original_snapshot.get("component_tree"))
-        if item["control_type"] == "Edit"
-    ]
-    current_edits = [
-        item for item in interactive_controls(
-            current_snapshot.get("component_tree"))
-        if item["control_type"] == "Edit"
-    ]
-    original_positions = [
-        index for index, item in enumerate(original_edits)
-        if item["control_id"] == control_id
-    ]
-    if (len(original_positions) != 1
-            or len(original_edits) != len(current_edits)):
+def _remap_pending_control_id(original_snapshot: dict, current_snapshot: dict,
+                              control_id: str) -> str:
+    original_controls = interactive_controls(original_snapshot.get("component_tree"))
+    current_controls = interactive_controls(current_snapshot.get("component_tree"))
+    original_matches = [item for item in original_controls if item["control_id"] == control_id]
+    if len(original_matches) != 1:
         raise GuiAutomationError("interaction_sequence_interrupted")
 
-    current_edit = current_edits[original_positions[0]]
-    if current_edit["current_state"] != "enabled":
+    original_control = original_matches[0]
+    control_type = original_control["control_type"]
+    if control_type == "Edit":
+        original_group = [item for item in original_controls
+                          if item["control_type"] == control_type]
+        current_group = [item for item in current_controls
+                         if item["control_type"] == control_type]
+    else:
+        original_group = [
+            item for item in original_controls
+            if item["control_type"] == control_type and item["text"] == original_control["text"]
+        ]
+        current_group = [
+            item for item in current_controls
+            if item["control_type"] == control_type and item["text"] == original_control["text"]
+        ]
+    original_positions = [
+        index for index, item in enumerate(original_group)
+        if item["control_id"] == control_id
+    ]
+    if len(original_positions) != 1 or len(original_group) != len(current_group):
         raise GuiAutomationError("interaction_sequence_interrupted")
-    return current_edit["control_id"]
+
+    current_control = current_group[original_positions[0]]
+    if (control_type in {"Edit", "Button"}
+            and current_control["current_state"] != "enabled"):
+        raise GuiAutomationError("interaction_sequence_interrupted")
+    return current_control["control_id"]
+
+
+def _remap_pending_actions(original_snapshot: dict, current_snapshot: dict,
+                           pending_actions: list[dict],
+                           original_control_ids: dict[int, str]) -> None:
+    if (current_snapshot.get("title") != original_snapshot.get("title")
+            or current_snapshot.get("process_id") != original_snapshot.get("process_id")):
+        raise GuiAutomationError("interaction_sequence_interrupted")
+
+    for action in pending_actions:
+        action["control_id"] = _remap_pending_control_id(
+            original_snapshot, current_snapshot,
+            original_control_ids[action["sequence"]],
+        )
+
+    current_controls = interactive_controls(current_snapshot.get("component_tree"))
+    live_positions = {
+        item["control_id"]: position
+        for position, item in enumerate(current_controls)
+    }
+    pending_positions = [live_positions.get(item["control_id"], -1) for item in pending_actions]
+    if (-1 in pending_positions or pending_positions != sorted(pending_positions)):
+        raise GuiAutomationError("interaction_sequence_interrupted")
 
 
 class AgentClient:
@@ -1437,11 +1472,16 @@ class AgentClient:
                     if item["control_type"] not in {"Edit", "Button"}
                 ]
                 execution_actions = text_actions + state_actions + button_clicks
+                original_control_ids = {
+                    item["sequence"]: item["control_id"] for item in execution_actions
+                }
 
                 await transition(AutomationState.EXECUTING_INTERACTIONS, f"source={source}")
                 current = captured
+                transition_baseline_signature = captured.signature
                 for index, action in enumerate(execution_actions):
                     action_signature = current.signature
+                    transition_baseline_signature = action_signature
                     if action["control_type"] == "Edit":
                         logger.info(
                             "Applying GUI text field action sequence=%s control=%s",
@@ -1468,22 +1508,10 @@ class AgentClient:
                             executor, gui_session, process_id, activity.processes)
                         if current is None:
                             raise GuiAutomationError("interaction_sequence_interrupted")
-                        if current.signature != captured.signature:
-                            raise GuiAutomationError("interaction_sequence_interrupted")
-                        live_controls = interactive_controls(
-                            current.snapshot.get("component_tree"))
-                        for pending_action in remaining_actions:
-                            if pending_action["control_type"] == "Edit":
-                                pending_action["control_id"] = _remap_edit_control_id(
-                                    captured.snapshot, current.snapshot,
-                                    pending_action["control_id"],
-                                )
-                            matches = [item for item in live_controls
-                                       if item["control_id"] == pending_action["control_id"]]
-                            if (len(matches) != 1
-                                    or matches[0]["control_type"] != pending_action["control_type"]
-                                    or matches[0]["text"] != pending_action["text"]):
-                                raise GuiAutomationError("interaction_sequence_interrupted")
+                        _remap_pending_actions(
+                            captured.snapshot, current.snapshot,
+                            remaining_actions, original_control_ids,
+                        )
                     elif changed:
                         await asyncio.sleep(CLICK_ACTION_DELAY)
                         current = await capture(
@@ -1523,14 +1551,12 @@ class AgentClient:
                         if execution_actions[index + 1:]:
                             raise GuiAutomationError("interaction_sequence_interrupted")
                         break
-                    if (current.signature != captured.signature
-                            and execution_actions[index + 1:]):
-                        raise GuiAutomationError("interaction_sequence_interrupted")
                     saw_completion_text = saw_completion_text or completion_text(current.snapshot)
 
                 after_signature = current.signature if current is not None else ""
                 if not validate_postcondition(
-                    captured.signature, after_signature, response["expected_transition"]):
+                    transition_baseline_signature, after_signature,
+                    response["expected_transition"]):
                     raise GuiAutomationError("expected_transition_not_observed")
                 await transition(AutomationState.VALIDATING, f"signature={after_signature or 'closed'}")
                 await report_action_result(

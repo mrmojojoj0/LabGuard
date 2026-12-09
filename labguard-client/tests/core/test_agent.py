@@ -11,8 +11,13 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 sys.path.insert(0, str(Path(__file__).parents[2] / "src"))
-from labguard_client.agent import AgentClient, _remap_edit_control_id
+from labguard_client.agent import (
+    AgentClient,
+    _remap_pending_actions,
+    _remap_pending_control_id,
+)
 from labguard_client.core.identity import DeviceIdentity
+from labguard_client.features.software.gui_automation import create_ui_signature
 
 
 def test_compact_gui_snapshot_keeps_all_edit_values():
@@ -54,7 +59,7 @@ def test_compact_gui_snapshot_keeps_all_edit_values():
     assert all("is_password" not in edit for edit in edits)
 
 
-def test_remap_edit_control_id_survives_tree_index_shifts():
+def test_remap_pending_edit_control_id_survives_tree_index_shifts():
     original = {
         "component_tree": {
             "type": "Window",
@@ -77,7 +82,52 @@ def test_remap_edit_control_id_survives_tree_index_shifts():
         },
     }
 
-    assert _remap_edit_control_id(original, current, "root/2") == "root/3"
+    assert _remap_pending_control_id(original, current, "root/2") == "root/3"
+
+
+def test_remap_pending_button_after_dynamic_text_changes_and_tree_shifts():
+    original = {
+        "title": "Setup",
+        "process_id": 42,
+        "component_tree": {
+            "type": "Window",
+            "name": "Setup",
+            "children": [
+                {"control_id": "root/0", "type": "Text", "text": "Enter account details"},
+                {"control_id": "root/1", "type": "Edit", "enabled": True},
+                {"control_id": "root/2", "type": "Edit", "enabled": True},
+                {"control_id": "root/3", "type": "Button", "text": "Next >", "enabled": True},
+            ],
+        },
+    }
+    current = {
+        "title": "Setup",
+        "process_id": 42,
+        "component_tree": {
+            "type": "Window",
+            "name": "Setup",
+            "children": [
+                {"control_id": "root/0", "type": "Text", "text": "Account name accepted"},
+                {"control_id": "root/1", "type": "Edit", "enabled": True},
+                {"control_id": "root/2", "type": "Text", "text": "Ready to continue"},
+                {"control_id": "root/3", "type": "Edit", "enabled": True},
+                {"control_id": "root/4", "type": "Button", "text": "Next >", "enabled": True},
+            ],
+        },
+    }
+
+    assert create_ui_signature("Setup", {}, original["component_tree"]) != (
+        create_ui_signature("Setup", {}, current["component_tree"])
+    )
+    pending_actions = [
+        {"sequence": 2, "control_id": "root/2"},
+        {"sequence": 3, "control_id": "root/3"},
+    ]
+    _remap_pending_actions(
+        original, current, pending_actions,
+        {2: "root/2", 3: "root/3"},
+    )
+    assert [action["control_id"] for action in pending_actions] == ["root/3", "root/4"]
 
 
 def test_identity_persists_key_and_sequence_with_dpapi_adapter(tmp_path, monkeypatch):
