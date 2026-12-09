@@ -107,6 +107,73 @@ def test_keyboard_fallback_focuses_and_verifies_consecutive_text_fields(monkeypa
     assert second.value == "second value"
 
 
+def test_password_field_uses_keyboard_when_programmatic_writes_are_unverifiable(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    keyboard_state = SimpleNamespace(active=None)
+    calls = {"set_value": 0, "send_message": 0}
+
+    class Keyboard:
+        @staticmethod
+        def send_keys(keys, **_kwargs):
+            if keys == "^a":
+                keyboard_state.active.value = ""
+
+        @staticmethod
+        def KeyAction(character):
+            class Action:
+                def run(self):
+                    keyboard_state.active.value += character
+
+            return Action()
+
+    monkeypatch.setitem(sys.modules, "pywinauto", SimpleNamespace(keyboard=Keyboard))
+    monkeypatch.setitem(sys.modules, "win32con", SimpleNamespace(
+        GWL_STYLE=-16, ES_PASSWORD=0x20, WM_SETTEXT=12,
+    ))
+    monkeypatch.setitem(sys.modules, "win32gui", SimpleNamespace(
+        GetClassName=lambda _handle: "Edit",
+        GetWindowLong=lambda _handle, _index: 0x20,
+        IsWindow=lambda _handle: True,
+        SendMessage=lambda *_args: calls.update(send_message=calls["send_message"] + 1),
+    ))
+
+    class PasswordControl:
+        element_info = SimpleNamespace(is_password=True)
+        handle = 123
+
+        def __init__(self):
+            self.value = ""
+            self.iface_value = SimpleNamespace(SetValue=self.set_value)
+
+        def is_enabled(self):
+            return True
+
+        def get_value(self):
+            return None
+
+        def set_value(self, _value):
+            calls["set_value"] += 1
+
+        def set_focus(self):
+            keyboard_state.active = self
+
+        def has_keyboard_focus(self):
+            return keyboard_state.active is self
+
+    control = PasswordControl()
+    assert gui.apply_interaction_action({
+        "action": "set_text",
+        "control_type": "Edit",
+        "control_id": "root/0",
+        "text_value": "example-password",
+    }, control)
+
+    assert control.value == "example-password"
+    assert calls == {"set_value": 0, "send_message": 0}
+
+
 def _snapshot(checkbox_state="unchecked", button_enabled=True):
     return {
         "component_tree": {

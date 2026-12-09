@@ -1,3 +1,4 @@
+import json
 from uuid import uuid4
 
 import pytest
@@ -8,6 +9,7 @@ from labguard_server.features.software.gui_interactions import (
     _compact_gui_action_sequence,
     _valid_cached_response,
     _validate_decision,
+    gui_log_json,
 )
 
 
@@ -60,6 +62,25 @@ def _decision(actions, *, expected_transition=True):
         expected_transition=expected_transition,
         status="approved",
     )
+
+
+def test_gui_log_json_preserves_edit_and_typed_values():
+    payload = {
+        "snapshot": {
+            "component_tree": {
+                "children": [
+                    {"type": "Edit", "value": r"C:\Apps\LabGuard"},
+                ],
+            },
+        },
+        "decision": {
+            "interaction_sequence": [
+                {"control_type": "Edit", "text_value": "installer-input"},
+            ],
+        },
+    }
+
+    assert json.loads(gui_log_json(payload)) == payload
 
 
 def test_human_decision_accepts_selected_controls_only_in_capture_order():

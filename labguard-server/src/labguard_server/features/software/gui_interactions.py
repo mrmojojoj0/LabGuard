@@ -40,33 +40,9 @@ _CACHE_VERSION_RE = re.compile(r"\b(?:v)?\d+(?:\.\d+){1,3}(?:[-+][a-z0-9.-]+)?\b
 _CACHE_DATE_RE = re.compile(r"\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b")
 
 
-def _gui_log_safe_content(value: object, *, inside_edit: bool = False) -> object:
-    """Copy a GUI payload into a log-safe form without typed input values."""
-    if isinstance(value, dict):
-        inside_edit = inside_edit or str(value.get("type") or "").casefold() == "edit"
-        safe: dict[str, object] = {}
-        for key, item in value.items():
-            if key == "text_value":
-                safe[key] = "<redacted>"
-            elif inside_edit and key in {"name", "text", "value"}:
-                safe[key] = "<redacted>"
-            else:
-                safe[key] = _gui_log_safe_content(item, inside_edit=inside_edit)
-        return safe
-    if isinstance(value, list):
-        return [_gui_log_safe_content(item, inside_edit=inside_edit) for item in value]
-    if isinstance(value, tuple):
-        return [_gui_log_safe_content(item, inside_edit=inside_edit) for item in value]
-    return value
-
-
-def gui_log_safe_content(value: object) -> object:
-    return _gui_log_safe_content(value)
-
-
 def gui_log_json(value: object) -> str:
-    """Serialize structured GUI content consistently for server logs."""
-    return json.dumps(gui_log_safe_content(value), sort_keys=True,
+    """Serialize structured GUI content for server logs."""
+    return json.dumps(value, sort_keys=True,
                       separators=(",", ":"), ensure_ascii=True, default=str)
 
 

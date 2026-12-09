@@ -1157,29 +1157,28 @@ def apply_interaction_action(action: dict[str, Any], control: Any,
         if (not isinstance(text_value, str) or len(text_value) > 2048
                 or "\x00" in text_value):
             raise GuiAutomationError("invalid_edit_text")
-        value_may_be_unreadable = _password_state(control) is not False
+        password_state = _password_state(control)
         errors: list[Exception] = []
 
-        def accepted() -> bool:
-            matches = _edit_text_matches(control, text_value)
-            return value_may_be_unreadable or matches is None or matches
-
         try:
-            try:
-                set_value = getattr(
-                    getattr(control, "iface_value", None), "SetValue", None)
-                if callable(set_value):
-                    set_value(text_value)
-                    if accepted():
-                        return True
-            except Exception as exc:
-                errors.append(exc)
+            if password_state is not True:
+                try:
+                    set_value = getattr(
+                        getattr(control, "iface_value", None), "SetValue", None)
+                    if callable(set_value):
+                        set_value(text_value)
+                        if _edit_text_matches(control, text_value) is True:
+                            return True
+                except Exception as exc:
+                    errors.append(exc)
 
-            if _set_edit_text_via_native_message(control, text_value) and accepted():
-                return True
+                if (_set_edit_text_via_native_message(control, text_value)
+                        and _edit_text_matches(control, text_value) is True):
+                    return True
 
             _set_edit_text_via_keyboard(control, window, text_value)
-            if accepted():
+            matches = _edit_text_matches(control, text_value)
+            if matches is True or matches is None or password_state is True:
                 return True
             raise GuiAutomationError("edit_text_verification_failed")
         except GuiAutomationError:
