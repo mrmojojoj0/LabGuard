@@ -57,6 +57,32 @@ from labguard_client.features.files.delivery import receive_file_delivery
 from labguard_client.features.network.events import WfpEventReader
 
 
+def _remap_edit_control_id(original_snapshot: dict, current_snapshot: dict,
+                           control_id: str) -> str:
+    original_edits = [
+        item for item in interactive_controls(
+            original_snapshot.get("component_tree"))
+        if item["control_type"] == "Edit"
+    ]
+    current_edits = [
+        item for item in interactive_controls(
+            current_snapshot.get("component_tree"))
+        if item["control_type"] == "Edit"
+    ]
+    original_positions = [
+        index for index, item in enumerate(original_edits)
+        if item["control_id"] == control_id
+    ]
+    if (len(original_positions) != 1
+            or len(original_edits) != len(current_edits)):
+        raise GuiAutomationError("interaction_sequence_interrupted")
+
+    current_edit = current_edits[original_positions[0]]
+    if current_edit["current_state"] != "enabled":
+        raise GuiAutomationError("interaction_sequence_interrupted")
+    return current_edit["control_id"]
+
+
 class AgentClient:
     def __init__(self, server_url: str, identity: DeviceIdentity, *, agent_version: str = "0.1.0",
                  heartbeat_interval: float = 10.0, telemetry_interval_seconds: float = 10.0,
@@ -1386,6 +1412,11 @@ class AgentClient:
                         live_controls = interactive_controls(
                             current.snapshot.get("component_tree"))
                         for pending_action in remaining_actions:
+                            if pending_action["control_type"] == "Edit":
+                                pending_action["control_id"] = _remap_edit_control_id(
+                                    captured.snapshot, current.snapshot,
+                                    pending_action["control_id"],
+                                )
                             matches = [item for item in live_controls
                                        if item["control_id"] == pending_action["control_id"]]
                             if (len(matches) != 1

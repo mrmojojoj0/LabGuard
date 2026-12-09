@@ -11,7 +11,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 sys.path.insert(0, str(Path(__file__).parents[2] / "src"))
-from labguard_client.agent import AgentClient
+from labguard_client.agent import AgentClient, _remap_edit_control_id
 from labguard_client.core.identity import DeviceIdentity
 
 
@@ -52,6 +52,32 @@ def test_compact_gui_snapshot_keeps_all_edit_values():
         "unclassified",
     ]
     assert all("is_password" not in edit for edit in edits)
+
+
+def test_remap_edit_control_id_survives_tree_index_shifts():
+    original = {
+        "component_tree": {
+            "type": "Window",
+            "children": [
+                {"control_id": "root/0", "type": "Text", "children": []},
+                {"control_id": "root/1", "type": "Edit", "enabled": True, "children": []},
+                {"control_id": "root/2", "type": "Edit", "enabled": True, "children": []},
+            ],
+        },
+    }
+    current = {
+        "component_tree": {
+            "type": "Window",
+            "children": [
+                {"control_id": "root/0", "type": "Text", "children": []},
+                {"control_id": "root/1", "type": "Text", "children": []},
+                {"control_id": "root/2", "type": "Edit", "enabled": True, "children": []},
+                {"control_id": "root/3", "type": "Edit", "enabled": True, "children": []},
+            ],
+        },
+    }
+
+    assert _remap_edit_control_id(original, current, "root/2") == "root/3"
 
 
 def test_identity_persists_key_and_sequence_with_dpapi_adapter(tmp_path, monkeypatch):

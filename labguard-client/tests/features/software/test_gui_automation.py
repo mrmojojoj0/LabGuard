@@ -107,7 +107,7 @@ def test_keyboard_fallback_focuses_and_verifies_consecutive_text_fields(monkeypa
     assert second.value == "second value"
 
 
-def test_password_field_uses_keyboard_when_programmatic_writes_are_unverifiable(monkeypatch):
+def test_password_fields_use_keyboard_when_programmatic_writes_are_unverifiable(monkeypatch):
     import sys
     from types import SimpleNamespace
 
@@ -162,15 +162,21 @@ def test_password_field_uses_keyboard_when_programmatic_writes_are_unverifiable(
         def has_keyboard_focus(self):
             return keyboard_state.active is self
 
-    control = PasswordControl()
-    assert gui.apply_interaction_action({
-        "action": "set_text",
-        "control_type": "Edit",
-        "control_id": "root/0",
-        "text_value": "example-password",
-    }, control)
+    first = PasswordControl()
+    second = PasswordControl()
+    for control_id, control, value in (
+        ("root/0", first, "first-password"),
+        ("root/1", second, "second-password"),
+    ):
+        assert gui.apply_interaction_action({
+            "action": "set_text",
+            "control_type": "Edit",
+            "control_id": control_id,
+            "text_value": value,
+        }, control)
 
-    assert control.value == "example-password"
+    assert first.value == "first-password"
+    assert second.value == "second-password"
     assert calls == {"set_value": 0, "send_message": 0}
 
 
