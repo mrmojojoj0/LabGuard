@@ -22,6 +22,7 @@ from labguard_server.core.schemas import GuiObservationIn, GuiActionResultIn
 from labguard_server.features.software.jobs import (dispatch_pending_software_jobs, record_software_job_event,
                                            software_job_allows_inventory)
 from labguard_server.features.software.gui_interactions import (
+    gui_log_json,
     handle_observation as handle_gui_observation,
     record_action_result as record_gui_action_result,
 )
@@ -228,6 +229,10 @@ async def send_gui_action(application, device_id: UUID, payload: dict) -> bool:
         return False
     try:
         await _send(websocket, device_id, "server.gui.action", payload)
+        logging.getLogger("labguard_server.api.websocket").info(
+            "GUI action sent device_id=%s content=%s",
+            device_id, gui_log_json(payload),
+        )
         return True
     except (RuntimeError, WebSocketDisconnect):
         return False
@@ -710,9 +715,15 @@ async def agent_session(websocket: WebSocket):
                             "job_id": str(observation.job_id),
                             "request_id": gui_action.get("request_id"),
                         })
-                    await _send(websocket, device_id, "server.ack", {
+                    response_payload = {
                         "event_id": str(event.event_id), "accepted": True,
-                        "gui_action": gui_action})
+                        "gui_action": gui_action}
+                    await _send(websocket, device_id, "server.ack", response_payload)
+                    logging.getLogger("labguard_server.api.websocket").info(
+                        "GUI observation response sent device_id=%s job_id=%s capture_id=%s content=%s",
+                        device_id, observation.job_id, observation.capture_id,
+                        gui_log_json(response_payload),
+                    )
                 except HTTPException as exc:
                     await _send(websocket, device_id, "server.ack", {
                         "event_id": str(event.event_id), "accepted": False,

@@ -61,6 +61,51 @@ function componentLabel(component: GuiComponent): string {
   return component.text?.trim() || component.name?.trim() || component.value?.trim() || "";
 }
 
+function compareSourcePosition(left: GuiComponent, right: GuiComponent): number {
+  const a = left.bounds;
+  const b = right.bounds;
+  if (!a || !b || typeof a.top !== "number" || typeof b.top !== "number") return 0;
+  return (a.top - b.top) || ((a.left ?? 0) - (b.left ?? 0));
+}
+
+function editFieldLabel(component: GuiComponent, entries: GuiEntry[], index: number): string {
+  const field = component.bounds;
+  if (field && typeof field.left === "number" && typeof field.top === "number") {
+    const fieldRight = field.right ?? field.left + (field.width ?? 0);
+    const fieldBottom = field.bottom ?? field.top + (field.height ?? 0);
+    const fieldCenterY = (field.top + fieldBottom) / 2;
+    const fieldCenterX = (field.left + fieldRight) / 2;
+    const candidates = entries.flatMap(({ component: candidate }) => {
+      const label = candidate.type === "Text" ? componentLabel(candidate) : "";
+      const bounds = candidate.bounds;
+      if (!label || !bounds || typeof bounds.left !== "number" || typeof bounds.top !== "number") return [];
+      const right = bounds.right ?? bounds.left + (bounds.width ?? 0);
+      const bottom = bounds.bottom ?? bounds.top + (bounds.height ?? 0);
+      const centerY = (bounds.top + bottom) / 2;
+      const centerX = (bounds.left + right) / 2;
+      const horizontalGap = field.left - right;
+      const verticalDistance = Math.abs(fieldCenterY - centerY);
+      if (horizontalGap >= -12 && horizontalGap <= 240
+        && verticalDistance <= Math.max(18, (field.height ?? 0) * 1.25)) {
+        return [{ label, score: Math.max(0, horizontalGap) + verticalDistance * 4 }];
+      }
+      const verticalGap = field.top - bottom;
+      const horizontalOverlap = Math.min(fieldRight, right) - Math.max(field.left, bounds.left);
+      if (verticalGap >= -4 && verticalGap <= 36 && horizontalOverlap > 0) {
+        return [{ label, score: 240 + Math.max(0, verticalGap) + Math.abs(fieldCenterX - centerX) }];
+      }
+      return [];
+    });
+    candidates.sort((a, b) => a.score - b.score);
+    if (candidates[0]) return candidates[0].label;
+  }
+  return component.automation_id || (component.is_password === true
+    ? `Password field ${index + 1}`
+    : component.is_password === false
+      ? `Text field ${index + 1}`
+      : `Protected text field ${index + 1}`);
+}
+
 function windowActionFor(label: string): GuiControl["window_action"] {
   const normalized = label.trim().toLowerCase();
   if (/\bminimi[sz]e\b/.test(normalized)) return "minimize";
@@ -253,7 +298,9 @@ function InstallerRequestWindow({
   const description = contentTexts[1] || `Captured ${operationLabel} screen preview.`;
   const detailTexts = contentTexts.slice(2);
   const docs = visibleEntries.filter(({ component }) => component.type === "Document");
-  const edits = visibleEntries.filter(({ component }) => component.type === "Edit");
+  const edits = visibleEntries
+    .filter(({ component }) => component.type === "Edit")
+    .sort((left, right) => compareSourcePosition(left.component, right.component));
   const combos = visibleEntries.filter(({ component }) => component.type === "ComboBox");
   const listItems = visibleEntries
     .filter(({ component }) => ["ListItem", "TreeItem", "TabItem"].includes(component.type ?? ""));
@@ -335,11 +382,7 @@ function InstallerRequestWindow({
 
               {edits.map(({ component }, index) => (
                 <label className="block text-[12px] font-semibold text-[#a7b6c7]" key={`edit-${index}`}>
-                  {component.automation_id || (component.is_password === true
-                    ? `Password field ${index + 1}`
-                    : component.is_password === false
-                      ? `Text field ${index + 1}`
-                      : `Protected text field ${index + 1}`)}
+                  {editFieldLabel(component, visibleEntries, index)}
                   <input
                     className="mt-1 block h-9 w-full rounded border border-[#40546a] bg-[#111b28] px-2.5 text-[12px] font-normal text-[#e7eef7]"
                     type={component.is_password === false ? "text" : "password"}

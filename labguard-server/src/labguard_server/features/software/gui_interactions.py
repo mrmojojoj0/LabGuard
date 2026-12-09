@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 from datetime import timedelta, timezone
 from uuid import UUID, uuid4
@@ -28,6 +29,7 @@ from labguard_server.core.schemas import (
 )
 
 REQUEST_TTL = timedelta(minutes=10)
+logger = logging.getLogger("labguard_server.software.gui_interactions")
 _INTERACTIVE_TYPES = {"button", "checkbox", "radiobutton", "edit"}
 _INSTALLER_IDENTITY_KEYS = (
     "operation", "package_id", "display_name", "publisher", "version",
@@ -36,6 +38,32 @@ _INSTALLER_IDENTITY_KEYS = (
 )
 _CACHE_VERSION_RE = re.compile(r"\b(?:v)?\d+(?:\.\d+){1,3}(?:[-+][a-z0-9.-]+)?\b", re.I)
 _CACHE_DATE_RE = re.compile(r"\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b")
+
+
+def gui_log_safe_content(value: object) -> object:
+    """Copy a GUI payload into a log-safe form without typed input values."""
+    if isinstance(value, dict):
+        is_edit = str(value.get("type") or "").casefold() == "edit"
+        safe: dict[str, object] = {}
+        for key, item in value.items():
+            if key == "text_value":
+                safe[key] = "<redacted>"
+            elif is_edit and key in {"name", "text", "value"}:
+                safe[key] = "<redacted>"
+            else:
+                safe[key] = gui_log_safe_content(item)
+        return safe
+    if isinstance(value, list):
+        return [gui_log_safe_content(item) for item in value]
+    if isinstance(value, tuple):
+        return [gui_log_safe_content(item) for item in value]
+    return value
+
+
+def gui_log_json(value: object) -> str:
+    """Serialize structured GUI content consistently for server logs."""
+    return json.dumps(gui_log_safe_content(value), sort_keys=True,
+                      separators=(",", ":"), ensure_ascii=True, default=str)
 
 
 def _read_json(value: str | None) -> dict:
@@ -171,7 +199,7 @@ def _gui_signature_heading(component_tree: dict, title: str) -> str:
     return next((item for item in candidates if counts[item] == 1), candidates[0])
 
 
-def gui_ui_fingerprint(identity: dict, snapshot: dict) -> str:
+def gui_ui_fingerprint(identity: dict, snapshot: dict, *, log_context: dict | None = None) -> str:
     """Compute the server-owned identity for an installer UI page."""
     component_tree = snapshot.get("component_tree")
     if not isinstance(component_tree, dict):
@@ -200,7 +228,13 @@ def gui_ui_fingerprint(identity: dict, snapshot: dict) -> str:
         "controls": _gui_signature_controls(component_tree),
     }
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+    fingerprint = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+    if log_context is not None:
+        logger.info(
+            "GUI fingerprint computed context=%s content_used_for_hash=%s sha256=%s",
+            gui_log_json(log_context), encoded, fingerprint,
+        )
+    return fingerprint
 
 
 def _compatible_cached_action(
@@ -460,7 +494,21 @@ def handle_observation(db: Session, device_id: UUID,
             "uninstaller_type": target["uninstaller_type"],
         })
 
-    fingerprint = gui_ui_fingerprint(identity, observation.snapshot)
+    log_context = {
+        "device_id": str(device_id),
+        "job_id": str(observation.job_id),
+        "session_id": str(observation.session_id),
+        "capture_id": observation.capture_id,
+        "reason": observation.reason,
+    }
+    received_content = {
+        **log_context,
+        "installer_identity": identity,
+        "snapshot": observation.snapshot,
+    }
+    logger.info("GUI observation received content=%s", gui_log_json(received_content))
+    fingerprint = gui_ui_fingerprint(
+        identity, observation.snapshot, log_context=log_context)
 
     context = {
         "ui_signature": fingerprint,

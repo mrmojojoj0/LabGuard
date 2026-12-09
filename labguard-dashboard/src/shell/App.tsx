@@ -281,7 +281,7 @@ function Shell({ children }: { children: ReactNode }) {
                 value={deviceSearch}
                 onChange={(event) => setDeviceSearch(event.target.value)}
               />
-              <kbd className="text-[12px] text-[var(--color-muted)] max-[720px]:hidden">
+              <kbd className="text-[12px] text-[var(--color-muted)] min-w-[30px] font-bold max-[720px]:hidden" >
                 ⌘ K
               </kbd>
             </form>

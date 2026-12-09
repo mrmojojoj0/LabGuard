@@ -244,8 +244,9 @@ class _WorkerState:
             action = params.get("action")
             if not isinstance(action, dict):
                 raise GuiAutomationError("interaction_action_invalid")
+            window = self.captured.controls.get("root")
             return {"changed": apply_interaction_action(
-                action, self._interaction_control(action))}
+                action, self._interaction_control(action), window)}
         if method == "mouse_fallback":
             if (self.captured is None
                     or params.get("signature") != self.captured.signature):

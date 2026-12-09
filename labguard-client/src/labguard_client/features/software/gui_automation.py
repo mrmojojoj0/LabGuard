@@ -957,7 +957,69 @@ def _read_current_selection(control: Any, control_type: str) -> str:
     return _selection_state(control, control_type) or "unknown"
 
 
-def apply_interaction_action(action: dict[str, Any], control: Any) -> bool:
+def _read_edit_text(control: Any) -> str | None:
+    try:
+        getter = getattr(control, "get_value", None)
+        observed = getter() if callable(getter) else None
+    except Exception:
+        observed = None
+    if observed is None:
+        try:
+            observed = control.iface_value.CurrentValue
+        except Exception:
+            return None
+    return str(observed)
+
+
+def _edit_text_matches(control: Any, text_value: str) -> bool | None:
+    observed = _read_edit_text(control)
+    return None if observed is None else observed == text_value
+
+
+def _set_edit_text_via_native_message(control: Any, text_value: str) -> bool:
+    try:
+        import win32con
+        import win32gui
+
+        handle = int(control.handle)
+        if not handle or not win32gui.IsWindow(handle):
+            return False
+        return bool(win32gui.SendMessage(
+            handle, win32con.WM_SETTEXT, 0, text_value))
+    except Exception:
+        return False
+
+
+def _set_edit_text_via_keyboard(control: Any, window: Any, text_value: str) -> None:
+    if window is not None:
+        try:
+            if window.is_minimized():
+                window.restore()
+            window.set_focus()
+        except Exception:
+            # The edit control's own focus method may still activate its window.
+            pass
+    try:
+        control.set_focus()
+    except Exception as exc:
+        raise GuiAutomationError("edit_text_focus_failed") from exc
+
+    # Use Unicode SendInput events instead of parsing text as a key sequence;
+    # characters such as ^, %, +, braces, and non-ASCII passwords stay literal.
+    try:
+        from pywinauto import keyboard
+
+        keyboard.send_keys("^a", pause=0, turn_off_numlock=False)
+        encoded = text_value.encode("utf-16-le", "surrogatepass")
+        for offset in range(0, len(encoded), 2):
+            code_unit = encoded[offset] | (encoded[offset + 1] << 8)
+            keyboard.KeyAction(chr(code_unit)).run()
+    except Exception as exc:
+        raise GuiAutomationError("edit_text_keyboard_failed") from exc
+
+
+def apply_interaction_action(action: dict[str, Any], control: Any,
+                             window: Any = None) -> bool:
     """Apply one validated action; return whether a UI mutation was performed."""
     action_name = action["action"]
     if action_name == "none":
@@ -1033,52 +1095,39 @@ def apply_interaction_action(action: dict[str, Any], control: Any) -> bool:
         if (not isinstance(text_value, str) or len(text_value) > 2048
                 or "\x00" in text_value):
             raise GuiAutomationError("invalid_edit_text")
+        # Treat unknown password classification as protected: some controls
+        # intentionally prevent reading their current value through UIA.
+        protected = _element_info(control, "is_password", None) is not False
+        errors: list[Exception] = []
+
+        def accepted() -> bool:
+            matches = _edit_text_matches(control, text_value)
+            return protected or matches is None or matches
+
         try:
-            # UIA ValuePattern is the direct, non-coordinate path. Some native
-            # installer controls do not expose it, so fall back to pywinauto's
-            # wrapper method when necessary.
-            set_error: Exception | None = None
             try:
                 set_value = getattr(
                     getattr(control, "iface_value", None), "SetValue", None)
-            except Exception:
-                set_value = None
-                set_error = AttributeError("UIA ValuePattern is unavailable")
-            if callable(set_value):
-                try:
+                if callable(set_value):
                     set_value(text_value)
-                except Exception as exc:
-                    set_error = exc
-            else:
-                set_error = AttributeError("UIA ValuePattern is unavailable")
+                    if accepted():
+                        return True
+            except Exception as exc:
+                errors.append(exc)
 
-            if set_error is not None:
-                setter = getattr(control, "set_edit_text", None)
-                if not callable(setter):
-                    raise GuiAutomationError("edit_value_pattern_unavailable") from set_error
-                setter(text_value)
+            if _set_edit_text_via_native_message(control, text_value) and accepted():
+                return True
 
-            # Password Edit controls commonly reject value reads by design.
-            # Do not read them back; successful SetValue/set_edit_text is the
-            # acknowledgement. Other fields can be checked when readable.
-            is_password = _element_info(control, "is_password", None) is True
-            if not is_password:
-                try:
-                    getter = getattr(control, "get_value", None)
-                    observed = getter() if callable(getter) else None
-                except Exception:
-                    observed = None
-                if observed is None:
-                    try:
-                        observed = control.iface_value.CurrentValue
-                    except Exception:
-                        observed = None
-                if observed is not None and str(observed) != text_value:
-                    raise GuiAutomationError("edit_text_verification_failed")
+            _set_edit_text_via_keyboard(control, window, text_value)
+            if accepted():
+                return True
+            raise GuiAutomationError("edit_text_verification_failed")
         except GuiAutomationError:
             raise
-        except Exception:
-            raise GuiAutomationError("edit_text_action_failed") from None
+        except Exception as exc:
+            errors.append(exc)
+            error_kind = type(errors[-1]).__name__.casefold()[:24]
+            raise GuiAutomationError(f"edit_text_action_failed_{error_kind}") from None
         return True
     raise GuiAutomationError("unsupported_control_action")
 
