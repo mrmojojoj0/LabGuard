@@ -25,6 +25,7 @@ type GuiEntry = {
   component: GuiComponent;
   radioGroup: string;
   depth: number;
+  parent: GuiComponent | null;
 };
 
 type GuiControl = {
@@ -65,8 +66,23 @@ function componentLabel(component: GuiComponent): string {
     || "";
 }
 
-function editFieldLabel(component: GuiComponent, index: number): string {
+function editFieldLabel(
+  component: GuiComponent,
+  index: number,
+  parent: GuiComponent | null,
+): string {
   if (component.field_label?.trim()) return component.field_label.trim();
+  const siblings = parent?.children ?? [];
+  const componentIndex = siblings.indexOf(component);
+  for (let siblingIndex = componentIndex - 1; siblingIndex >= 0; siblingIndex -= 1) {
+    const sibling = siblings[siblingIndex];
+    if (!isVisible(sibling)) continue;
+    if (sibling.type === "Text") {
+      const label = componentLabel(sibling);
+      if (label) return label;
+    }
+    if (isInteractiveControlType(sibling.type)) break;
+  }
   return component.automation_id || `Text field ${index + 1}`;
 }
 
@@ -82,17 +98,22 @@ function collectEntries(request: GuiInteractionRequest): GuiEntry[] {
   const entries: GuiEntry[] = [];
   let groupNumber = 0;
   const tree = request.snapshot.component_tree;
-  const visit = (component: GuiComponent, radioGroup: string, depth: number) => {
+  const visit = (
+    component: GuiComponent,
+    radioGroup: string,
+    depth: number,
+    parent: GuiComponent | null,
+  ) => {
     const type = component.type || "Unknown";
     const nextGroup = ["Group", "RadioGroup"].includes(type)
       ? component.control_id || `group-${++groupNumber}`
       : radioGroup;
-    entries.push({ component, radioGroup: nextGroup, depth });
+    entries.push({ component, radioGroup: nextGroup, depth, parent });
     for (const child of component.children ?? []) {
-      visit(child, nextGroup, depth + 1);
+      visit(child, nextGroup, depth + 1, component);
     }
   };
-  if (tree && typeof tree === "object") visit(tree as GuiComponent, "root", 0);
+  if (tree && typeof tree === "object") visit(tree as GuiComponent, "root", 0, null);
   return entries;
 }
 
@@ -342,11 +363,11 @@ function InstallerRequestWindow({
                 </div>
               ))}
 
-              {edits.map(({ component }, index) => {
+              {edits.map(({ component, parent }, index) => {
                 const choice = component.control_id ? selected[component.control_id] : undefined;
                 return (
                   <label className="block text-[12px] font-semibold text-[#a7b6c7]" key={`edit-${index}`}>
-                    {editFieldLabel(component, index)}
+                    {editFieldLabel(component, index, parent)}
                     <input
                       className="mt-1 block h-9 w-full rounded border border-[#40546a] bg-[#111b28] px-2.5 text-[12px] font-normal text-[#e7eef7]"
                       type="text"

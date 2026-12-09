@@ -172,6 +172,43 @@ describe("GUI interaction inbox", () => {
     expect(unknown).toHaveProperty("value", "captured-unclassified-value");
   });
 
+  it("uses adjacent installer text as labels for edit fields", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const requestWithLabeledFields = {
+      ...request,
+      snapshot: {
+        ...request.snapshot,
+        component_tree: {
+          ...request.snapshot.component_tree,
+          children: [
+            ...request.snapshot.component_tree.children,
+            {
+              control_id: "root/3",
+              type: "Custom",
+              children: [
+                { control_id: "root/3/0", type: "Text", text: "Password" },
+                { control_id: "root/3/1", type: "Edit", enabled: true },
+                { control_id: "root/3/2", type: "Text", text: "Retype password" },
+                { control_id: "root/3/3", type: "Edit", enabled: true },
+              ],
+            },
+          ],
+        },
+      },
+    };
+    mocks.list.mockResolvedValue({ items: [requestWithLabeledFields] });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <GuiInteractionInbox />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByLabelText("Password")).toBeTruthy();
+    expect(screen.getByLabelText("Retype password")).toBeTruthy();
+  });
+
   it("submits text entered into multiple fields together with the selected Next action", async () => {
     const user = (await import("@testing-library/user-event")).default.setup();
     const queryClient = new QueryClient({
