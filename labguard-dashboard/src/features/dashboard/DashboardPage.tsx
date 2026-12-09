@@ -138,7 +138,7 @@ export function DashboardPage() {
               : tone;
           return (
             <Panel
-              className="flex flex-col rounded-2xl border border-[var(--color-border)] shadow-sm"
+              className="flex flex-col justify-between rounded-2xl border border-[var(--color-border)] shadow-sm"
               key={card.label}
             >
               <div className="flex flex-col gap-1.5">
@@ -155,7 +155,7 @@ export function DashboardPage() {
                   </div>
                 </div>
                 <div>
-                  <p className="text-xs leading-relaxed text-[var(--color-muted)]">
+                  <p className="text-[12px] leading-relaxed text-[var(--color-muted)]">
                     {card.description}
                   </p>
                 </div>

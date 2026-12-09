@@ -39,7 +39,8 @@ from labguard_client.features.software.management import (PackageManagerUnavaila
                                                  UnsupportedExecutionContext, execute_package_job,
                                                  running_in_service_session)
 from labguard_client.features.software.gui_automation import (
-    CLICK_ACTION_DELAY, INITIAL_LAUNCH_DELAY, PROCESS_MONITOR_INTERVAL,
+    CLICK_ACTION_DELAY, INITIAL_LAUNCH_DELAY, INTERACTION_ACTION_DELAY,
+    PROCESS_MONITOR_INTERVAL,
     SERVER_DATA_REQUEST_INTERVAL, USER_INTERACTION_TIMEOUT, ActivitySample,
     AutomationState, CapturedUI, GuiAutomationError, WaitingStateTracker,
     has_meaningful_activity, has_wait_keyword, interactive_controls,
@@ -1263,9 +1264,8 @@ class AgentClient:
                     raise GuiAutomationError("button_transition_precondition_required")
 
                 # Keep the server payload in captured order for validation. Apply
-                # text fields together against the same captured controls: editing
-                # one field can rebuild the accessibility tree and invalidate the
-                # path-based selectors for later fields on the same page.
+                # text fields in order, refreshing the UIA wrappers between actions
+                # because some installers rebuild their edit controls after input.
                 button_clicks = [
                     item for item in actionable
                     if item["control_type"] == "Button" and item["action"] == "click"
@@ -1303,15 +1303,30 @@ class AgentClient:
                         raise
                     if action["control_type"] == "Button":
                         last_button_text = str(action.get("text") or "")
-                    if not changed:
-                        continue
-                    await asyncio.sleep(CLICK_ACTION_DELAY)
-                    if (action["control_type"] == "Edit"
-                            and index + 1 < len(execution_actions)
-                            and execution_actions[index + 1]["control_type"] == "Edit"):
-                        continue
-                    current = await capture(
-                        executor, gui_session, process_id, activity.processes)
+                    remaining_actions = execution_actions[index + 1:]
+                    if remaining_actions:
+                        # Give the installer time to process this input before
+                        # recapturing and resolving the next control by its ID.
+                        await asyncio.sleep(INTERACTION_ACTION_DELAY)
+                        current = await capture(
+                            executor, gui_session, process_id, activity.processes)
+                        if current is None:
+                            raise GuiAutomationError("interaction_sequence_interrupted")
+                        if current.signature != captured.signature:
+                            raise GuiAutomationError("interaction_sequence_interrupted")
+                        live_controls = interactive_controls(
+                            current.snapshot.get("component_tree"))
+                        for pending_action in remaining_actions:
+                            matches = [item for item in live_controls
+                                       if item["control_id"] == pending_action["control_id"]]
+                            if (len(matches) != 1
+                                    or matches[0]["control_type"] != pending_action["control_type"]
+                                    or matches[0]["text"] != pending_action["text"]):
+                                raise GuiAutomationError("interaction_sequence_interrupted")
+                    elif changed:
+                        await asyncio.sleep(CLICK_ACTION_DELAY)
+                        current = await capture(
+                            executor, gui_session, process_id, activity.processes)
                     if (action["control_type"] == "Button"
                             and action["action"] == "click"
                             and current is not None

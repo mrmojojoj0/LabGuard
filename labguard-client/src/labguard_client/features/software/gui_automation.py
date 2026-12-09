@@ -18,6 +18,7 @@ WAIT_KEYWORDS = ["wait"]
 INITIAL_LAUNCH_DELAY = 5
 SERVER_DATA_REQUEST_INTERVAL = 5
 CLICK_ACTION_DELAY = 5
+INTERACTION_ACTION_DELAY = 2
 PROCESS_MONITOR_INTERVAL = 2
 IDLE_WARNING_SECONDS = 120
 USER_INTERACTION_TIMEOUT = 300
@@ -625,11 +626,16 @@ def _component_record(control: Any, control_id: str) -> dict[str, Any]:
     if not text:
         text = name
     value = _call_or_value(control, "get_value")
-    if value is None:
+    # Some installer controls expose an empty string through pywinauto's
+    # get_value() wrapper even though the UIA ValuePattern has the current
+    # contents. Treat whitespace as missing so the direct pattern can fill it.
+    if value is None or not str(value).strip():
         try:
-            value = control.iface_value.CurrentValue
+            current_value = control.iface_value.CurrentValue
+            if current_value is not None and str(current_value).strip():
+                value = current_value
         except Exception:
-            value = ""
+            pass
     try:
         rect = control.rectangle()
         bounds = {
