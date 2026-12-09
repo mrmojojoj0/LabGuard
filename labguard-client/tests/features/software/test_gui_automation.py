@@ -64,14 +64,19 @@ def test_keyboard_fallback_focuses_and_verifies_consecutive_text_fields(monkeypa
             self.value = ""
             self.element_info = SimpleNamespace(is_password=None)
             self.handle = 123
-            self.iface_value = SimpleNamespace()
+            class ValuePattern:
+                @property
+                def CurrentValue(pattern_self):
+                    return self.value
+
+            self.iface_value = ValuePattern()
             self.focus_works = focus_works
 
         def is_enabled(self):
             return True
 
         def get_value(self):
-            return self.value
+            return self.value if self.focus_works else ""
 
         def set_focus(self):
             if self.focus_works:

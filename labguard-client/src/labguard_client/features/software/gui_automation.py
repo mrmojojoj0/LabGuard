@@ -1009,23 +1009,24 @@ def _read_current_selection(control: Any, control_type: str) -> str:
     return _selection_state(control, control_type) or "unknown"
 
 
-def _read_edit_text(control: Any) -> str | None:
+def _edit_text_matches(control: Any, text_value: str) -> bool | None:
+    observed_values: list[str] = []
     try:
         getter = getattr(control, "get_value", None)
         observed = getter() if callable(getter) else None
+        if observed is not None:
+            observed_values.append(str(observed))
     except Exception:
-        observed = None
-    if observed is None:
-        try:
-            observed = control.iface_value.CurrentValue
-        except Exception:
-            return None
-    return str(observed)
-
-
-def _edit_text_matches(control: Any, text_value: str) -> bool | None:
-    observed = _read_edit_text(control)
-    return None if observed is None else observed == text_value
+        pass
+    try:
+        observed = control.iface_value.CurrentValue
+        if observed is not None:
+            observed_values.append(str(observed))
+    except Exception:
+        pass
+    if any(observed == text_value for observed in observed_values):
+        return True
+    return False if observed_values else None
 
 
 def _set_edit_text_via_native_message(control: Any, text_value: str) -> bool:
