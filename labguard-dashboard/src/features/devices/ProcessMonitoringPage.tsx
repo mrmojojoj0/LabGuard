@@ -30,11 +30,11 @@ export function ProcessMonitoringPage() {
                   <span className="block text-[11px] font-semibold text-[var(--color-foreground)]">
                     {device.assigned_name || device.hostname}
                   </span>
-                  <span className="mt-1 block text-[10px] text-[var(--color-muted)]">
+                  <span className="mt-1 block text-[12px] text-[var(--color-muted)]">
                     {device.assigned_name ? device.hostname : device.id}
                   </span>
                 </span>
-                <span className="inline-flex items-center gap-1.5 text-[10px] text-[var(--color-primary)]">
+                <span className="inline-flex items-center gap-1.5 text-[12px] text-[var(--color-primary)]">
                   <Activity size={14} /> View processes
                 </span>
               </Link>

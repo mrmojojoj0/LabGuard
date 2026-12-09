@@ -36,7 +36,7 @@ export type GuiInteractionRequest = {
 };
 
 type GuiInteractionDecision = {
-  schema_version: 1;
+  schema_version: 1 | 2;
   request_id: string;
   job_id: string;
   session_id: string;
@@ -45,11 +45,12 @@ type GuiInteractionDecision = {
   interaction_sequence: Array<{
     sequence: number;
     control_id: string;
-    control_type: "Button" | "CheckBox" | "RadioButton";
+    control_type: "Button" | "CheckBox" | "RadioButton" | "Edit";
     text: string;
     current_state: string;
-    action: "none" | "click" | "set_state" | "select";
+    action: "none" | "click" | "set_state" | "select" | "set_text";
     desired_state?: "checked" | "unchecked" | "selected";
+    text_value?: string;
   }>;
   expected_transition: boolean;
   status: "approved" | "manual" | "ignored";

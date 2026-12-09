@@ -5,7 +5,7 @@ import { useToast } from "../../components/Toast";
 import { useAuth } from "../auth/AuthProvider";
 import { softwareApi } from "./api";
 
-const inputClass = "h-9 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[10px] text-[var(--color-foreground)]";
+const inputClass = "h-9 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[12px] text-[var(--color-foreground)]";
 
 export function SoftwareCatalogAdmin() {
   const { admin } = useAuth();
@@ -55,10 +55,10 @@ export function SoftwareCatalogAdmin() {
   return <>
     <Panel className="mb-4">
       <PanelTitle>Discover available WinGet packages</PanelTitle>
-      <p className="mt-1 text-[10px] text-[var(--color-muted)]">Search the WinGet source available to this server, then add selected packages as pending catalog entries. Client inventory remains locally collected.</p>
-      {wingetStatus.data && <p className="mt-2 text-[10px] text-[var(--color-muted)]" role="status">{wingetStatus.data.available ? `Server WinGet ${wingetStatus.data.version} is available to ${wingetStatus.data.execution_identity ?? "the server process"}.` : `Server WinGet unavailable: ${wingetStatus.data.error?.message ?? "Discovery cannot run in this server context."}`}</p>}
+      <p className="mt-1 text-[12px] text-[var(--color-muted)]">Search the WinGet source available to this server, then add selected packages as pending catalog entries. Client inventory remains locally collected.</p>
+      {wingetStatus.data && <p className="mt-2 text-[12px] text-[var(--color-muted)]" role="status">{wingetStatus.data.available ? `Server WinGet ${wingetStatus.data.version} is available to ${wingetStatus.data.execution_identity ?? "the server process"}.` : `Server WinGet unavailable: ${wingetStatus.data.error?.message ?? "Discovery cannot run in this server context."}`}</p>}
       {wingetStatus.isError && <QueryError error={wingetStatus.error} />}
-      {wingetSources.data && <p className="mt-1 text-[9px] text-[var(--color-muted)]">Configured WinGet sources: {wingetSources.data.sources.map((item) => item.name).join(", ") || "none"}</p>}
+      {wingetSources.data && <p className="mt-1 text-[12px] text-[var(--color-muted)]">Configured WinGet sources: {wingetSources.data.sources.map((item) => item.name).join(", ") || "none"}</p>}
       {wingetSources.isError && <QueryError error={wingetSources.error} />}
       <form className="mt-3 flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); discover.mutate({ query: repositorySearch.trim(), source: repositorySource }); }}>
         <input className={inputClass} aria-label="Search WinGet repository" placeholder="Search available packages" value={repositorySearch} onChange={(event) => setRepositorySearch(event.target.value)} maxLength={128} required />
@@ -67,19 +67,19 @@ export function SoftwareCatalogAdmin() {
       </form>
       {discover.isError && <QueryError error={discover.error} />}
       {discover.data && <div className="mt-3">
-        <p className="text-[9px] text-[var(--color-muted)]">{discover.data.results.length} result(s) from {discover.data.source} · WinGet {discover.data.winget_version}</p>
-        {discover.data.results.length === 0 ? <p className="pt-2 text-[10px] text-[var(--color-muted)]">No available packages matched that search.</p> : <div className="divide-y divide-[var(--color-border)]">{discover.data.results.map((result) => {
+        <p className="text-[12px] text-[var(--color-muted)]">{discover.data.results.length} result(s) from {discover.data.source} · WinGet {discover.data.winget_version}</p>
+        {discover.data.results.length === 0 ? <p className="pt-2 text-[12px] text-[var(--color-muted)]">No available packages matched that search.</p> : <div className="divide-y divide-[var(--color-border)]">{discover.data.results.map((result) => {
           const existing = catalog.data?.find((pkg) => pkg.package_manager === "WINGET" && pkg.package_id.toLowerCase() === result.package_id.toLowerCase());
           return <div className="flex flex-wrap items-center justify-between gap-3 py-2" key={`${result.source}:${result.package_id}`}>
-            <div><strong className="block text-[10px] text-[var(--color-foreground)]">{result.name}</strong><span className="text-[9px] text-[var(--color-muted)]">{result.package_id} · {result.version ?? "Version unavailable"} · {result.source}</span></div>
-            {existing || result.catalog_status ? <span className="text-[9px] text-[var(--color-muted)]">In catalog · {existing?.approval_status ?? result.catalog_status}</span> : result.source.toLowerCase() !== "winget" ? <span className="text-[9px] text-[var(--color-muted)]">Search only · client deployment currently uses the winget source</span> : <Button disabled={importDiscovered.isPending} onClick={() => importDiscovered.mutate({ package_id: result.package_id, source: result.source })}>Add for approval</Button>}
+            <div><strong className="block text-[12px] text-[var(--color-foreground)]">{result.name}</strong><span className="text-[12px] text-[var(--color-muted)]">{result.package_id} · {result.version ?? "Version unavailable"} · {result.source}</span></div>
+            {existing || result.catalog_status ? <span className="text-[12px] text-[var(--color-muted)]">In catalog · {existing?.approval_status ?? result.catalog_status}</span> : result.source.toLowerCase() !== "winget" ? <span className="text-[12px] text-[var(--color-muted)]">Search only · client deployment currently uses the winget source</span> : <Button disabled={importDiscovered.isPending} onClick={() => importDiscovered.mutate({ package_id: result.package_id, source: result.source })}>Add for approval</Button>}
           </div>;
         })}</div>}
       </div>}
     </Panel>
     <Panel className="mb-4">
       <PanelTitle>Software approval catalog</PanelTitle>
-      <p className="mt-1 text-[10px] text-[var(--color-muted)]">Only reviewed package identifiers can be deployed. Adding a package does not approve it.</p>
+      <p className="mt-1 text-[12px] text-[var(--color-muted)]">Only reviewed package identifiers can be deployed. Adding a package does not approve it.</p>
       <form className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4" onSubmit={(event) => { event.preventDefault(); create.mutate(); }}>
         <input className={inputClass} aria-label="Application name" placeholder="Application name" value={displayName} onChange={(event) => setDisplayName(event.target.value)} required />
         <input className={inputClass} aria-label="Exact package ID" placeholder="Exact package ID" value={packageId} onChange={(event) => setPackageId(event.target.value)} required />
@@ -88,8 +88,8 @@ export function SoftwareCatalogAdmin() {
         <input className={`${inputClass} sm:col-span-2`} aria-label="Description" placeholder="Description (optional)" value={description} onChange={(event) => setDescription(event.target.value)} />
         <select className={inputClass} aria-label="Version policy" value={policy} onChange={(event) => setPolicy(event.target.value as typeof policy)}><option value="LATEST">Latest</option><option value="PINNED">Pinned</option><option value="SELECTABLE">Selectable</option></select>
         {policy === "PINNED" && <input className={inputClass} aria-label="Pinned version" placeholder="Pinned version" value={version} onChange={(event) => setVersion(event.target.value)} required />}
-        {policy === "SELECTABLE" && <p className="text-[9px] text-[var(--color-muted)]">Administrators choose a validated version when creating each install job.</p>}
-        {manager === "WINGET" && <fieldset className="flex items-center gap-3 text-[10px] text-[var(--color-muted)]"><legend>Supported scope</legend>{(["MACHINE", "USER"] as const).map((value) => <label key={value} className="flex items-center gap-1"><input type="checkbox" checked={scopes.includes(value)} onChange={() => toggleScope(value)} />{value}</label>)}</fieldset>}
+        {policy === "SELECTABLE" && <p className="text-[12px] text-[var(--color-muted)]">Administrators choose a validated version when creating each install job.</p>}
+        {manager === "WINGET" && <fieldset className="flex items-center gap-3 text-[12px] text-[var(--color-muted)]"><legend>Supported scope</legend>{(["MACHINE", "USER"] as const).map((value) => <label key={value} className="flex items-center gap-1"><input type="checkbox" checked={scopes.includes(value)} onChange={() => toggleScope(value)} />{value}</label>)}</fieldset>}
         <Button disabled={create.isPending || !scopes.length || (policy === "PINNED" && !version.trim())}>{create.isPending ? "Adding…" : "Add for review"}</Button>
       </form>
       {create.isError && <QueryError error={create.error} />}
@@ -99,10 +99,10 @@ export function SoftwareCatalogAdmin() {
       <div className="my-3 flex flex-wrap gap-2"><input className={inputClass} aria-label="Search catalog entries" placeholder="Search name or package ID" value={search} onChange={(event) => setSearch(event.target.value)} /><select className={inputClass} aria-label="Filter catalog manager" value={managerFilter} onChange={(event) => setManagerFilter(event.target.value as typeof managerFilter)}><option value="ALL">All managers</option><option value="WINGET">WinGet</option><option value="CHOCO">Chocolatey</option><option value="GUI">GUI installer</option></select></div>
       {catalog.isError && <QueryError error={catalog.error} />}
       {catalog.isLoading ? <Loading label="Loading package catalog…" /> : <div className="divide-y divide-[var(--color-border)]">{(catalog.data ?? []).map((pkg) => <div className="flex flex-wrap items-center justify-between gap-3 py-3" key={pkg.id}>
-        <div className="min-w-0"><strong className="block text-[11px] text-[var(--color-foreground)]">{pkg.display_name}</strong><span className="text-[9px] text-[var(--color-muted)]">{pkg.package_id} · {pkg.package_manager} · {pkg.source} · {pkg.version_policy}{pkg.approved_version ? ` ${pkg.approved_version}` : ""}</span><span className="block text-[9px] text-[var(--color-muted)]">{pkg.publisher || "Publisher unavailable"} · Scopes: {pkg.supported_scopes.join(", ")}</span>{pkg.description && <span className="block max-w-3xl text-[9px] text-[var(--color-muted)]">{pkg.description}</span>}<span className="block text-[9px] font-semibold text-[var(--color-muted)]">Review status: {pkg.approval_status}</span></div>
-        <div className="flex gap-2">{pkg.approved ? <Button className="border-red-200 text-red-700" disabled={revoke.isPending} onClick={() => revoke.mutate(pkg.id)}>Revoke approval</Button> : pkg.package_manager === "GUI" ? <span className="text-[9px] text-[var(--color-muted)]">GUI deployment paused</span> : <><Button disabled={approve.isPending} onClick={() => approve.mutate(pkg.id)}>Approve package</Button>{pkg.approval_status !== "REJECTED" && <Button className="border-red-200 text-red-700" disabled={reject.isPending} onClick={() => reject.mutate(pkg.id)}>Reject</Button>}</>}</div>
+        <div className="min-w-0"><strong className="block text-[11px] text-[var(--color-foreground)]">{pkg.display_name}</strong><span className="text-[12px] text-[var(--color-muted)]">{pkg.package_id} · {pkg.package_manager} · {pkg.source} · {pkg.version_policy}{pkg.approved_version ? ` ${pkg.approved_version}` : ""}</span><span className="block text-[12px] text-[var(--color-muted)]">{pkg.publisher || "Publisher unavailable"} · Scopes: {pkg.supported_scopes.join(", ")}</span>{pkg.description && <span className="block max-w-3xl text-[12px] text-[var(--color-muted)]">{pkg.description}</span>}<span className="block text-[12px] font-semibold text-[var(--color-muted)]">Review status: {pkg.approval_status}</span></div>
+        <div className="flex gap-2">{pkg.approved ? <Button className="border-red-200 text-red-700" disabled={revoke.isPending} onClick={() => revoke.mutate(pkg.id)}>Revoke approval</Button> : pkg.package_manager === "GUI" ? <span className="text-[12px] text-[var(--color-muted)]">GUI deployment paused</span> : <><Button disabled={approve.isPending} onClick={() => approve.mutate(pkg.id)}>Approve package</Button>{pkg.approval_status !== "REJECTED" && <Button className="border-red-200 text-red-700" disabled={reject.isPending} onClick={() => reject.mutate(pkg.id)}>Reject</Button>}</>}</div>
       </div>)}</div>}
-      {(approve.isError || revoke.isError || reject.isError) && <p role="alert" className="mt-2 text-[10px] text-red-700">{approve.error?.message ?? revoke.error?.message ?? reject.error?.message}</p>}
+      {(approve.isError || revoke.isError || reject.isError) && <p role="alert" className="mt-2 text-[12px] text-red-700">{approve.error?.message ?? revoke.error?.message ?? reject.error?.message}</p>}
     </Panel>
   </>;
 }

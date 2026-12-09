@@ -16,7 +16,8 @@ from labguard_server.core.db import get_db
 from labguard_server.core.models import (AuditEvent, Device, DeviceAuthChallenge, DeviceCredential, DevicePosition,
                                     DeviceProcessRequest, DeviceStatus, DeviceStatusEvent, RdpAccessRequest, Room,
                                     SoftwareCatalogPackage, SoftwareJob, ScreenshotCapture, Exam, ExamViolation,
-                                    LabCamera, LabCameraDetection, FileUpload, FileDelivery, now_utc)
+                                    LabCamera, LabCameraDetection, FileUpload, FileDelivery,
+                                    GuiInteractionRequest, now_utc)
 from labguard_server.core.schemas import (DeviceApproval, DeviceChallengeRequest, DeviceOut, DeviceRename, DeviceTicketRequest, EnrollmentCodeOut, EnrollmentRequestIn,
                                      LayoutOut, LoginRequest, RoomCreate, RoomLayout, RoomOut, RoomPatch,
                                      RdpAccessRequestOut, SoftwareCatalogPackageCreate, SoftwareJobCreate,
@@ -49,7 +50,12 @@ from labguard_server.features.software.live_inventory import (
 )
 from labguard_server.api.websocket import request_software_inventory_refresh
 from labguard_server.api.websocket import send_rdp_access_request
-from labguard_server.api.websocket import send_gui_action, send_software_job_cancel
+from labguard_server.api.websocket import (
+    clear_transient_gui_decision,
+    send_gui_action,
+    send_software_job_cancel,
+    store_transient_gui_decision,
+)
 from labguard_server.features.remote_access.access import create_rdp_access_request, expire_rdp_request, rdp_request_out
 from labguard_server.features.software.jobs import (catalog_out, create_software_job, dispatch_software_job,
                                            job_out, clear_terminal_software_jobs,
@@ -78,7 +84,7 @@ from labguard_server.features.software.gui_interactions import (
     clear_gui_action_knowledge, delete_gui_action_knowledge,
     interaction_request_out, list_gui_action_knowledge,
     list_interaction_requests,
-    submit_decision, update_gui_action_knowledge,
+    reset_transient_decision, submit_decision, update_gui_action_knowledge,
 )
 
 router = APIRouter(prefix="/api/v1")
@@ -990,7 +996,35 @@ async def submit_gui_interaction_decision(
         request_id: UUID, body: GuiInteractionDecisionIn, request: Request,
         admin=Depends(require_role("LAB_ADMIN", csrf=True)),
         db: Session = Depends(get_db)):
+    has_transient_input = any(
+        item.action == "set_text" for item in body.interaction_sequence)
+    pending_row = db.get(GuiInteractionRequest, request_id) if has_transient_input else None
+    if (has_transient_input and pending_row is not None
+            and pending_row.status == "PENDING"
+            and request.app.state.active_devices.get(pending_row.device_id) is None):
+        raise HTTPException(status_code=409, detail={
+            "code": "gui_text_input_requires_connected_client",
+            "message": "Text entry is sent live and requires the client to be connected.",
+        })
     row = submit_decision(db, request_id, admin.id, body)
+    payload = {
+        "request_id": str(row.id),
+        "job_id": str(row.job_id),
+        "session_id": row.session_id,
+        "capture_id": row.capture_id,
+        "ui_signature": row.fingerprint,
+        "decision": body.model_dump(mode="json", exclude_none=True),
+    }
+    if has_transient_input:
+        store_transient_gui_decision(request.app, row.id, payload["decision"])
+    dispatched = await send_gui_action(request.app, row.device_id, payload)
+    if has_transient_input and not dispatched:
+        clear_transient_gui_decision(request.app, row.id)
+        reset_transient_decision(db, row.id)
+        raise HTTPException(status_code=503, detail={
+            "code": "gui_text_input_delivery_failed",
+            "message": "The client disconnected before text could be sent. The request is open for another attempt.",
+        })
     audit(db, admin.id, "software.gui_interaction_decided", "gui_interaction",
           str(row.id), {
               "job_id": str(row.job_id),
@@ -998,17 +1032,9 @@ async def submit_gui_interaction_decision(
               "ui_signature": row.fingerprint,
               "status": body.status,
               "action_count": sum(item.action != "none" for item in body.interaction_sequence),
+              "text_field_count": sum(item.action == "set_text" for item in body.interaction_sequence),
           })
     db.commit()
-    payload = {
-        "request_id": str(row.id),
-        "job_id": str(row.job_id),
-        "session_id": row.session_id,
-        "capture_id": row.capture_id,
-        "ui_signature": row.fingerprint,
-        "decision": json.loads(row.decision_json or "{}"),
-    }
-    dispatched = await send_gui_action(request.app, row.device_id, payload)
     request.app.state.admin_events.publish({
         "type": "gui.interaction.decision",
         "request_id": str(row.id),

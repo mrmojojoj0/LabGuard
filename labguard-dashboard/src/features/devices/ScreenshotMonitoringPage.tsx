@@ -53,12 +53,12 @@ function CaptureCard({ capture, onDelete, deleting }: { capture: ScreenshotCaptu
       </div>
       <div className="space-y-2 p-3">
         <div className="flex items-center justify-between gap-2"><strong className="truncate text-[11px]">{capture.device_name}</strong><StatusBadge value={capture.status} /></div>
-        <p className="m-0 text-[9px] leading-relaxed text-[var(--color-muted)]">
+        <p className="m-0 text-[12px] leading-relaxed text-[var(--color-muted)]">
           {capture.captured_at ? `Captured ${new Date(capture.captured_at).toLocaleString()}` : `Requested ${new Date(capture.created_at).toLocaleString()}`}
           {capture.status === "READY" && ` · Expires ${new Date(capture.expires_at).toLocaleString()}`}
           {capture.error_code && ` · ${screenshotError(capture.error_code)}`}
         </p>
-        <Button className="min-h-8 border-red-200 px-2 text-[9px] text-red-700 dark:border-red-900 dark:text-red-300" disabled={deleting} onClick={() => {
+        <Button className="min-h-8 border-red-200 px-2 text-[12px] text-red-700 dark:border-red-900 dark:text-red-300" disabled={deleting} onClick={() => {
           if (window.confirm(`Permanently delete the screenshot from ${capture.device_name}?`)) onDelete();
         }}><Trash2 size={13} /> Delete capture</Button>
       </div>
@@ -80,7 +80,7 @@ export function ScreenshotMonitoringPage() {
     <PageHeader eyebrow="MONITORING" title="Screenshot Monitoring" description="Review and delete captures requested from individual device dashboards. Captures are kept for 24 hours." />
     {captures.isError && <QueryError error={captures.error} />}
     <Panel>
-      <div className="mb-4 flex items-center justify-between"><h2 className="m-0 text-[13px] font-bold">Recent captures</h2><span className="text-[9px] text-[var(--color-muted)]">Auto-delete after 24 hours</span></div>
+      <div className="mb-4 flex items-center justify-between"><h2 className="m-0 text-[13px] font-bold">Recent captures</h2><span className="text-[12px] text-[var(--color-muted)]">Auto-delete after 24 hours</span></div>
       {captures.isLoading ? <Skeleton rows={4} /> : captures.data?.length ?
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{captures.data.map((capture) => <CaptureCard key={capture.id} capture={capture} deleting={remove.isPending} onDelete={() => remove.mutate(capture.id)} />)}</div>
         : <Empty title="No screenshots captured" detail="Request a capture from a device's Screenshots tab." />}
@@ -99,18 +99,18 @@ export function DeviceScreenshotPanel({ deviceId }: { deviceId: string }) {
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["screenshots"] }) });
   const remove = useMutation({ mutationFn: devicesApi.deleteScreenshot,
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["screenshots"] }) });
-  if (!allowed) return <Panel><p className="m-0 p-2 text-[10px] text-[var(--color-muted)]">Screenshot capture requires lab-admin access.</p></Panel>;
+  if (!allowed) return <Panel><p className="m-0 p-2 text-[12px] text-[var(--color-muted)]">Screenshot capture requires lab-admin access.</p></Panel>;
   return <div className="grid gap-4">
     <Panel>
       <div className="flex flex-wrap items-center gap-3">
         <Button disabled={request.isPending} onClick={() => request.mutate()}><Camera size={14} /> {request.isPending ? "Requesting…" : "Capture screen"}</Button>
-        <span className="text-[9px] text-[var(--color-muted)]">Requires an online device with an active Windows desktop session.</span>
+        <span className="text-[12px] text-[var(--color-muted)]">Requires an online device with an active Windows desktop session.</span>
       </div>
-      {request.isError && <p className="mb-0 mt-2 text-[10px] text-red-600">{request.error.message}</p>}
+      {request.isError && <p className="mb-0 mt-2 text-[12px] text-red-600">{request.error.message}</p>}
     </Panel>
     {captures.isError && <QueryError error={captures.error} />}
     <Panel>
-      <div className="mb-4 flex items-center justify-between"><h2 className="m-0 text-[13px] font-bold">Device captures</h2><span className="text-[9px] text-[var(--color-muted)]">Auto-delete after 24 hours</span></div>
+      <div className="mb-4 flex items-center justify-between"><h2 className="m-0 text-[13px] font-bold">Device captures</h2><span className="text-[12px] text-[var(--color-muted)]">Auto-delete after 24 hours</span></div>
       {captures.isLoading ? <Skeleton rows={3} /> : captures.data?.length ?
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{captures.data.map((capture) => <CaptureCard key={capture.id} capture={capture} deleting={remove.isPending} onDelete={() => remove.mutate(capture.id)} />)}</div>
         : <Empty title="No screenshots captured" detail="Request a screen capture for this device." />}

@@ -34,7 +34,7 @@ export function PeripheralActivity({ deviceId, isOnline }: { deviceId: string; i
     enabled: isOnline,
     refetchInterval: isOnline ? 10_000 : false,
   });
-  if (!isOnline) return <Panel><PanelTitle>Connected peripherals</PanelTitle><p className="p-5 text-center text-[10px] text-[var(--color-muted)]">Connected peripherals are available while the device is online. The live snapshot is kept in memory for the active session.</p></Panel>;
+  if (!isOnline) return <Panel><PanelTitle>Connected peripherals</PanelTitle><p className="p-5 text-center text-[12px] text-[var(--color-muted)]">Connected peripherals are available while the device is online. The live snapshot is kept in memory for the active session.</p></Panel>;
   if (query.isLoading) return <Skeleton rows={5} />;
   if (query.isError) return <QueryError error={query.error} />;
   const activity = query.data!;
@@ -42,12 +42,12 @@ export function PeripheralActivity({ deviceId, isOnline }: { deviceId: string; i
   return (
     <div className="grid gap-4">
       <Panel>
-        <PanelTitle aside={<span className={`text-[9px] font-semibold ${activity.stale ? "text-amber-600" : "text-[var(--color-success)]"}`}>
+        <PanelTitle aside={<span className={`text-[12px] font-semibold ${activity.stale ? "text-amber-600" : "text-[var(--color-success)]"}`}>
           {activity.stale ? "Scan unavailable or stale" : "Live scan"}
         </span>}>
           Connected peripherals ({activity.connected.length})
         </PanelTitle>
-        <p className="my-3 text-[9px] leading-relaxed text-[var(--color-muted)]">
+        <p className="my-3 text-[12px] leading-relaxed text-[var(--color-muted)]">
           Live scan of attached USB devices, input devices, Bluetooth devices, printers, cameras, and external USB drives. Drive contents and file activity are not collected.
           {activity.observed_at && <> Last agent report: {new Date(activity.observed_at).toLocaleString()}.</>}
         </p>
@@ -58,12 +58,12 @@ export function PeripheralActivity({ deviceId, isOnline }: { deviceId: string; i
             </span>
             <div className="min-w-0 flex-1">
               <strong className="block truncate text-[11px] text-[var(--color-foreground)]">{item.name}</strong>
-              <span className="text-[9px] text-[var(--color-muted)]">{categoryName(item.category)}</span>
+              <span className="text-[12px] text-[var(--color-muted)]">{categoryName(item.category)}</span>
             </div>
-            <span className="rounded-full bg-[var(--color-success-soft)] px-2 py-1 text-[8px] font-semibold text-[var(--color-success)]">Connected</span>
+            <span className="rounded-full bg-[var(--color-success-soft)] px-2 py-1 text-[12px] font-semibold text-[var(--color-success)]">Connected</span>
           </div>
         )) : (
-          <div className="py-6 text-center text-[10px] text-[var(--color-muted)]">
+          <div className="py-6 text-center text-[12px] text-[var(--color-muted)]">
             {activity.stale ? "Waiting for a fresh agent scan." : "No monitored peripherals are currently connected."}
           </div>
         )}

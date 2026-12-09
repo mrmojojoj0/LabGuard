@@ -313,7 +313,7 @@ export function GuiPreviewPage() {
               {loading ? <LoaderCircle size={14} className="animate-spin" /> : <RefreshCw size={14} />}
               Reload JSON
             </Button>
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-3 py-2 text-[10px] font-medium text-[var(--color-foreground)] shadow-sm hover:bg-[var(--color-surface-subtle)]">
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-3 py-2 text-[12px] font-medium text-[var(--color-foreground)] shadow-sm hover:bg-[var(--color-surface-subtle)]">
               <Upload size={14} /> Open JSON
               <input className="sr-only" type="file" accept="application/json,.json" onChange={(event) => void loadUploadedFile(event)} />
             </label>
@@ -324,7 +324,7 @@ export function GuiPreviewPage() {
 
 
       {error && (
-        <div className="mb-4 flex items-start gap-2 rounded-lg border border-[var(--color-warning)]/30 bg-[var(--color-warning-soft)] px-3 py-2.5 text-[10px] text-[var(--color-foreground)]">
+        <div className="mb-4 flex items-start gap-2 rounded-lg border border-[var(--color-warning)]/30 bg-[var(--color-warning-soft)] px-3 py-2.5 text-[12px] text-[var(--color-foreground)]">
           <AlertCircle size={15} className="mt-0.5 shrink-0 text-[var(--color-warning)]" />
           <span>{error} You can select a capture JSON file with Open JSON.</span>
         </div>
@@ -339,7 +339,7 @@ export function GuiPreviewPage() {
           <FileJson2 size={28} className="text-[var(--color-primary)]" />
           <div>
             <strong className="text-sm">No capture report loaded</strong>
-            <p className="mb-0 mt-1 text-[10px] text-[var(--color-muted)]">Reload gui_components.json or choose a LabGuard GUI capture JSON file.</p>
+            <p className="mb-0 mt-1 text-[12px] text-[var(--color-muted)]">Reload gui_components.json or choose a LabGuard GUI capture JSON file.</p>
           </div>
         </Panel>
       ) : sessions.length === 0 ? (
@@ -351,17 +351,17 @@ export function GuiPreviewPage() {
               <span className="grid h-9 w-9 place-items-center rounded-lg bg-[var(--color-primary-soft)] text-[var(--color-primary)]"><Monitor size={18} /></span>
               <div>
                 <strong className="block text-xs">{sourceName}</strong>
-                <span className="text-[10px] text-[var(--color-muted)]">{sessions.length} sessions / {captureCount} captures</span>
+                <span className="text-[12px] text-[var(--color-muted)]">{sessions.length} sessions / {captureCount} captures</span>
               </div>
             </div>
-            <span className="rounded-full bg-[var(--color-success-soft)] px-2.5 py-1 text-[9px] font-semibold text-[var(--color-success)]">Local capture preview</span>
+            <span className="rounded-full bg-[var(--color-success-soft)] px-2.5 py-1 text-[12px] font-semibold text-[var(--color-success)]">Local capture preview</span>
           </div>
 
           <Panel className="mb-4">
             <div className="grid gap-3 md:grid-cols-3">
-              <label className="block text-[9px] font-semibold text-[var(--color-muted)]">
+              <label className="block text-[12px] font-semibold text-[var(--color-muted)]">
                 Installer session
-                <select className="mt-1.5 block h-9 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-2 text-[10px] font-medium text-[var(--color-foreground)]" value={sessionIndex} onChange={(event) => selectSession(Number(event.target.value))}>
+                <select className="mt-1.5 block h-9 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-2 text-[12px] font-medium text-[var(--color-foreground)]" value={sessionIndex} onChange={(event) => selectSession(Number(event.target.value))}>
                   {sessions.map((item, index) => (
                     <option value={index} key={`${item.session_number ?? index}-${item.started_at ?? index}`}>
                       {item.installer?.name || `Installer session ${index + 1}`} - {item.captures?.length ?? 0} captures
@@ -369,9 +369,9 @@ export function GuiPreviewPage() {
                   ))}
                 </select>
               </label>
-              <label className="block text-[9px] font-semibold text-[var(--color-muted)]">
+              <label className="block text-[12px] font-semibold text-[var(--color-muted)]">
                 Captured screen
-                <select className="mt-1.5 block h-9 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-2 text-[10px] font-medium text-[var(--color-foreground)]" value={captureIndex} onChange={(event) => selectCapture(Number(event.target.value))}>
+                <select className="mt-1.5 block h-9 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-2 text-[12px] font-medium text-[var(--color-foreground)]" value={captureIndex} onChange={(event) => selectCapture(Number(event.target.value))}>
                   {captures.map((item, index) => (
                     <option value={index} key={`${item.capture_number ?? index}-${item.captured_at ?? index}`}>
                       Capture {String(item.capture_number ?? index + 1).padStart(2, "0")} - {item.windows?.[0]?.title || item.status || "No window"}
@@ -379,9 +379,9 @@ export function GuiPreviewPage() {
                   ))}
                 </select>
               </label>
-              <label className="block text-[9px] font-semibold text-[var(--color-muted)]">
+              <label className="block text-[12px] font-semibold text-[var(--color-muted)]">
                 Window
-                <select className="mt-1.5 block h-9 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-2 text-[10px] font-medium text-[var(--color-foreground)] disabled:opacity-50" value={windowIndex} disabled={windows.length < 2} onChange={(event) => setWindowIndex(Number(event.target.value))}>
+                <select className="mt-1.5 block h-9 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-2 text-[12px] font-medium text-[var(--color-foreground)] disabled:opacity-50" value={windowIndex} disabled={windows.length < 2} onChange={(event) => setWindowIndex(Number(event.target.value))}>
                   {windows.length === 0 && <option value={0}>No captured window</option>}
                   {windows.map((item, index) => <option value={index} key={`${index}-${item.title ?? "window"}`}>{item.title || `Window ${index + 1}`}</option>)}
                 </select>
@@ -393,8 +393,8 @@ export function GuiPreviewPage() {
             <Panel className="flex min-h-56 flex-col items-center justify-center gap-2 text-center">
               <AlertCircle size={22} className="text-[var(--color-warning)]" />
               <strong className="text-xs">{capture?.status === "failed" ? "Capture failed" : "No matching window in this capture"}</strong>
-              <span className="max-w-xl text-[10px] text-[var(--color-muted)]">{capture?.error?.message || capture?.message || "Choose another captured screen to preview its controls."}</span>
-              {capture?.selection_method && <span className="text-[9px] text-[var(--color-muted)]">Selection: {capture.selection_method}</span>}
+              <span className="max-w-xl text-[12px] text-[var(--color-muted)]">{capture?.error?.message || capture?.message || "Choose another captured screen to preview its controls."}</span>
+              {capture?.selection_method && <span className="text-[12px] text-[var(--color-muted)]">Selection: {capture.selection_method}</span>}
             </Panel>
           ) : (
             <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.65fr)_minmax(300px,0.75fr)]">
@@ -403,7 +403,7 @@ export function GuiPreviewPage() {
                   <div className="flex h-11 items-center justify-between border-b border-[#dbe2e9] bg-[#f7f8fa] px-3 text-[#27364a] dark:border-[#34465a] dark:bg-[#202d3c] dark:text-[#e7eef7]">
                     <div className="flex min-w-0 items-center gap-2">
                       <span className="grid h-6 w-6 shrink-0 place-items-center rounded bg-[#176d91] text-white"><Package size={13} /></span>
-                      <span className="truncate text-[10px] font-semibold">{title}</span>
+                      <span className="truncate text-[12px] font-semibold">{title}</span>
                     </div>
                     <div className="flex shrink-0 items-center gap-1 text-[#5b6b7b] dark:text-[#b4c1cf]" aria-hidden="true">
                       <span className="grid h-7 w-7 place-items-center"><Minus size={13} /></span>
@@ -417,11 +417,11 @@ export function GuiPreviewPage() {
                       <div className="absolute -right-12 top-28 h-40 w-40 rounded-full border border-white/10" />
                       <div className="absolute -right-7 top-32 h-28 w-28 rounded-full border border-white/10" />
                       <div className="relative">
-                        <p className="m-0 text-[8px] font-bold tracking-[1.6px] text-white/65">INSTALLER PREVIEW</p>
+                        <p className="m-0 text-[12px] font-bold tracking-[1.6px] text-white/65">INSTALLER PREVIEW</p>
                         <h2 className="mb-2 mt-3 break-words text-sm font-bold leading-snug">{productName}</h2>
                         <div className="h-1 w-9 rounded-full bg-white/60" />
                       </div>
-                      <div className="relative hidden text-[9px] leading-relaxed text-white/65 md:block">Captured screen<br />{displayTime(capture?.captured_at)}</div>
+                      <div className="relative hidden text-[12px] leading-relaxed text-white/65 md:block">Captured screen<br />{displayTime(capture?.captured_at)}</div>
                     </aside>
 
                     <div className="flex min-w-0 flex-col p-5 sm:p-7">
@@ -434,22 +434,22 @@ export function GuiPreviewPage() {
                         {detailTexts.map((text, index) => <p className="m-0 leading-relaxed" key={`${index}-${text.slice(0, 24)}`}>{text}</p>)}
 
                         {docs.map(({ component }, index) => (
-                          <div className="max-h-36 overflow-y-auto rounded border border-[#d8e0e8] bg-[#fbfcfd] p-3 text-[9px] leading-relaxed text-[#596779] dark:border-[#34465a] dark:bg-[#111b28] dark:text-[#b4c1cf]" key={`doc-${index}`}>
+                          <div className="max-h-36 overflow-y-auto rounded border border-[#d8e0e8] bg-[#fbfcfd] p-3 text-[12px] leading-relaxed text-[#596779] dark:border-[#34465a] dark:bg-[#111b28] dark:text-[#b4c1cf]" key={`doc-${index}`}>
                             {componentLabel(component) || "Document content is unavailable."}
                           </div>
                         ))}
 
                         {edits.map(({ component }, index) => (
-                          <label className="block text-[9px] font-semibold text-[#627286] dark:text-[#a7b6c7]" key={`edit-${index}`}>
+                          <label className="block text-[12px] font-semibold text-[#627286] dark:text-[#a7b6c7]" key={`edit-${index}`}>
                             {component.name || `Text field ${index + 1}`}
-                            <input className="mt-1 block h-9 w-full rounded border border-[#cbd5e1] bg-white px-2.5 text-[10px] font-normal text-[#26364a] dark:border-[#40546a] dark:bg-[#111b28] dark:text-[#e7eef7]" value={component.value || component.text || component.name || ""} readOnly />
+                            <input className="mt-1 block h-9 w-full rounded border border-[#cbd5e1] bg-white px-2.5 text-[12px] font-normal text-[#26364a] dark:border-[#40546a] dark:bg-[#111b28] dark:text-[#e7eef7]" value={component.value || component.text || component.name || ""} readOnly />
                           </label>
                         ))}
 
                         {combos.map(({ component }, index) => (
-                          <label className="block text-[9px] font-semibold text-[#627286] dark:text-[#a7b6c7]" key={`combo-${index}`}>
+                          <label className="block text-[12px] font-semibold text-[#627286] dark:text-[#a7b6c7]" key={`combo-${index}`}>
                             {component.name || `Selection ${index + 1}`}
-                            <select className="mt-1 block h-9 w-full rounded border border-[#cbd5e1] bg-white px-2.5 text-[10px] font-normal text-[#26364a] dark:border-[#40546a] dark:bg-[#111b28] dark:text-[#e7eef7]" disabled value={component.value || component.text || ""}>
+                            <select className="mt-1 block h-9 w-full rounded border border-[#cbd5e1] bg-white px-2.5 text-[12px] font-normal text-[#26364a] dark:border-[#40546a] dark:bg-[#111b28] dark:text-[#e7eef7]" disabled value={component.value || component.text || ""}>
                               <option>{component.value || component.text || "Captured selection"}</option>
                             </select>
                           </label>
@@ -458,7 +458,7 @@ export function GuiPreviewPage() {
                         {choices.length > 0 && (
                           <div className="space-y-2 rounded border border-[#e0e6ed] p-3 dark:border-[#34465a]">
                             {choices.map(({ component }, index) => (
-                              <label className="flex items-center gap-2 text-[10px]" key={`choice-${index}`}>
+                              <label className="flex items-center gap-2 text-[12px]" key={`choice-${index}`}>
                                 <input type={component.type === "RadioButton" ? "radio" : "checkbox"} checked={isCheckedState(component.selection_state)} disabled readOnly />
                                 <span>{componentLabel(component) || component.type}</span>
                               </label>
@@ -470,7 +470,7 @@ export function GuiPreviewPage() {
                           const value = progressValue(component.value);
                           return (
                             <div className="rounded border border-[#e0e6ed] bg-[#f8fafc] p-3 dark:border-[#34465a] dark:bg-[#111b28]" key={`progress-${index}`}>
-                              <div className="mb-2 flex justify-between gap-2 text-[9px] text-[#627286] dark:text-[#a7b6c7]">
+                              <div className="mb-2 flex justify-between gap-2 text-[12px] text-[#627286] dark:text-[#a7b6c7]">
                                 <span>{component.name || "Progress"}</span>
                                 <span>{value === null ? "Current value unavailable" : `${value}%`}</span>
                               </div>
@@ -487,7 +487,7 @@ export function GuiPreviewPage() {
                           <div className="max-h-36 overflow-hidden rounded border border-[#e0e6ed] dark:border-[#34465a]">
                             <div className="flex min-h-0">
                               <div className="min-w-0 flex-1 divide-y divide-[#e5eaf0] px-3 dark:divide-[#34465a]">
-                                {listItems.map(({ component }, index) => <div className="py-2 text-[10px]" key={`list-${index}`}>{componentLabel(component) || component.type}</div>)}
+                                {listItems.map(({ component }, index) => <div className="py-2 text-[12px]" key={`list-${index}`}>{componentLabel(component) || component.type}</div>)}
                               </div>
                               {verticalScrollBars.map((component, index) => <ScrollbarPreview component={component} key={`vertical-scrollbar-${index}`} />)}
                             </div>
@@ -502,22 +502,22 @@ export function GuiPreviewPage() {
                           </div>
                         )}
 
-                        {links.length > 0 && <div className="flex flex-wrap gap-x-3 gap-y-1">{links.map(({ component }, index) => <span className="break-all text-[9px] text-[#1675ac] underline dark:text-[#78a9ff]" key={`link-${index}`}>{componentLabel(component) || "Link"}</span>)}</div>}
+                        {links.length > 0 && <div className="flex flex-wrap gap-x-3 gap-y-1">{links.map(({ component }, index) => <span className="break-all text-[12px] text-[#1675ac] underline dark:text-[#78a9ff]" key={`link-${index}`}>{componentLabel(component) || "Link"}</span>)}</div>}
 
                         {images.length > 0 && <div className="flex flex-wrap gap-2">{images.map(({ component }, index) => <span className="grid h-10 min-w-10 place-items-center rounded border border-[#d8e0e8] bg-[#f8fafc] px-2 text-[#718096] dark:border-[#34465a] dark:bg-[#111b28]" title={componentLabel(component) || "Captured image"} key={`image-${index}`}><ImageIcon size={15} /></span>)}</div>}
 
                         {detailTexts.length === 0 && docs.length === 0 && edits.length === 0 && combos.length === 0 && choices.length === 0 && progressBars.length === 0 && listItems.length === 0 && links.length === 0 && images.length === 0 && (
-                          <div className="rounded-lg border border-dashed border-[#cbd5e1] p-5 text-center text-[10px] text-[#718096] dark:border-[#40546a] dark:text-[#94a4b8]">This screen has no additional controls to preview.</div>
+                          <div className="rounded-lg border border-dashed border-[#cbd5e1] p-5 text-center text-[12px] text-[#718096] dark:border-[#40546a] dark:text-[#94a4b8]">This screen has no additional controls to preview.</div>
                         )}
                       </div>
 
                       <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[#e5eaf0] pt-4 dark:border-[#34465a]">
-                        <span className="text-[9px] text-[#718096] dark:text-[#94a4b8]">{componentCount} captured components</span>
+                        <span className="text-[12px] text-[#718096] dark:text-[#94a4b8]">{componentCount} captured components</span>
                         <div className="flex flex-wrap justify-end gap-2">
                           {buttons.map(({ component }, index) => {
                             const label = componentLabel(component) || `Button ${index + 1}`;
                             const primary = /^(next|install|finish|ok|continue|done)$/i.test(label.trim());
-                            return <button className={`rounded-md border px-3 py-2 text-[9px] font-semibold opacity-80 ${primary ? "border-[#1675ac] bg-[#1879b9] text-white" : "border-[#cbd5e1] bg-white text-[#334155] dark:border-[#40546a] dark:bg-[#202d3c] dark:text-[#d5dfeb]"}`} disabled title="Preview only" key={`button-${index}`}>{label}</button>;
+                            return <button className={`rounded-md border px-3 py-2 text-[12px] font-semibold opacity-80 ${primary ? "border-[#1675ac] bg-[#1879b9] text-white" : "border-[#cbd5e1] bg-white text-[#334155] dark:border-[#40546a] dark:bg-[#202d3c] dark:text-[#d5dfeb]"}`} disabled title="Preview only" key={`button-${index}`}>{label}</button>;
                           })}
                         </div>
                       </div>
@@ -528,8 +528,8 @@ export function GuiPreviewPage() {
 
               <Panel className="p-0">
                 <div className="p-4 pb-0">
-                  <PanelTitle aside={<span className="text-[9px] font-medium text-[var(--color-muted)]">{componentCount} items</span>}>Captured component tree</PanelTitle>
-                  <p className="-mt-1 mb-3 text-[9px] leading-relaxed text-[var(--color-muted)]">Tree values come from the selected JSON capture. Original screen coordinates are not used in the preview.</p>
+                  <PanelTitle aside={<span className="text-[12px] font-medium text-[var(--color-muted)]">{componentCount} items</span>}>Captured component tree</PanelTitle>
+                  <p className="-mt-1 mb-3 text-[12px] leading-relaxed text-[var(--color-muted)]">Tree values come from the selected JSON capture. Original screen coordinates are not used in the preview.</p>
                 </div>
                 <div className="max-h-[540px] divide-y divide-[var(--color-border)] overflow-y-auto px-4 pb-2">
                   {inspectorEntries.map(({ component, depth }, index) => {
@@ -540,20 +540,20 @@ export function GuiPreviewPage() {
                       : undefined;
                     return (
                       <div className="flex items-start gap-2 py-2" style={{ paddingLeft: Math.min(depth, 5) * 8 }} key={`${component.type}-${component.automation_id}-${index}`} title={boundsText}>
-                        <span className="mt-0.5 shrink-0 rounded bg-[var(--color-primary-soft)] px-1.5 py-1 text-[8px] font-bold text-[var(--color-primary)]">{component.type || "Unknown"}</span>
+                        <span className="mt-0.5 shrink-0 rounded bg-[var(--color-primary-soft)] px-1.5 py-1 text-[12px] font-bold text-[var(--color-primary)]">{component.type || "Unknown"}</span>
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[9px] text-[var(--color-foreground)]">{label}</span>
-                          {(component.automation_id || component.class_name) && <span className="block truncate text-[8px] text-[var(--color-muted)]">{component.automation_id ? `ID ${component.automation_id}` : ""}{component.automation_id && component.class_name ? " / " : ""}{component.class_name || ""}</span>}
-                          {component.value && component.value !== label && <span className="block truncate text-[8px] text-[var(--color-muted)]">Value: {component.value}</span>}
+                          <span className="block truncate text-[12px] text-[var(--color-foreground)]">{label}</span>
+                          {(component.automation_id || component.class_name) && <span className="block truncate text-[12px] text-[var(--color-muted)]">{component.automation_id ? `ID ${component.automation_id}` : ""}{component.automation_id && component.class_name ? " / " : ""}{component.class_name || ""}</span>}
+                          {component.value && component.value !== label && <span className="block truncate text-[12px] text-[var(--color-muted)]">Value: {component.value}</span>}
                         </span>
-                        {component.selection_state && <span className="shrink-0 rounded bg-[var(--color-surface-subtle)] px-1.5 py-1 text-[8px] text-[var(--color-muted)]">{component.selection_state}</span>}
+                        {component.selection_state && <span className="shrink-0 rounded bg-[var(--color-surface-subtle)] px-1.5 py-1 text-[12px] text-[var(--color-muted)]">{component.selection_state}</span>}
                       </div>
                     );
                   })}
-                  {inspectorEntries.length === 0 && <p className="py-5 text-center text-[10px] text-[var(--color-muted)]">No component tree was saved for this window.</p>}
-                  {treeEntries.length > INSPECTOR_LIMIT && <p className="py-2 text-[9px] text-[var(--color-muted)]">Showing first {INSPECTOR_LIMIT} components.</p>}
+                  {inspectorEntries.length === 0 && <p className="py-5 text-center text-[12px] text-[var(--color-muted)]">No component tree was saved for this window.</p>}
+                  {treeEntries.length > INSPECTOR_LIMIT && <p className="py-2 text-[12px] text-[var(--color-muted)]">Showing first {INSPECTOR_LIMIT} components.</p>}
                 </div>
-                <div className="border-t border-[var(--color-border)] px-4 py-3 text-[9px] text-[var(--color-muted)]">Visual approximation only. No installer actions are sent.</div>
+                <div className="border-t border-[var(--color-border)] px-4 py-3 text-[12px] text-[var(--color-muted)]">Visual approximation only. No installer actions are sent.</div>
               </Panel>
             </div>
           )}

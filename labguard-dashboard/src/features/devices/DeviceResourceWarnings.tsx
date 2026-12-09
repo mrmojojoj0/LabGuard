@@ -69,37 +69,37 @@ export function DeviceResourceWarnings({
       <PanelTitle>Resource warnings</PanelTitle>
       <div className="grid gap-2">
         {snapshot && lowStorage.length === 0 && (
-          <p className="text-[9px] text-[var(--color-muted)]">No low storage volumes detected.</p>
+          <p className="text-[12px] text-[var(--color-muted)]">No low storage volumes detected.</p>
         )}
         {lowStorage.map((partition) => (
-          <div key={`${partition.device}:${partition.mountpoint}`} className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-2.5 text-[9px] text-[var(--color-foreground)]">
+          <div key={`${partition.device}:${partition.mountpoint}`} className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-2.5 text-[12px] text-[var(--color-foreground)]">
             <AlertTriangle size={14} className="mt-0.5 shrink-0 text-amber-600" />
             <span><strong>Low storage on {partition.mountpoint || partition.device}.</strong> {formatBytes(partition.free_bytes)} free of {formatBytes(partition.total_bytes)} ({partition.utilization_percent.toFixed(1)}% used).</span>
           </div>
         ))}
         {highMemoryProcesses.map((process) => (
-          <div key={`${process.pid}:${process.created_at_us ?? "unknown"}`} className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-2.5 text-[9px] text-[var(--color-foreground)]">
+          <div key={`${process.pid}:${process.created_at_us ?? "unknown"}`} className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-2.5 text-[12px] text-[var(--color-foreground)]">
             <AlertTriangle size={14} className="mt-0.5 shrink-0 text-amber-600" />
             <span><strong>High memory use: {process.name} (PID {process.pid}).</strong> Using {formatBytes(process.memory_bytes)} of {formatBytes(totalMemory)} RAM. Flagged at 20% of RAM or 2 GB.</span>
           </div>
         ))}
         {showProcessMemory && processList.isError && (
-          <p className="text-[9px] text-[var(--color-muted)]">Could not check process memory. Open the Processes tab to refresh the process list.</p>
+          <p className="text-[12px] text-[var(--color-muted)]">Could not check process memory. Open the Processes tab to refresh the process list.</p>
         )}
         {showProcessMemory && request.isError && (
-          <p className="text-[9px] text-[var(--color-muted)]">Could not request a process memory check.</p>
+          <p className="text-[12px] text-[var(--color-muted)]">Could not request a process memory check.</p>
         )}
         {showProcessMemory && !requestId && !request.isError && (
-          <p className="text-[9px] text-[var(--color-muted)]">Checking process memory…</p>
+          <p className="text-[12px] text-[var(--color-muted)]">Checking process memory…</p>
         )}
         {showProcessMemory && processList.data?.status === "PENDING" && (
-          <p className="text-[9px] text-[var(--color-muted)]">Waiting for process memory data…</p>
+          <p className="text-[12px] text-[var(--color-muted)]">Waiting for process memory data…</p>
         )}
         {showProcessMemory && processList.data?.status === "COMPLETE" && highMemoryProcesses.length === 0 && (
-          <p className="text-[9px] text-[var(--color-muted)]">No unusually high process memory use detected.</p>
+          <p className="text-[12px] text-[var(--color-muted)]">No unusually high process memory use detected.</p>
         )}
         {showProcessMemory && processList.data?.status === "FAILED" && (
-          <p className="text-[9px] text-[var(--color-muted)]">Process memory data is unavailable. Open the Processes tab for details.</p>
+          <p className="text-[12px] text-[var(--color-muted)]">Process memory data is unavailable. Open the Processes tab for details.</p>
         )}
       </div>
     </Panel>

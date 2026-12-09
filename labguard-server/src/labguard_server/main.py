@@ -12,7 +12,11 @@ from labguard_server.api import router
 from labguard_server.core.config import Settings
 from labguard_server.core.db import make_session_factory
 from labguard_server.core.events import AdminEventHub
-from labguard_server.api.websocket import router as websocket_router, status_monitor
+from labguard_server.api.websocket import (
+    router as websocket_router,
+    status_monitor,
+    transient_gui_decision_monitor,
+)
 from labguard_server.features.software.jobs import software_job_monitor
 from labguard_server.features.screenshots.service import screenshot_retention_monitor
 from labguard_server.features.exams.management import exam_monitor, exam_evidence_monitor
@@ -35,6 +39,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         application.state.admin_events.bind(asyncio.get_running_loop())
         application.state.active_devices = {}
         application.state.active_device_send_locks = {}
+        application.state.transient_gui_decisions = {}
         application.state.software_refresh_requests = {}
         application.state.live_telemetry = {}
         application.state.live_peripherals = {}
@@ -44,6 +49,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         application.state.device_restart_requests = {}
         application.state.camera_frames = {}
         monitor = asyncio.create_task(status_monitor(application))
+        transient_gui_monitor = asyncio.create_task(
+            transient_gui_decision_monitor(application))
         software_monitor = asyncio.create_task(software_job_monitor(application))
         screenshot_monitor = asyncio.create_task(screenshot_retention_monitor(application))
         exam_schedule_monitor = asyncio.create_task(exam_monitor(application))
@@ -55,6 +62,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             yield
         finally:
             monitor.cancel()
+            transient_gui_monitor.cancel()
             software_monitor.cancel()
             screenshot_monitor.cancel()
             exam_schedule_monitor.cancel()
@@ -64,6 +72,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             file_upload_monitor.cancel()
             try:
                 await monitor
+            except asyncio.CancelledError:
+                pass
+            try:
+                await transient_gui_monitor
             except asyncio.CancelledError:
                 pass
             try:

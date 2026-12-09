@@ -208,22 +208,22 @@ export function DeviceProcesses({ deviceId, totalMemoryBytes }: { deviceId: stri
         {listMutation.isPending || requestStatus === "PENDING" ? "Refreshing…" : "Refresh process list"}
       </Button>
     </div>
-    <p className="my-2 text-[10px] leading-relaxed text-[var(--color-muted)]">
+    <p className="my-2 text-[12px] leading-relaxed text-[var(--color-muted)]">
       CPU is normalized to total logical processor capacity, so 100% represents all available CPU capacity. Private memory shows resident memory unique to each process as a share of total RAM when telemetry is available; shared pages are not counted repeatedly. The Processes tab in Windows Task Manager may show a different value because it uses a private working-set measure. Process details include usernames and executable paths and are visible to lab admins. Terminate uses the Windows process API; on Windows it can end a process immediately without a save prompt. Force Kill uses the same Windows termination mechanism and is provided as a separate explicit action. Each action checks both PID and process creation time to avoid PID reuse.
     </p>
     {processList.isError && <QueryError error={processList.error} />}
     {processAction.isError && <QueryError error={processAction.error} />}
-    {processList.data?.status === "FAILED" && <p role="alert" className="mb-2 text-[10px] text-red-700">{processResultMessage(processList.data.result_code)}</p>}
-    {processList.data?.status === "EXPIRED" && <p role="alert" className="mb-2 rounded border border-amber-500/50 bg-amber-500/5 p-3 text-[10px] text-amber-800 dark:text-amber-200">The process request timed out without a response. Confirm the LabGuard Agent is updated, running, and connected, then refresh the process list.</p>}
+    {processList.data?.status === "FAILED" && <p role="alert" className="mb-2 text-[12px] text-red-700">{processResultMessage(processList.data.result_code)}</p>}
+    {processList.data?.status === "EXPIRED" && <p role="alert" className="mb-2 rounded border border-amber-500/50 bg-amber-500/5 p-3 text-[12px] text-amber-800 dark:text-amber-200">The process request timed out without a response. Confirm the LabGuard Agent is updated, running, and connected, then refresh the process list.</p>}
     {requestStatus === "PENDING" && <Loading label="Collecting process details…" />}
     {requestStatus === "COMPLETE" && processList.data?.result_code === "process_list_truncated" &&
-      <p className="mb-2 text-[10px] text-amber-700">{processResultMessage(processList.data.result_code)}</p>}
-    {rows.length > 0 && <div className="mb-3 flex flex-wrap items-center gap-3 text-[9px]">
+      <p className="mb-2 text-[12px] text-amber-700">{processResultMessage(processList.data.result_code)}</p>}
+    {rows.length > 0 && <div className="mb-3 flex flex-wrap items-center gap-3 text-[12px]">
       <label className="flex items-center gap-1.5 text-[var(--color-muted)]"><input type="checkbox" checked={groupSimilar} onChange={(event) => setGroupSimilar(event.target.checked)} />Group similar executables</label>
       <label className="flex items-center gap-1.5 text-[var(--color-muted)]"><input type="checkbox" checked={hideSystemProcesses} onChange={(event) => setHideSystemProcesses(event.target.checked)} />Hide NT AUTHORITY processes</label>
     </div>}
     {rows.length > 0 && <div className="overflow-x-auto">
-      <table className="w-full min-w-[900px] text-left text-[10px]">
+      <table className="w-full min-w-[900px] text-left text-[12px]">
         <thead><tr className="border-b border-[var(--color-border)] text-[var(--color-muted)]">
           <th className="p-2">{sortHeading("pid", "PID")}</th><th className="p-2">{sortHeading("name", "Name")}</th><th className="p-2">{sortHeading("username", "Username")}</th>
           <th className="p-2">{sortHeading("cpu", "CPU")}</th><th className="p-2">{sortHeading("memory", "Memory")}</th><th className="p-2">{sortHeading("executable", "Executable path")}</th>
@@ -281,8 +281,8 @@ export function DeviceProcesses({ deviceId, totalMemoryBytes }: { deviceId: stri
         })}</tbody>
       </table>
     </div>}
-    {requestStatus === "COMPLETE" && rows.length === 0 && <p className="p-4 text-center text-[10px] text-[var(--color-muted)]">No processes were returned.</p>}
-    {!listRequestId && <p className="p-4 text-center text-[10px] text-[var(--color-muted)]">Refresh to view processes running on this device.</p>}
+    {requestStatus === "COMPLETE" && rows.length === 0 && <p className="p-4 text-center text-[12px] text-[var(--color-muted)]">No processes were returned.</p>}
+    {!listRequestId && <p className="p-4 text-center text-[12px] text-[var(--color-muted)]">Refresh to view processes running on this device.</p>}
     {actionBusy && <div className="mt-2"><Loading label="Waiting for the endpoint process result…" /></div>}
   </Panel>;
 }

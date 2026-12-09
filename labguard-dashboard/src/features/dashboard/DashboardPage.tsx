@@ -113,7 +113,7 @@ export function DashboardPage() {
       {(devices.isError || pending.isError || audit.isError) && (
         <QueryError error={devices.error ?? pending.error ?? audit.error} />
       )}
-      <div className="mb-4 grid grid-cols-5 gap-3 max-[1300px]:grid-cols-3 max-[430px]:grid-cols-2">
+      <div className="mb-4 grid grid-cols-5 gap-3 max-[1300px]:grid-cols-3 max-[570px]:grid-cols-2">
         {cards.map((card) => {
           const Icon = card.icon;
           const loading =
@@ -183,7 +183,7 @@ export function DashboardPage() {
       <Panel className="mb-3.5">
         <PanelTitle>Live system telemetry</PanelTitle>
         {telemetry.isError ? (
-          <p className="text-[9px] text-[var(--color-muted)]">
+          <p className="text-[12px] text-[var(--color-muted)]">
             Aggregate telemetry is unavailable.
           </p>
         ) : (
@@ -328,7 +328,7 @@ export function DashboardPage() {
                       {item.target_id ? ` · ${item.target_id.slice(0, 8)}` : ""}
                     </span>
                   </div>
-                  <time className="flex shrink-0 items-center gap-1 text-[8px] text-[var(--color-muted)]">
+                  <time className="flex shrink-0 items-center gap-1 text-[12px] text-[var(--color-muted)]">
                     <Clock3 size={12} />
                     {new Date(item.occurred_at).toLocaleString()}
                   </time>
@@ -343,7 +343,7 @@ export function DashboardPage() {
         </Panel>
       </div>
       {statuses.isError && (
-        <p className="mt-2 block text-[9px] leading-relaxed text-[var(--color-muted)]">
+        <p className="mt-2 block text-[12px] leading-relaxed text-[var(--color-muted)]">
           Some device status records could not be loaded. Counts include only
           available server status responses.
         </p>

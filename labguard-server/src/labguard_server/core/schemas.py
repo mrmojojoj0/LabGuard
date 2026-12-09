@@ -865,36 +865,49 @@ class GuiInteractionAction(BaseModel):
     model_config = ConfigDict(extra="forbid")
     sequence: StrictInt = Field(ge=1, le=250)
     control_id: StrictStr = Field(min_length=1, max_length=96)
-    control_type: Literal["Button", "CheckBox", "RadioButton"]
+    control_type: Literal["Button", "CheckBox", "RadioButton", "Edit"]
     text: StrictStr = Field(max_length=500)
     current_state: Literal[
         "enabled", "disabled", "checked", "unchecked", "indeterminate",
         "selected", "not selected", "unknown",
     ]
-    action: Literal["none", "click", "set_state", "select"]
+    action: Literal["none", "click", "set_state", "select", "set_text"]
     desired_state: Literal["checked", "unchecked", "selected"] | None = None
+    text_value: StrictStr | None = Field(default=None, max_length=2048)
 
     @model_validator(mode="after")
     def action_matches_control(self):
         if self.control_type == "Button":
-            if self.action not in {"none", "click"} or self.desired_state is not None:
+            if (self.action not in {"none", "click"} or self.desired_state is not None
+                    or self.text_value is not None):
                 raise ValueError("button actions must be none or click")
             if self.current_state != "enabled" and self.action != "none":
                 raise ValueError("disabled buttons cannot be activated")
         elif self.control_type == "CheckBox":
-            if self.action not in {"none", "set_state"}:
+            if self.action not in {"none", "set_state"} or self.text_value is not None:
                 raise ValueError("checkbox actions must set their state")
             if self.action == "set_state" and self.desired_state not in {"checked", "unchecked"}:
                 raise ValueError("checkbox actions require a checked or unchecked state")
             if self.action == "none" and self.desired_state is not None:
                 raise ValueError("inactive checkbox actions cannot set a state")
-        else:
-            if self.action not in {"none", "select"}:
+        elif self.control_type == "RadioButton":
+            if self.action not in {"none", "select"} or self.text_value is not None:
                 raise ValueError("radio actions must select an option")
             if self.action == "select" and self.desired_state != "selected":
                 raise ValueError("radio actions must select the option")
             if self.action == "none" and self.desired_state is not None:
                 raise ValueError("inactive radio actions cannot set a state")
+        else:
+            if self.action not in {"none", "set_text"} or self.desired_state is not None:
+                raise ValueError("edit actions must set text")
+            if (self.action == "set_text") != (self.text_value is not None):
+                raise ValueError("text actions require an explicit value")
+            if self.action == "set_text" and self.current_state != "enabled":
+                raise ValueError("disabled edit controls cannot receive text")
+            if self.text_value is not None and "\x00" in self.text_value:
+                raise ValueError("text values cannot contain null characters")
+            if self.action == "none" and self.text_value is not None:
+                raise ValueError("inactive edit actions cannot set text")
         return self
 
 
@@ -905,6 +918,13 @@ class GuiActionKnowledgeUpdateIn(BaseModel):
     ui_signature: StrictStr = Field(pattern=r"^[0-9a-f]{64}$")
     interaction_sequence: list[GuiInteractionAction] = Field(max_length=250)
     expected_transition: StrictBool
+
+    @model_validator(mode="after")
+    def cache_cannot_store_text_entry(self):
+        if any(item.control_type == "Edit" or item.action == "set_text"
+               for item in self.interaction_sequence):
+            raise ValueError("text entry actions cannot be stored in the GUI cache")
+        return self
 
 
 def _validate_gui_snapshot_tree(component_tree: dict) -> None:
@@ -921,6 +941,24 @@ def _validate_gui_snapshot_tree(component_tree: dict) -> None:
         stack.extend((child, depth + 1) for child in children)
 
 
+def _redact_gui_edit_values(component_tree: object) -> None:
+    if not isinstance(component_tree, dict):
+        return
+    stack = [(component_tree, False)]
+    while stack:
+        component, inside_edit = stack.pop()
+        if not isinstance(component, dict):
+            continue
+        inside_edit = inside_edit or str(component.get("type") or "").casefold() == "edit"
+        if inside_edit:
+            for field in ("name", "text", "value"):
+                if field in component:
+                    component[field] = ""
+        children = component.get("children", [])
+        if isinstance(children, list):
+            stack.extend((child, inside_edit) for child in children)
+
+
 class GuiObservationIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     job_id: UUID
@@ -929,6 +967,15 @@ class GuiObservationIn(BaseModel):
     installer_identity: dict[StrictStr, StrictStr | None]
     snapshot: dict[str, Any]
     reason: Literal["unfamiliar_ui", "validation_failed", "waiting_idle"]
+
+    @model_validator(mode="before")
+    @classmethod
+    def redact_edit_values(cls, value):
+        if isinstance(value, dict):
+            snapshot = value.get("snapshot")
+            if isinstance(snapshot, dict):
+                _redact_gui_edit_values(snapshot.get("component_tree"))
+        return value
 
     @model_validator(mode="after")
     def snapshot_is_bounded(self):
@@ -965,7 +1012,7 @@ class GuiObservationIn(BaseModel):
 
 class GuiInteractionDecisionIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    schema_version: Literal[1]
+    schema_version: Literal[1, 2]
     request_id: UUID
     job_id: UUID
     session_id: UUID
@@ -977,6 +1024,12 @@ class GuiInteractionDecisionIn(BaseModel):
 
     @model_validator(mode="after")
     def transition_matches_actions(self):
+        if (any(item.control_type == "Edit" for item in self.interaction_sequence)
+                and self.schema_version != 2):
+            raise ValueError("editable text controls require GUI interaction schema version 2")
+        if sum(len((item.text_value or "").encode("utf-8"))
+               for item in self.interaction_sequence) > 8192:
+            raise ValueError("combined text input exceeds its size limit")
         if any(item.control_type == "Button" and item.action == "click"
                for item in self.interaction_sequence) and not self.expected_transition:
             raise ValueError("button clicks require transition validation")
@@ -997,6 +1050,15 @@ class GuiActionResultIn(BaseModel):
     expected_transition: StrictBool
     post_snapshot: dict[str, Any] | None = None
     error_code: StrictStr | None = Field(default=None, max_length=64, pattern=r"^[a-z0-9_:-]+$")
+
+    @model_validator(mode="before")
+    @classmethod
+    def redact_edit_values(cls, value):
+        if isinstance(value, dict):
+            snapshot = value.get("post_snapshot")
+            if isinstance(snapshot, dict):
+                _redact_gui_edit_values(snapshot.get("component_tree"))
+        return value
 
     @model_validator(mode="after")
     def post_snapshot_is_bounded(self):

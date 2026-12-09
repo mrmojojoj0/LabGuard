@@ -18,7 +18,7 @@ type CacheDraft = {
   interaction_sequence: GuiCacheAction[];
 };
 
-const selectClass = "h-8 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[10px] text-[var(--color-foreground)]";
+const selectClass = "h-8 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[12px] text-[var(--color-foreground)]";
 const PAGE_SIZE = 50;
 
 function dateLabel(value: string | null): string {
@@ -134,18 +134,18 @@ function GuiCacheEntryCard({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="m-0 break-words text-xs font-semibold text-[var(--color-foreground)]">{installerLabel(entry)}</h3>
-            <span className={`rounded-full px-2 py-0.5 text-[8px] font-bold ${entry.validation_status === "VALID" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900"}`}>
+            <span className={`rounded-full px-2 py-0.5 text-[12px] font-bold ${entry.validation_status === "VALID" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900"}`}>
               {entry.validation_status}
             </span>
           </div>
           {detailsExpanded && (
             <>
-              <p className="mb-1 mt-1 break-all text-[9px] text-[var(--color-muted)]">
+              <p className="mb-1 mt-1 break-all text-[12px] text-[var(--color-muted)]">
                 {identity.package_id || "Package ID unavailable"}{identity.version ? ` · ${identity.version}` : ""}
                 {identity.filename ? ` · ${identity.filename}` : ""}
               </p>
-              <code className="block break-all text-[8px] text-[var(--color-muted)]">{entry.fingerprint}</code>
-              <p className="mb-0 mt-1 text-[8px] text-[var(--color-muted)]">
+              <code className="block break-all text-[12px] text-[var(--color-muted)]">{entry.fingerprint}</code>
+              <p className="mb-0 mt-1 text-[12px] text-[var(--color-muted)]">
                 Used {entry.success_count} times · {entry.failure_count} failures · Last used {dateLabel(entry.last_used_at)}
               </p>
             </>
@@ -191,9 +191,9 @@ function GuiCacheEntryCard({
         className="mt-3 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-2"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <strong className="text-[9px] text-[var(--color-foreground)]">Saved control actions</strong>
+          <strong className="text-[12px] text-[var(--color-foreground)]">Saved control actions</strong>
           {editing && draft ? (
-            <label className="flex items-center gap-2 text-[9px] text-[var(--color-muted)]">
+            <label className="flex items-center gap-2 text-[12px] text-[var(--color-muted)]">
               <input
                 type="checkbox"
                 checked={transition}
@@ -204,22 +204,22 @@ function GuiCacheEntryCard({
               Expect the installer page to change
             </label>
           ) : (
-            <span className="text-[8px] text-[var(--color-muted)]">
+            <span className="text-[12px] text-[var(--color-muted)]">
               {transition ? "Page transition expected" : "Page transition not required"}
             </span>
           )}
         </div>
         <div className="mt-2 divide-y divide-[var(--color-border)]">
           {!editable && (
-            <p className="mb-0 border-b border-[var(--color-border)] py-2 text-[9px] text-amber-700">
+            <p className="mb-0 border-b border-[var(--color-border)] py-2 text-[12px] text-amber-700">
               This legacy or incomplete entry cannot be edited safely. Delete it to prevent reuse.
             </p>
           )}
           {sequence.map((action, index) => (
             <div className="grid gap-2 py-2 md:grid-cols-[minmax(0,1fr)_130px_120px] md:items-center" key={`${action.control_id}-${index}`}>
               <div className="min-w-0">
-                <span className="block break-words text-[9px] text-[var(--color-foreground)]">{action.text || action.control_type}</span>
-                <span className="block break-all text-[8px] text-[var(--color-muted)]">
+                <span className="block break-words text-[12px] text-[var(--color-foreground)]">{action.text || action.control_type}</span>
+                <span className="block break-all text-[12px] text-[var(--color-muted)]">
                   {action.control_type} · currently {action.current_state} · {action.control_id}
                 </span>
               </div>
@@ -236,7 +236,7 @@ function GuiCacheEntryCard({
                   {action.control_type === "RadioButton" && <option value="select">Select radio option</option>}
                 </select>
               ) : (
-                <span className="text-[9px] font-medium text-[var(--color-foreground)]">{actionLabel(action)}</span>
+                <span className="text-[12px] font-medium text-[var(--color-foreground)]">{actionLabel(action)}</span>
               )}
               {editing && action.action === "set_state" && (
                 <select
@@ -250,11 +250,11 @@ function GuiCacheEntryCard({
                 </select>
               )}
               {editing && action.action === "select" && (
-                <span className="text-[9px] text-[var(--color-muted)]">Selected</span>
+                <span className="text-[12px] text-[var(--color-muted)]">Selected</span>
               )}
             </div>
           ))}
-          {sequence.length === 0 && <p className="mb-0 py-2 text-[9px] text-[var(--color-muted)]">No controls were saved.</p>}
+          {sequence.length === 0 && <p className="mb-0 py-2 text-[12px] text-[var(--color-muted)]">No controls were saved.</p>}
         </div>
       </div>
     </article>
@@ -345,7 +345,7 @@ export function GuiCacheManager() {
     <Panel className="mb-4">
       <PanelTitle aside={(
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[9px] text-[var(--color-muted)]">{search.trim() ? `${total} matches · ${allTotal} total` : `${allTotal} saved`}</span>
+          <span className="text-[12px] text-[var(--color-muted)]">{search.trim() ? `${total} matches · ${allTotal} total` : `${allTotal} saved`}</span>
           {canManage && (
             <Button className="border-red-200 text-red-700" disabled={!allTotal || clear.isPending} onClick={clearAll}>
               <RotateCcw size={12} /> {clear.isPending ? "Clearing…" : "Clear cache"}
@@ -355,7 +355,7 @@ export function GuiCacheManager() {
       )}>
         <span className="flex items-center gap-2"><Database size={14} /> Saved installer interactions</span>
       </PanelTitle>
-      <p className="mb-3 mt-1 text-[9px] text-[var(--color-muted)]">
+      <p className="mb-3 mt-1 text-[12px] text-[var(--color-muted)]">
         Shared, server-side decisions used across client jobs. Viewers can inspect entries; lab administrators can edit or clear them. Active installer jobs may finish using an already loaded decision.
       </p>
       {cache.isError && <QueryError error={cache.error} />}
@@ -364,7 +364,7 @@ export function GuiCacheManager() {
           <label className="mb-3 flex max-w-md items-center gap-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2">
             <Search size={13} className="text-[var(--color-muted)]" />
             <input
-              className="h-8 min-w-0 flex-1 bg-transparent text-[10px] text-[var(--color-foreground)] outline-none"
+              className="h-8 min-w-0 flex-1 bg-transparent text-[12px] text-[var(--color-foreground)] outline-none"
               value={search}
               onChange={(event) => { setSearch(event.currentTarget.value); setPage(0); }}
               placeholder="Search package or fingerprint"
@@ -395,14 +395,14 @@ export function GuiCacheManager() {
               );
             })}
             {items.length === 0 && (
-              <div className="rounded-lg border border-dashed border-[var(--color-border)] px-4 py-8 text-center text-[10px] text-[var(--color-muted)]">
+              <div className="rounded-lg border border-dashed border-[var(--color-border)] px-4 py-8 text-center text-[12px] text-[var(--color-muted)]">
                 {search ? "No saved interactions match this search." : "No persistent installer interactions are cached yet."}
               </div>
             )}
           </div>
           {total > PAGE_SIZE && (
             <div className="mt-3 flex items-center justify-between border-t border-[var(--color-border)] pt-3">
-              <span className="text-[9px] text-[var(--color-muted)]">Page {page + 1} of {pageCount}</span>
+              <span className="text-[12px] text-[var(--color-muted)]">Page {page + 1} of {pageCount}</span>
               <div className="flex gap-2">
                 <Button disabled={page === 0} onClick={() => setPage((current) => current - 1)}>Previous</Button>
                 <Button disabled={page + 1 >= pageCount} onClick={() => setPage((current) => current + 1)}>Next</Button>

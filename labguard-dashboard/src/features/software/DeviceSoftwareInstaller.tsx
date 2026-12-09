@@ -14,7 +14,7 @@ type Selection =
   | { kind: "GUI_NEW"; file: File }
   | { kind: "GUI_UPLOADED"; file: FileUploadRecord };
 
-const inputClass = "h-9 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[10px] text-[var(--color-foreground)]";
+const inputClass = "h-9 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[12px] text-[var(--color-foreground)]";
 const GUI_INSTALLER_EXTENSION = /\.(exe|msi|msix)$/i;
 
 function formatFileSize(bytes: number) {
@@ -114,7 +114,7 @@ export function DeviceSoftwareInstaller({ deviceId }: { deviceId: string }) {
   return <>
     <Panel className="mb-4">
       <PanelTitle>Install software on this device</PanelTitle>
-      <p className="mb-2 text-[9px] text-[var(--color-muted)]">Search WinGet, use an approved Chocolatey package, or run an uploaded installer in the logged-in Windows session. New installer screens require human approval.</p>
+      <p className="mb-2 text-[12px] text-[var(--color-muted)]">Search WinGet, use an approved Chocolatey package, or run an uploaded installer in the logged-in Windows session. New installer screens require human approval.</p>
       <form className="my-3 flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); setSearchedQuery(query.trim()); search.mutate(query.trim()); }}>
         <input className={`${inputClass} min-w-64 flex-1`} aria-label="Device WinGet search" placeholder="Search package name" value={query} onChange={(event) => setQuery(event.target.value)} maxLength={128} required />
         <Button disabled={!query.trim() || search.isPending}>{search.isPending ? "Searching…" : "Search WinGet"}</Button>
@@ -122,21 +122,21 @@ export function DeviceSoftwareInstaller({ deviceId }: { deviceId: string }) {
       </form>
       {search.isError && <QueryError error={search.error} />}
       {search.data && <div className="divide-y divide-[var(--color-border)]" aria-live="polite">
-        {!search.data.results.length ? <p className="py-2 text-[10px] text-[var(--color-muted)]">No packages found for “{searchedQuery}”.</p> : search.data.results.map((pkg) => <div className="flex flex-wrap items-center justify-between gap-3 py-2" key={`${pkg.source}:${pkg.package_id}`}>
-          <span className="text-[10px] text-[var(--color-foreground)]">{pkg.name} <span className="text-[var(--color-muted)]">· {pkg.package_id} · {pkg.version || "Latest"}</span></span>
+        {!search.data.results.length ? <p className="py-2 text-[12px] text-[var(--color-muted)]">No packages found for “{searchedQuery}”.</p> : search.data.results.map((pkg) => <div className="flex flex-wrap items-center justify-between gap-3 py-2" key={`${pkg.source}:${pkg.package_id}`}>
+          <span className="text-[12px] text-[var(--color-foreground)]">{pkg.name} <span className="text-[var(--color-muted)]">· {pkg.package_id} · {pkg.version || "Latest"}</span></span>
           <Button onClick={() => { setScope("MACHINE"); setSelection({ kind: "WINGET", pkg }); }}>Install</Button>
         </div>)}
       </div>}
       {chocolatey.isError && <QueryError error={chocolatey.error} />}
       {chocolatey.isLoading ? <Loading label="Loading approved Chocolatey packages…" /> : chocolatey.data?.length ? <div className="mt-2 divide-y divide-[var(--color-border)]">
         {chocolatey.data.map((pkg) => <div className="flex flex-wrap items-center justify-between gap-3 py-2" key={pkg.id}>
-          <span className="text-[10px] text-[var(--color-foreground)]">{pkg.display_name} <span className="text-[var(--color-muted)]">· {pkg.package_id} · machine scope</span></span>
+          <span className="text-[12px] text-[var(--color-foreground)]">{pkg.display_name} <span className="text-[var(--color-muted)]">· {pkg.package_id} · machine scope</span></span>
           <Button onClick={() => setSelection({ kind: "CHOCO", pkg })}>Install Chocolatey package</Button>
         </div>)}
-      </div> : <p className="text-[9px] text-[var(--color-muted)]">No approved Chocolatey packages are available.</p>}
+      </div> : <p className="text-[12px] text-[var(--color-muted)]">No approved Chocolatey packages are available.</p>}
       <div className="mt-4 border-t border-[var(--color-border)] pt-3">
-        <p className="mb-2 text-[10px] font-semibold text-[var(--color-foreground)]">Run a GUI installer</p>
-        <p className="mb-2 text-[9px] text-[var(--color-muted)]">Choose a new installer from this computer or reuse an uploaded EXE, MSI, or MSIX. The installer opens visibly on the device; GUI uninstall is not supported.</p>
+        <p className="mb-2 text-[12px] font-semibold text-[var(--color-foreground)]">Run a GUI installer</p>
+        <p className="mb-2 text-[12px] text-[var(--color-muted)]">Choose a new installer from this computer or reuse an uploaded EXE, MSI, or MSIX. The installer opens visibly on the device; GUI uninstall is not supported.</p>
         <input ref={guiInstallerInput} className="hidden" type="file" accept=".exe,.msi,.msix"
           onChange={(event) => {
             const file = event.currentTarget.files?.[0];
@@ -145,26 +145,26 @@ export function DeviceSoftwareInstaller({ deviceId }: { deviceId: string }) {
           }} />
         <Button onClick={() => guiInstallerInput.current?.click()}>Choose new installer</Button>
         <div className="mt-3 border-t border-[var(--color-border)] pt-3">
-          <p className="mb-2 text-[10px] font-semibold text-[var(--color-foreground)]">Previously uploaded installers</p>
+          <p className="mb-2 text-[12px] font-semibold text-[var(--color-foreground)]">Previously uploaded installers</p>
           {uploadedFiles.isError && <QueryError error={uploadedFiles.error} />}
           {uploadedFiles.isLoading ? <Loading label="Loading uploaded installers…" /> : availableInstallers.length ?
             <div className="max-h-52 divide-y divide-[var(--color-border)] overflow-y-auto">
               {availableInstallers.map((file) => <div className="flex flex-wrap items-center justify-between gap-2 py-2" key={file.id}>
-                <span className="min-w-0 text-[10px] text-[var(--color-foreground)]">
+                <span className="min-w-0 text-[12px] text-[var(--color-foreground)]">
                   <span className="block truncate" title={file.original_filename}>{file.original_filename}</span>
-                  <span className="text-[9px] text-[var(--color-muted)]">{formatFileSize(file.file_size)} · uploaded {new Date(file.uploaded_at).toLocaleString()}</span>
+                  <span className="text-[12px] text-[var(--color-muted)]">{formatFileSize(file.file_size)} · uploaded {new Date(file.uploaded_at).toLocaleString()}</span>
                 </span>
                 <Button onClick={() => setSelection({ kind: "GUI_UPLOADED", file })}>Use this file</Button>
               </div>)}
-            </div> : !uploadedFiles.isError && <p className="text-[9px] text-[var(--color-muted)]">No unexpired GUI installer uploads are available.</p>}
+            </div> : !uploadedFiles.isError && <p className="text-[12px] text-[var(--color-muted)]">No unexpired GUI installer uploads are available.</p>}
         </div>
       </div>
     </Panel>
     <Panel className="mb-4">
       <PanelTitle>Recent jobs for this device</PanelTitle>
       {jobs.isError && <QueryError error={jobs.error} />}
-      {jobs.isLoading ? <Loading label="Loading device software jobs…" /> : !jobs.data?.items.length ? <p className="pt-2 text-[10px] text-[var(--color-muted)]">No software jobs for this device.</p> : <div className="divide-y divide-[var(--color-border)]">
-        {jobs.data.items.slice(0, 5).map((job) => <div className="flex flex-wrap items-center justify-between gap-2 py-2 text-[10px]" key={job.id}>
+      {jobs.isLoading ? <Loading label="Loading device software jobs…" /> : !jobs.data?.items.length ? <p className="pt-2 text-[12px] text-[var(--color-muted)]">No software jobs for this device.</p> : <div className="divide-y divide-[var(--color-border)]">
+        {jobs.data.items.slice(0, 5).map((job) => <div className="flex flex-wrap items-center justify-between gap-2 py-2 text-[12px]" key={job.id}>
           <span className="font-semibold text-[var(--color-foreground)]">{job.action} {job.source === "UPLOADED_INSTALLER" ? "uploaded installer" : job.package_id}</span>
           <span className="text-[var(--color-muted)]">{job.status} · {job.progress_percent}%{displayJobProgressMessage(job.status, job.progress_message) ? ` · ${displayJobProgressMessage(job.status, job.progress_message)}` : ""}{job.error_message ? ` · ${job.error_message}` : job.status === "SUCCEEDED" ? ` · ${job.result_summary ?? ""}` : ""}</span>
           <SoftwareJobCancelButton job={job} />
@@ -175,13 +175,13 @@ export function DeviceSoftwareInstaller({ deviceId }: { deviceId: string }) {
     {selection && <div className="fixed inset-0 z-[100] grid place-items-center bg-slate-950/45 p-4" role="presentation">
       <section className="w-full max-w-lg rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-2xl" role="alertdialog" aria-modal="true" aria-labelledby="device-install-title">
         <h2 id="device-install-title" className="text-lg font-bold text-[var(--color-foreground)]">Confirm installation</h2>
-        {selection.kind === "GUI_NEW" && <p className="mt-2 text-[10px] text-[var(--color-muted)]">This installer will be uploaded before it is sent to the device.</p>}
-        {selection.kind === "GUI_UPLOADED" && <p className="mt-2 text-[10px] text-[var(--color-muted)]">This existing upload will be reused; it will not be uploaded again.</p>}
+        {selection.kind === "GUI_NEW" && <p className="mt-2 text-[12px] text-[var(--color-muted)]">This installer will be uploaded before it is sent to the device.</p>}
+        {selection.kind === "GUI_UPLOADED" && <p className="mt-2 text-[12px] text-[var(--color-muted)]">This existing upload will be reused; it will not be uploaded again.</p>}
         {selection.kind === "WINGET" && details.isLoading ? <Loading label="Verifying exact WinGet package?" /> : selection.kind === "WINGET" && details.isError ? <QueryError error={details.error} /> : <>
           <p className="my-3 text-[11px] text-[var(--color-muted)]">{selection.kind === "WINGET" ? `${details.data?.display_name} · ${selection.pkg.package_id} · ${selection.pkg.version || details.data?.version || "latest"}` : selection.kind === "CHOCO" ? `${selection.pkg.display_name} · ${selection.pkg.package_id} · ${selection.pkg.version_policy}` : selection.kind === "GUI_NEW" ? `${selection.file.name} · new installer upload` : `${selection.file.original_filename} · previously uploaded installer`}</p>
-          {selection.kind === "WINGET" ? <label className="text-[10px] text-[var(--color-muted)]">Installation scope <select aria-label="Device installation scope" className={`${inputClass} ml-2`} value={scope} onChange={(event) => setScope(event.target.value as "MACHINE" | "USER")}><option value="MACHINE">Machine</option><option value="USER">Current user (foreground agent only)</option></select></label> : <p className="text-[10px] text-[var(--color-muted)]">GUI installers run in the current interactive Windows session.</p>}
+          {selection.kind === "WINGET" ? <label className="text-[12px] text-[var(--color-muted)]">Installation scope <select aria-label="Device installation scope" className={`${inputClass} ml-2`} value={scope} onChange={(event) => setScope(event.target.value as "MACHINE" | "USER")}><option value="MACHINE">Machine</option><option value="USER">Current user (foreground agent only)</option></select></label> : <p className="text-[12px] text-[var(--color-muted)]">GUI installers run in the current interactive Windows session.</p>}
         </>}
-        {createJob.isError && <div role="alert" className="mt-3 text-[10px] text-red-700">{createJob.error.message}</div>}
+        {createJob.isError && <div role="alert" className="mt-3 text-[12px] text-red-700">{createJob.error.message}</div>}
         <div className="mt-5 flex justify-end gap-2"><Button disabled={createJob.isPending} onClick={() => setSelection(null)}>Cancel</Button><Button className="bg-[var(--color-primary)] text-white" disabled={(selection.kind === "WINGET" && (details.isLoading || details.isError)) || createJob.isPending} onClick={() => createJob.mutate()}>{createJob.isPending ? "Submitting…" : "Confirm installation"}</Button></div>
       </section>
     </div>}

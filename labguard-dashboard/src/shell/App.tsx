@@ -140,7 +140,7 @@ function Shell({ children }: { children: ReactNode }) {
           </span>
           <div className={`sidebar-copy ${collapsed ? "min-[721px]:hidden" : ""}`}>
             <strong className="block text-[17px]">LabGuard</strong>
-            <small className="block text-[9px] tracking-[1.4px] text-slate-400">
+            <small className="block text-[12px] tracking-[1.4px] text-slate-400">
               ADMIN CONSOLE
             </small>
           </div>
@@ -171,7 +171,7 @@ function Shell({ children }: { children: ReactNode }) {
           </span>
           <span className={`sidebar-copy flex-1 ${collapsed ? "min-[721px]:hidden" : ""}`}>
             <strong className="block text-xs">Lab Network</strong>
-            <small className="block text-[10px] text-slate-400">
+            <small className="block text-[12px] text-slate-400">
               Institution workspace
             </small>
           </span>
@@ -180,7 +180,7 @@ function Shell({ children }: { children: ReactNode }) {
         <nav className="flex-1 overflow-y-auto">
           {groups.map((group) => (
             <div className="mb-5" key={group.title}>
-              <p className={`sidebar-copy mb-1.5 px-2.5 text-[9px] font-bold tracking-[1.2px] text-slate-500 ${collapsed ? "min-[721px]:hidden" : ""}`}>
+              <p className={`sidebar-copy mb-1.5 px-2.5 text-[12px] font-bold tracking-[1.2px] text-slate-500 ${collapsed ? "min-[721px]:hidden" : ""}`}>
                 {group.title}
               </p>
               {group.items.map((item) => {
@@ -226,7 +226,7 @@ function Shell({ children }: { children: ReactNode }) {
             <strong className="block truncate text-[11px]">
               {admin?.username}
             </strong>
-            <small className="block truncate text-[9px] text-slate-400">
+            <small className="block truncate text-[12px] text-slate-400">
               {admin?.role?.replaceAll("_", " ")}
             </small>
           </span>
@@ -281,7 +281,7 @@ function Shell({ children }: { children: ReactNode }) {
                 value={deviceSearch}
                 onChange={(event) => setDeviceSearch(event.target.value)}
               />
-              <kbd className="text-[9px] text-[var(--color-muted)] max-[720px]:hidden">
+              <kbd className="text-[12px] text-[var(--color-muted)] max-[720px]:hidden">
                 ⌘ K
               </kbd>
             </form>
@@ -312,7 +312,7 @@ function Shell({ children }: { children: ReactNode }) {
         <div className="mx-auto w-full max-w-[1420px] flex-1 px-9 py-9 max-[720px]:px-4 max-[720px]:py-6">
           {children}
         </div>
-        <footer className="border-t border-[var(--color-border)] px-9 py-4 text-[10px] text-[var(--color-muted)] max-[720px]:px-4">
+        <footer className="border-t border-[var(--color-border)] px-9 py-4 text-[12px] text-[var(--color-muted)] max-[720px]:px-4">
           LabGuard Admin Console <span className="px-1">·</span> Live fleet
           operations
         </footer>

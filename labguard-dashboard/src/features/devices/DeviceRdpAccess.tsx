@@ -82,14 +82,14 @@ export function DeviceRdpAccess({ deviceId }: { deviceId: string }) {
 
   return <Panel>
     <PanelTitle>Remote Desktop</PanelTitle>
-    <p className="my-3 text-[10px] leading-relaxed text-[var(--color-muted)]">
+    <p className="my-3 text-[12px] leading-relaxed text-[var(--color-muted)]">
       Request a temporary 60-minute RDP window. Windows still requires an account and password for this PC. Access is limited to its local subnet on Domain/Private firewall profiles; LabGuard never handles Windows credentials.
     </p>
     {request.isError && <QueryError error={request.error} />}
     {request.data?.status === "PENDING" && <div className="mb-3"><Loading label="Preparing Remote Desktop on the PC…" /></div>}
-    {request.data?.status === "FAILED" && <p role="alert" className="mb-3 text-[10px] text-red-700">{failureMessage[request.data.error_code ?? ""] ?? `RDP preparation failed (${request.data.error_code ?? "unknown"}).`}</p>}
-    {request.data?.status === "EXPIRED" && <p className="mb-3 text-[10px] text-[var(--color-muted)]">The request expired before RDP became ready. Request access again.</p>}
-    {leaseActive && request.data && <div className="mb-3 rounded-lg bg-[var(--color-surface-subtle)] p-3 text-[10px] text-[var(--color-foreground)]">
+    {request.data?.status === "FAILED" && <p role="alert" className="mb-3 text-[12px] text-red-700">{failureMessage[request.data.error_code ?? ""] ?? `RDP preparation failed (${request.data.error_code ?? "unknown"}).`}</p>}
+    {request.data?.status === "EXPIRED" && <p className="mb-3 text-[12px] text-[var(--color-muted)]">The request expired before RDP became ready. Request access again.</p>}
+    {leaseActive && request.data && <div className="mb-3 rounded-lg bg-[var(--color-surface-subtle)] p-3 text-[12px] text-[var(--color-foreground)]">
       <p>Ready for <strong>{request.data.hostname}</strong> until {new Date(request.data.access_expires_at).toLocaleTimeString()}.</p>
       <p className="mt-1">{rdpUsername ? <>Connect as <strong>{rdpUsername}</strong>.</> : "No RDP account name was reported by this endpoint."}</p>
       <p className="mt-1 text-[var(--color-muted)]">The endpoint reports its active Windows account automatically. Windows will still prompt for its password.</p>

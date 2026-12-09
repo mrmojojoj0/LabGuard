@@ -863,6 +863,11 @@ class AgentClient:
         def trim(component):
             if not isinstance(component, dict):
                 return
+            if str(component.get("type") or "").casefold() == "edit":
+                # Never send the installer field's current value to the server.
+                component["name"] = ""
+                component["text"] = ""
+                component["value"] = ""
             for field, limit in (
                 ("name", 500),
                 ("text", 500),
@@ -1335,9 +1340,17 @@ class AgentClient:
                             source, captured.signature, after_signature or "closed")
                 if current is not None and current.signature == captured.signature:
                     handled_signatures.add(captured.signature)
-                if actionable and (response["expected_transition"] or not any(
-                    item["control_type"] == "Button" for item in actionable
-                )):
+                has_edit_control = any(item.get("control_type") == "Edit" for item in sequence)
+                has_text_entry = any(item.get("action") == "set_text" for item in actionable)
+                should_cache = (
+                    actionable
+                    and not has_edit_control
+                    and not has_text_entry
+                    and (response["expected_transition"] or not any(
+                        item["control_type"] == "Button" for item in actionable
+                    ))
+                )
+                if should_cache:
                     cache_entry = {
                         "validation_status": "VALID",
                         "fingerprint": fingerprint,

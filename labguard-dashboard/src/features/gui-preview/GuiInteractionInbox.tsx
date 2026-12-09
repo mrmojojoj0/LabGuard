@@ -13,6 +13,7 @@ type GuiComponent = {
   control_id?: string;
   automation_id?: string;
   class_name?: string;
+  is_password?: boolean;
   bounds?: { left?: number; top?: number; right?: number; bottom?: number; width?: number; height?: number } | null;
   progress?: { current?: number; minimum?: number; maximum?: number } | null;
   enabled?: boolean | string;
@@ -29,7 +30,7 @@ type GuiEntry = {
 
 type GuiControl = {
   control_id: string;
-  control_type: "Button" | "CheckBox" | "RadioButton";
+  control_type: "Button" | "CheckBox" | "RadioButton" | "Edit";
   text: string;
   current_state: string;
   enabled: boolean;
@@ -39,8 +40,9 @@ type GuiControl = {
 };
 
 type ActionChoice = {
-  action: "none" | "click" | "set_state" | "select";
+  action: "none" | "click" | "set_state" | "select" | "set_text";
   desired_state?: "checked" | "unchecked" | "selected";
+  text_value?: string;
 };
 
 const EMPTY_CHOICE: ActionChoice = { action: "none" };
@@ -48,7 +50,7 @@ const EMPTY_CHOICE: ActionChoice = { action: "none" };
 function isInteractiveControlType(
   type: string | undefined,
 ): type is GuiControl["control_type"] {
-  return type === "Button" || type === "CheckBox" || type === "RadioButton";
+  return type === "Button" || type === "CheckBox" || type === "RadioButton" || type === "Edit";
 }
 
 function isVisible(component: GuiComponent): boolean {
@@ -87,16 +89,19 @@ function collectEntries(request: GuiInteractionRequest): GuiEntry[] {
 
 function controlsFor(entries: GuiEntry[]): GuiControl[] {
   return entries.flatMap(({ component, radioGroup }) => {
-    if (!isInteractiveControlType(component.type)) return [];
-    const text = component.text || component.name || "";
+    if (!isInteractiveControlType(component.type)
+      || (component.type === "Edit" && component.is_password !== false)) return [];
+    const text = component.type === "Edit" ? "" : component.text || component.name || "";
     return [{
       control_id: component.control_id ?? "",
       control_type: component.type,
       text,
-      current_state: component.type === "Button"
+      current_state: component.type === "Button" || component.type === "Edit"
         ? component.enabled === true ? "enabled" : "disabled"
         : normalizeSelectionState(component.type, component.selection_state),
-      enabled: component.enabled !== false && component.enabled !== "false",
+      enabled: component.type === "Edit"
+        ? component.enabled === true
+        : component.enabled !== false && component.enabled !== "false",
       visible: isVisible(component),
       radio_group: radioGroup,
       window_action: component.type === "Button" ? windowActionFor(text) : null,
@@ -249,7 +254,9 @@ function InstallerRequestWindow({
   const description = contentTexts[1] || `Captured ${operationLabel} screen preview.`;
   const detailTexts = contentTexts.slice(2);
   const docs = visibleEntries.filter(({ component }) => component.type === "Document");
-  const edits = visibleEntries.filter(({ component }) => component.type === "Edit");
+  const edits = visibleEntries.filter(({ component }) =>
+    component.type === "Edit" && component.is_password === false,
+  );
   const combos = visibleEntries.filter(({ component }) => component.type === "ComboBox");
   const listItems = visibleEntries
     .filter(({ component }) => ["ListItem", "TreeItem", "TabItem"].includes(component.type ?? ""));
@@ -273,7 +280,7 @@ function InstallerRequestWindow({
         <div className="flex h-11 items-center justify-between border-b border-[#3b5067] bg-[#202e3e] px-3 text-[#e7eef7]">
           <div className="flex min-w-0 items-center gap-2">
             <span className="grid h-6 w-6 shrink-0 place-items-center rounded bg-[#16749a] text-white"><Package size={13} /></span>
-            <span className="truncate text-[10px] font-semibold">{title}</span>
+            <span className="truncate text-[12px] font-semibold">{title}</span>
           </div>
           <div className="flex shrink-0 items-center gap-1 text-[#b4c1cf]">
             {(["minimize", "maximize", "close"] as const).map((action) => {
@@ -304,12 +311,12 @@ function InstallerRequestWindow({
             <div className="absolute -right-12 top-28 h-40 w-40 rounded-full border border-white/10" />
             <div className="absolute -right-7 top-32 h-28 w-28 rounded-full border border-white/10" />
             <div className="relative">
-              <p className="m-0 text-[8px] font-bold tracking-[1.6px] text-white/65">INSTALLER PREVIEW</p>
+              <p className="m-0 text-[12px] font-bold tracking-[1.6px] text-white/65">INSTALLER PREVIEW</p>
               <h2 className="mb-2 mt-3 break-words text-sm font-bold leading-snug">{productName}</h2>
               <div className="h-1 w-9 rounded-full bg-white/60" />
-              <span className="mt-4 inline-flex rounded bg-black/15 px-2 py-1 text-[8px] font-semibold uppercase tracking-wide text-white/85">{request.status}</span>
+              <span className="mt-4 inline-flex rounded bg-black/15 px-2 py-1 text-[12px] font-semibold uppercase tracking-wide text-white/85">{request.status}</span>
             </div>
-            <div className="relative hidden break-words text-[9px] leading-relaxed text-white/65 md:block">
+            <div className="relative hidden break-words text-[12px] leading-relaxed text-white/65 md:block">
               Installer interaction<br />{request.reason.replaceAll("_", " ")}<br />Capture {request.capture_id}<br />{displayTime(request.created_at)}
             </div>
           </aside>
@@ -324,22 +331,42 @@ function InstallerRequestWindow({
               {detailTexts.map((text, index) => <p className="m-0 leading-relaxed" key={`${index}-${text.slice(0, 24)}`}>{text}</p>)}
 
               {docs.map(({ component }, index) => (
-                <div className="max-h-36 overflow-y-auto rounded border border-[#344b62] bg-[#101c29] p-3 text-[9px] leading-relaxed text-[#c2cfdd]" key={`doc-${index}`}>
+                <div className="max-h-36 overflow-y-auto rounded border border-[#344b62] bg-[#101c29] p-3 text-[12px] leading-relaxed text-[#c2cfdd]" key={`doc-${index}`}>
                   {componentLabel(component) || "Document content is unavailable."}
                 </div>
               ))}
 
               {edits.map(({ component }, index) => (
-                <label className="block text-[9px] font-semibold text-[#a7b6c7]" key={`edit-${index}`}>
-                  {component.name || `Text field ${index + 1}`}
-                  <input className="mt-1 block h-9 w-full rounded border border-[#40546a] bg-[#111b28] px-2.5 text-[10px] font-normal text-[#e7eef7]" value={component.value || component.text || ""} readOnly />
+                <label className="block text-[12px] font-semibold text-[#a7b6c7]" key={`edit-${index}`}>
+                  {component.automation_id || `Text field ${index + 1}`}
+                  <input
+                    className="mt-1 block h-9 w-full rounded border border-[#40546a] bg-[#111b28] px-2.5 text-[12px] font-normal text-[#e7eef7]"
+                    value={component.control_id && selected[component.control_id]?.action === "set_text"
+                      ? selected[component.control_id]?.text_value ?? ""
+                      : ""}
+                    maxLength={2048}
+                    autoComplete="off"
+                    placeholder="Type text for this installer field"
+                    disabled={submitPending || component.enabled !== true || !component.control_id}
+                    onChange={(event) => {
+                      const control = controls.find((candidate) => candidate.control_id === component.control_id);
+                      if (control) onChoose(control, { action: "set_text", text_value: event.currentTarget.value });
+                    }}
+                  />
                 </label>
               ))}
+              {visibleEntries.some(({ component }) =>
+                component.type === "Edit" && component.is_password !== false,
+              ) && (
+                <p className="m-0 text-[12px] text-[#f0cd82]">
+                  A protected or unclassified text field was omitted because the client could not confirm it is safe to fill.
+                </p>
+              )}
 
               {combos.map(({ component }, index) => (
-                <label className="block text-[9px] font-semibold text-[#a7b6c7]" key={`combo-${index}`}>
+                <label className="block text-[12px] font-semibold text-[#a7b6c7]" key={`combo-${index}`}>
                   {component.name || `Selection ${index + 1}`}
-                  <select className="mt-1 block h-9 w-full rounded border border-[#40546a] bg-[#111b28] px-2.5 text-[10px] font-normal text-[#e7eef7]" disabled value={component.value || component.text || ""}>
+                  <select className="mt-1 block h-9 w-full rounded border border-[#40546a] bg-[#111b28] px-2.5 text-[12px] font-normal text-[#e7eef7]" disabled value={component.value || component.text || ""}>
                     <option>{component.value || component.text || "Captured selection"}</option>
                   </select>
                 </label>
@@ -353,7 +380,7 @@ function InstallerRequestWindow({
                     const requestedState = requestedStateLabel(control, choice);
                     const inputId = `${request.id}-${control.control_id || `${control.control_type}-${index}`}`;
                     return (
-                      <label className={`flex items-center gap-2 text-[10px] ${control.enabled && control.control_id ? "cursor-pointer" : "cursor-not-allowed opacity-60"}`} key={`${index}-${control.control_id}`} htmlFor={inputId}>
+                      <label className={`flex items-center gap-2 text-[12px] ${control.enabled && control.control_id ? "cursor-pointer" : "cursor-not-allowed opacity-60"}`} key={`${index}-${control.control_id}`} htmlFor={inputId}>
                         <input
                           id={inputId}
                           type={control.control_type === "RadioButton" ? "radio" : "checkbox"}
@@ -380,11 +407,11 @@ function InstallerRequestWindow({
                           className="h-3.5 w-3.5 accent-[#1683b6]"
                         />
                         <span className="min-w-0 break-words">{control.text || control.control_type}</span>
-                        <span className="ml-auto shrink-0 rounded bg-[#202d3c] px-1.5 py-0.5 text-[8px] font-semibold text-[#b9c7d6]">
+                        <span className="ml-auto shrink-0 rounded bg-[#202d3c] px-1.5 py-0.5 text-[12px] font-semibold text-[#b9c7d6]">
                           Current: {currentStateLabel(control)}
                         </span>
                         {requestedState && (
-                          <span className="shrink-0 rounded bg-[#1c4860] px-1.5 py-0.5 text-[8px] font-semibold text-[#a9e0f4]">
+                          <span className="shrink-0 rounded bg-[#1c4860] px-1.5 py-0.5 text-[12px] font-semibold text-[#a9e0f4]">
                             Set to: {requestedState}
                           </span>
                         )}
@@ -396,7 +423,7 @@ function InstallerRequestWindow({
 
               {listItems.length > 0 && (
                 <div className="divide-y divide-[#34475b] rounded border border-[#34475b] px-3">
-                  {listItems.map(({ component }, index) => <div className="py-2 text-[10px]" key={`list-${index}`}>{componentLabel(component) || component.type}</div>)}
+                  {listItems.map(({ component }, index) => <div className="py-2 text-[12px]" key={`list-${index}`}>{componentLabel(component) || component.type}</div>)}
                 </div>
               )}
 
@@ -404,7 +431,7 @@ function InstallerRequestWindow({
                 const value = progressValue(component);
                 return (
                   <div className="rounded border border-[#34475b] bg-[#111b28] p-3" key={`progress-${index}`}>
-                    <div className="mb-2 flex justify-between gap-2 text-[9px] text-[#a7b6c7]">
+                    <div className="mb-2 flex justify-between gap-2 text-[12px] text-[#a7b6c7]">
                       <span>{component.name || "Progress"}</span>
                       <span>{value === null ? "Current value unavailable" : `${Math.round(value)}%`}</span>
                     </div>
@@ -419,7 +446,7 @@ function InstallerRequestWindow({
 
               {links.length > 0 && (
                 <div className="flex flex-wrap gap-x-3 gap-y-1">
-                  {links.map(({ component }, index) => <span className="break-all text-[9px] text-[#78a9ff] underline" key={`link-${index}`}>{componentLabel(component) || "Link"}</span>)}
+                  {links.map(({ component }, index) => <span className="break-all text-[12px] text-[#78a9ff] underline" key={`link-${index}`}>{componentLabel(component) || "Link"}</span>)}
                 </div>
               )}
 
@@ -428,23 +455,23 @@ function InstallerRequestWindow({
                   {images.map(({ component }, index) => (
                     <span className="grid h-10 min-w-10 place-items-center rounded border border-[#34475b] bg-[#111b28] px-2 text-[#94a4b8]" title={componentLabel(component) || "Captured image"} key={`image-${index}`}>
                       <ImageIcon size={15} />
-                      {componentLabel(component) && <span className="ml-1 text-[8px]">{componentLabel(component)}</span>}
+                      {componentLabel(component) && <span className="ml-1 text-[12px]">{componentLabel(component)}</span>}
                     </span>
                   ))}
                 </div>
               )}
 
               {visibleEntries.every(({ component }) => component.type === "Window" || component.type === "TitleBar" || component.type === "MenuBar" || component.type === "MenuItem") && (
-                <div className="rounded-lg border border-dashed border-[#40546a] p-5 text-center text-[10px] text-[#94a4b8]">This screen has no additional captured content.</div>
+                <div className="rounded-lg border border-dashed border-[#40546a] p-5 text-center text-[12px] text-[#94a4b8]">This screen has no additional captured content.</div>
               )}
 
               {controls.some((control) => !control.visible) && (
-                <p className="mb-0 text-[9px] text-[#94a4b8]">Some captured controls are hidden; they remain unchanged in this decision.</p>
+                <p className="mb-0 text-[12px] text-[#94a4b8]">Some captured controls are hidden; they remain unchanged in this decision.</p>
               )}
             </div>
 
             <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[#34475b] pt-4">
-              <span className="text-[9px] text-[#94a4b8]">{componentCount} captured components</span>
+              <span className="text-[12px] text-[#94a4b8]">{componentCount} captured components</span>
               <div className="flex flex-wrap justify-end gap-2">
                 {buttons.map((control, index) => {
                   const choice = selected[control.control_id] ?? EMPTY_CHOICE;
@@ -455,7 +482,7 @@ function InstallerRequestWindow({
                       type="button"
                       aria-pressed={choice.action === "click"}
                       disabled={!control.enabled || !control.control_id || submitPending}
-                      className={`rounded-md border px-3 py-2 text-[9px] font-semibold transition ${primary ? "border-[#1675ac] bg-[#1879b9] text-white hover:bg-[#2189c8]" : "border-[#40546a] bg-[#202d3c] text-[#d5dfeb] hover:bg-[#2a3b4d]"} ${selectedStyle} disabled:cursor-not-allowed disabled:opacity-50`}
+                      className={`rounded-md border px-3 py-2 text-[12px] font-semibold transition ${primary ? "border-[#1675ac] bg-[#1879b9] text-white hover:bg-[#2189c8]" : "border-[#40546a] bg-[#202d3c] text-[#d5dfeb] hover:bg-[#2a3b4d]"} ${selectedStyle} disabled:cursor-not-allowed disabled:opacity-50`}
                       title={choice.action === "click" ? "Selected for approval" : "Select this captured button action"}
                       key={`${index}-${control.control_id}`}
                       onClick={() => onChoose(control, choice.action === "click" ? EMPTY_CHOICE : { action: "click" })}
@@ -464,7 +491,7 @@ function InstallerRequestWindow({
                     </button>
                   );
                 })}
-                {buttons.length === 0 && <span className="text-[9px] text-[#718096]">No captured buttons</span>}
+                {buttons.length === 0 && <span className="text-[12px] text-[#718096]">No captured buttons</span>}
               </div>
             </div>
           </div>
@@ -472,13 +499,13 @@ function InstallerRequestWindow({
       </div>
 
       {controls.length === 0 && (
-        <div className="mt-3 flex items-start gap-2 rounded-md border border-[#775d31] bg-[#382f20] px-3 py-2 text-[10px] text-[#f0cd82]">
+        <div className="mt-3 flex items-start gap-2 rounded-md border border-[#775d31] bg-[#382f20] px-3 py-2 text-[12px] text-[#f0cd82]">
           <AlertCircle size={14} className="mt-0.5 shrink-0" />
           No buttons, checkboxes, or radio buttons were captured. Request manual interaction instead.
         </div>
       )}
       {controls.some((control) => !control.control_id) && (
-        <p className="mb-0 mt-2 text-[9px] text-[#f0a4aa]">A control has no stable identifier. Automated approval is disabled for this capture.</p>
+        <p className="mb-0 mt-2 text-[12px] text-[#f0a4aa]">A control has no stable identifier. Automated approval is disabled for this capture.</p>
       )}
 
       <div className="mt-3 flex flex-wrap justify-end gap-2">
@@ -497,7 +524,7 @@ function InstallerRequestWindow({
       <aside className="overflow-hidden rounded-xl border border-[#30465d] bg-[#111b28]">
         <div className="p-4 pb-0">
           <h3 className="m-0 text-[12px] font-semibold text-[#e7eef7]">Captured component tree</h3>
-          <p className="mb-3 mt-1 text-[9px] leading-relaxed text-[#94a4b8]">
+          <p className="mb-3 mt-1 text-[12px] leading-relaxed text-[#94a4b8]">
             Accessibility data sent by the client. Source coordinates are shown for reference; the preview does not use them for layout.
           </p>
         </div>
@@ -510,33 +537,33 @@ function InstallerRequestWindow({
               : undefined;
             return (
               <div className="flex items-start gap-2 py-2" style={{ paddingLeft: Math.min(depth, 5) * 8 }} title={boundsText} key={`${component.type}-${component.automation_id}-${index}`}>
-                <span className="mt-0.5 shrink-0 rounded bg-[#1c4860] px-1.5 py-1 text-[8px] font-bold text-[#a9e0f4]">{component.type || "Unknown"}</span>
+                <span className="mt-0.5 shrink-0 rounded bg-[#1c4860] px-1.5 py-1 text-[12px] font-bold text-[#a9e0f4]">{component.type || "Unknown"}</span>
                 <span className="min-w-0 flex-1">
-                  <span className="block break-words text-[9px] text-[#d5dfeb]">{label}</span>
-                  {component.name && component.name !== component.text && <span className="block break-words text-[8px] text-[#94a4b8]">Name: {component.name}</span>}
-                  {component.text && component.text !== component.name && <span className="block break-words text-[8px] text-[#94a4b8]">Text: {component.text}</span>}
-                  {component.control_id && <span className="block break-all text-[8px] text-[#94a4b8]">Control ID: {component.control_id}</span>}
+                  <span className="block break-words text-[12px] text-[#d5dfeb]">{label}</span>
+                  {component.name && component.name !== component.text && <span className="block break-words text-[12px] text-[#94a4b8]">Name: {component.name}</span>}
+                  {component.text && component.text !== component.name && <span className="block break-words text-[12px] text-[#94a4b8]">Text: {component.text}</span>}
+                  {component.control_id && <span className="block break-all text-[12px] text-[#94a4b8]">Control ID: {component.control_id}</span>}
                   {(component.automation_id || component.class_name) && (
-                    <span className="block break-all text-[8px] text-[#94a4b8]">
+                    <span className="block break-all text-[12px] text-[#94a4b8]">
                       {component.automation_id ? `ID ${component.automation_id}` : ""}{component.automation_id && component.class_name ? " / " : ""}{component.class_name || ""}
                     </span>
                   )}
                   {component.value && component.value !== label && (
-                    <span className="block break-words text-[8px] text-[#94a4b8]">Value: {component.value}</span>
+                    <span className="block break-words text-[12px] text-[#94a4b8]">Value: {component.value}</span>
                   )}
-                  {bounds && <span className="block text-[8px] text-[#94a4b8]">Bounds: {bounds.left ?? "?"}, {bounds.top ?? "?"} · {bounds.width ?? "?"} × {bounds.height ?? "?"}</span>}
-                  {component.progress && <span className="block text-[8px] text-[#94a4b8]">Progress: {component.progress.current ?? "?"} ({component.progress.minimum ?? "?"}–{component.progress.maximum ?? "?"})</span>}
+                  {bounds && <span className="block text-[12px] text-[#94a4b8]">Bounds: {bounds.left ?? "?"}, {bounds.top ?? "?"} · {bounds.width ?? "?"} × {bounds.height ?? "?"}</span>}
+                  {component.progress && <span className="block text-[12px] text-[#94a4b8]">Progress: {component.progress.current ?? "?"} ({component.progress.minimum ?? "?"}–{component.progress.maximum ?? "?"})</span>}
                   {(component.enabled !== undefined || component.visible !== undefined) && (
-                    <span className="block text-[8px] text-[#94a4b8]">Enabled: {String(component.enabled ?? "unknown")} · Visible: {String(component.visible ?? "unknown")}</span>
+                    <span className="block text-[12px] text-[#94a4b8]">Enabled: {String(component.enabled ?? "unknown")} · Visible: {String(component.visible ?? "unknown")}</span>
                   )}
                 </span>
-                {component.selection_state && <span className="shrink-0 rounded bg-[#202d3c] px-1.5 py-1 text-[8px] text-[#94a4b8]">{component.selection_state}</span>}
+                {component.selection_state && <span className="shrink-0 rounded bg-[#202d3c] px-1.5 py-1 text-[12px] text-[#94a4b8]">{component.selection_state}</span>}
               </div>
             );
           })}
-          {entries.length === 0 && <p className="py-5 text-center text-[10px] text-[#94a4b8]">No component tree was captured.</p>}
+          {entries.length === 0 && <p className="py-5 text-center text-[12px] text-[#94a4b8]">No component tree was captured.</p>}
         </div>
-        <div className="border-t border-[#34475b] px-4 py-3 text-[9px] text-[#94a4b8]">
+        <div className="border-t border-[#34475b] px-4 py-3 text-[12px] text-[#94a4b8]">
           {componentCount} components · {entries.length} received
           {request.snapshot.component_limit_reached && <p className="mb-0 mt-1 text-[#f0cd82]">The client reached its component capture limit; additional components may be missing.</p>}
           {request.snapshot.component_data_compacted && <p className="mb-0 mt-1 text-[#f0cd82]">Some text and values were shortened to fit the transport size limit.</p>}
@@ -571,10 +598,11 @@ export function GuiInteractionInbox() {
           ...(choice.action === "set_state" || choice.action === "select"
             ? { desired_state: choice.desired_state }
             : {}),
+          ...(choice.action === "set_text" ? { text_value: choice.text_value ?? "" } : {}),
         };
       });
       return guiInteractionsApi.decide(request.id, {
-        schema_version: 1,
+        schema_version: controls.some((control) => control.control_type === "Edit") ? 2 : 1,
         request_id: request.id,
         job_id: request.job_id,
         session_id: request.session_id,
@@ -633,8 +661,8 @@ export function GuiInteractionInbox() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <PanelTitle>Software interaction requests</PanelTitle>
-          <p className="mb-0 mt-1 text-[10px] text-[var(--color-muted)]">
-            Review the captured installer or uninstaller window and select controls in the page itself. State changes run first; one button click runs last.
+          <p className="mb-0 mt-1 text-[12px] text-[var(--color-muted)]">
+            Review the installer or uninstaller screen, enter text for editable fields, and select controls. Text is sent to the connected client for this decision and is not saved in the automation cache. State changes and text entry run before one optional button click.
           </p>
         </div>
         <Button className="gap-2" onClick={() => void requests.refetch()} disabled={requests.isFetching}>
@@ -644,7 +672,7 @@ export function GuiInteractionInbox() {
       {requests.isError && <div className="mt-3"><QueryError error={requests.error} /></div>}
       {requests.isLoading ? <Loading label="Loading pending software requests..." /> : null}
       {requests.data?.items.length === 0 && (
-        <p className="mb-0 mt-3 text-[10px] text-[var(--color-muted)]">No software decisions are waiting.</p>
+        <p className="mb-0 mt-3 text-[12px] text-[var(--color-muted)]">No software decisions are waiting.</p>
       )}
       <div className="mt-3 space-y-4">
         {requests.data?.items.map((request) => {
@@ -671,7 +699,7 @@ export function GuiInteractionInbox() {
                 onApprove={() => submit.mutate({ request, status: "approved" })}
               />
               {invalidButtonSelection && (
-                <p className="mb-0 mt-2 text-[9px] text-[var(--color-warning)]">
+                <p className="mb-0 mt-2 text-[12px] text-[var(--color-warning)]">
                   Select only one button click. The client runs it after the other selected actions.
                 </p>
               )}

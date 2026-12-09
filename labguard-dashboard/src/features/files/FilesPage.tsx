@@ -139,7 +139,7 @@ export function FilesPage() {
       >
         <FileUp className="mx-auto mb-2 text-[var(--color-primary)]" size={24} />
         <p className="mb-1 text-[11px] font-semibold text-[var(--color-foreground)]">Choose files or drag them here</p>
-        <p className="mb-3 text-[9px] text-[var(--color-muted)]">EXE, MSI, MSIX, APPX, ZIP · up to {MAX_BATCH_FILES} files per batch</p>
+        <p className="mb-3 text-[12px] text-[var(--color-muted)]">EXE, MSI, MSIX, APPX, ZIP · up to {MAX_BATCH_FILES} files per batch</p>
         <input ref={inputRef} className="hidden" type="file" multiple accept={ACCEPTED_FILES}
           onChange={(event) => { if (event.target.files) addFiles(event.target.files); event.target.value = ""; }} />
         <Button disabled={upload.isPending} onClick={() => inputRef.current?.click()}>
@@ -155,11 +155,11 @@ export function FilesPage() {
           </div>
         </div>
         {upload.isPending && <div className="mb-3" aria-label="Upload progress">
-          <div className="mb-1 flex justify-between text-[9px] text-[var(--color-muted)]"><span>Uploading files…</span><span>{progress}%</span></div>
+          <div className="mb-1 flex justify-between text-[12px] text-[var(--color-muted)]"><span>Uploading files…</span><span>{progress}%</span></div>
           <progress className="h-2 w-full accent-[var(--color-primary)]" max={100} value={progress} />
         </div>}
         <ul className="m-0 divide-y divide-[var(--color-border)] p-0">
-          {queue.map((item) => <li key={item.key} className="flex items-center justify-between gap-3 py-2 text-[10px]">
+          {queue.map((item) => <li key={item.key} className="flex items-center justify-between gap-3 py-2 text-[12px]">
             <span className="min-w-0 truncate">{item.file.name} <span className="text-[var(--color-muted)]">({formatSize(item.file.size)})</span></span>
             <span className={item.error ? "shrink-0 text-red-600" : "shrink-0 text-[var(--color-muted)]"}>{item.error ? `Failed: ${item.error}` : upload.isPending ? "Uploading" : "Ready"}</span>
           </li>)}
@@ -168,17 +168,17 @@ export function FilesPage() {
     </Panel>
 
     <Panel>
-      <div className="mb-3 flex items-center justify-between"><h2 className="m-0 text-[13px] font-bold">Uploaded files</h2><span className="text-[9px] text-[var(--color-muted)]">Stored on this server · expire after 24 hours</span></div>
+      <div className="mb-3 flex items-center justify-between"><h2 className="m-0 text-[13px] font-bold">Uploaded files</h2><span className="text-[12px] text-[var(--color-muted)]">Stored on this server · expire after 24 hours</span></div>
       {uploads.isError && <QueryError error={uploads.error} />}
       {uploads.isLoading ? <Skeleton rows={5} /> : uploads.data?.length ? (
         <div className="overflow-auto">
           <table className="w-full min-w-[760px] border-collapse">
-            <thead><tr>{["File name", "Size", "Uploaded", "Expires", "Status", "Actions"].map((label) => <th key={label} className="border-b border-[var(--color-border)] px-3 py-2 text-left text-[9px] font-semibold text-[var(--color-muted)]">{label}</th>)}</tr></thead>
+            <thead><tr>{["File name", "Size", "Uploaded", "Expires", "Status", "Actions"].map((label) => <th key={label} className="border-b border-[var(--color-border)] px-3 py-2 text-left text-[12px] font-semibold text-[var(--color-muted)]">{label}</th>)}</tr></thead>
             <tbody>{uploads.data.map((file) => <tr key={file.id}>
-              <td className="max-w-[280px] truncate border-b border-[var(--color-border)] px-3 py-2.5 text-[10px]" title={file.original_filename}>{file.original_filename}</td>
-              <td className="border-b border-[var(--color-border)] px-3 py-2.5 text-[10px] text-[var(--color-muted)]">{formatSize(file.file_size)}</td>
-              <td className="border-b border-[var(--color-border)] px-3 py-2.5 text-[9px] text-[var(--color-muted)]">{formatDate(file.uploaded_at)}</td>
-              <td className="border-b border-[var(--color-border)] px-3 py-2.5 text-[9px] text-[var(--color-muted)]">{formatDate(file.expires_at)}</td>
+              <td className="max-w-[280px] truncate border-b border-[var(--color-border)] px-3 py-2.5 text-[12px]" title={file.original_filename}>{file.original_filename}</td>
+              <td className="border-b border-[var(--color-border)] px-3 py-2.5 text-[12px] text-[var(--color-muted)]">{formatSize(file.file_size)}</td>
+              <td className="border-b border-[var(--color-border)] px-3 py-2.5 text-[12px] text-[var(--color-muted)]">{formatDate(file.uploaded_at)}</td>
+              <td className="border-b border-[var(--color-border)] px-3 py-2.5 text-[12px] text-[var(--color-muted)]">{formatDate(file.expires_at)}</td>
               <td className="border-b border-[var(--color-border)] px-3 py-2.5"><StatusBadge value={file.status} /></td>
               <td className="border-b border-[var(--color-border)] px-3 py-2.5"><div className="flex gap-1">
                 {file.status === "UPLOADED" && <Button disabled={download.isPending} aria-label={`Download ${file.original_filename}`} onClick={() => download.mutate(file)}><Download size={13} /></Button>}
@@ -194,7 +194,7 @@ export function FilesPage() {
     {deliveryFile && <Panel>
       <div className="mb-3 flex items-center justify-between gap-3">
         <div><h2 className="m-0 text-[13px] font-bold">Send {deliveryFile.original_filename} to devices</h2>
-          <p className="mb-0 mt-1 text-[9px] text-[var(--color-muted)]">Files are saved as uploaded to the active user's Downloads\LabGuard folder. If no user is signed in, they go to the agent service account's profile. Files are not executed.</p></div>
+          <p className="mb-0 mt-1 text-[12px] text-[var(--color-muted)]">Files are saved as uploaded to the active user's Downloads\LabGuard folder. If no user is signed in, they go to the agent service account's profile. Files are not executed.</p></div>
         <Button onClick={() => { setDeliveryFile(null); setSelectedDeviceIds([]); }}>Close</Button>
       </div>
       {devices.isError && <QueryError error={devices.error} />}
@@ -202,7 +202,7 @@ export function FilesPage() {
         <div className="max-h-48 space-y-1 overflow-auto">
           {(devices.data ?? []).filter((device) => device.enabled && device.enrollment_state === "APPROVED").map((device) => {
             const checked = selectedDeviceIds.includes(device.id);
-            return <label key={device.id} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[10px] hover:bg-[var(--color-surface-subtle)]">
+            return <label key={device.id} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[12px] hover:bg-[var(--color-surface-subtle)]">
               <input type="checkbox" checked={checked} onChange={() => setSelectedDeviceIds((current) => checked ? current.filter((id) => id !== device.id) : [...current, device.id])} />
               <span>{device.assigned_name || device.hostname}</span>
             </label>;
@@ -211,16 +211,16 @@ export function FilesPage() {
       <div className="mt-3"><Button disabled={!selectedDeviceIds.length || sendToDevices.isPending || selectedDeviceIds.length > 50}
         onClick={() => sendToDevices.mutate({ file: deliveryFile, deviceIds: selectedDeviceIds })}>
         <Send size={13} /> Send to {selectedDeviceIds.length} device{selectedDeviceIds.length === 1 ? "" : "s"}
-      </Button><span className="ml-2 text-[9px] text-[var(--color-muted)]">Select up to 50. Offline devices receive the file when they reconnect.</span></div>
+      </Button><span className="ml-2 text-[12px] text-[var(--color-muted)]">Select up to 50. Offline devices receive the file when they reconnect.</span></div>
       <div className="mt-4 border-t border-[var(--color-border)] pt-3">
         <h3 className="mb-2 mt-0 text-[11px] font-bold">Delivery status</h3>
         {deliveries.isError && <QueryError error={deliveries.error} />}
         {deliveries.isLoading ? <Skeleton rows={2} /> : deliveries.data?.length ? <ul className="m-0 space-y-1 p-0">
-          {deliveries.data.map((item: FileDeliveryRecord) => <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
+          {deliveries.data.map((item: FileDeliveryRecord) => <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
             <span>{item.device_name}</span><span className="flex items-center gap-2"><StatusBadge value={item.status} />{item.result_code && <span className="text-[var(--color-muted)]">{item.result_code}</span>}</span>
-            {item.target_path && <code className="w-full truncate text-[9px] text-[var(--color-muted)]" title={item.target_path}>{item.target_path}</code>}
+            {item.target_path && <code className="w-full truncate text-[12px] text-[var(--color-muted)]" title={item.target_path}>{item.target_path}</code>}
           </li>)}
-        </ul> : <p className="m-0 text-[9px] text-[var(--color-muted)]">No delivery requests yet.</p>}
+        </ul> : <p className="m-0 text-[12px] text-[var(--color-muted)]">No delivery requests yet.</p>}
       </div>
     </Panel>}
   </>;

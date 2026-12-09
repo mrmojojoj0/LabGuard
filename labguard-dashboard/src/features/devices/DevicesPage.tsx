@@ -115,7 +115,7 @@ export function DevicesPage() {
         title="Devices"
         description="Browse registered endpoints and their latest server-reported status."
         action={
-          <span className="inline-flex items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-[10px] text-[var(--color-muted)]">
+          <span className="inline-flex items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-[12px] text-[var(--color-muted)]">
             <Monitor size={15} />
             {devices.data?.length ?? 0} devices
           </span>
@@ -187,14 +187,14 @@ export function DevicesPage() {
                 <span className={`grid h-8 w-8 place-items-center rounded-lg ${overviewToneClasses[card.tone]}`}>
                   <Icon size={17} />
                 </span>
-                <span className="text-[10px] font-semibold text-[var(--color-muted)]">
+                <span className="text-[12px] font-semibold text-[var(--color-muted)]">
                   {card.label}
                 </span>
               </div>
               <strong className="mt-3 text-2xl font-bold tracking-tight text-[var(--color-foreground)]">
                 {card.loading ? "—" : (card.value ?? "—")}
               </strong>
-              <span className="mt-1 text-[8px] text-[var(--color-muted)]">
+              <span className="mt-1 text-[12px] text-[var(--color-muted)]">
                 {card.detail}
               </span>
             </Panel>
@@ -206,7 +206,7 @@ export function DevicesPage() {
           <label className="flex h-9 w-[min(365px,65%)] items-center gap-2 rounded-lg border border-[var(--color-border-strong)] bg-[var(--color-surface-subtle)] px-2.5 text-[var(--color-muted)] max-[680px]:w-full">
             <Search size={17} />
             <input
-              className="w-full border-0 bg-transparent text-[10px] text-[var(--color-foreground)] outline-none placeholder:text-[var(--color-muted)]"
+              className="w-full border-0 bg-transparent text-[12px] text-[var(--color-foreground)] outline-none placeholder:text-[var(--color-muted)]"
               placeholder="Search name, hostname, or UUID…"
               value={search}
               onChange={(e) => {
@@ -219,7 +219,7 @@ export function DevicesPage() {
           <label className="flex h-9 w-fit items-center gap-2 rounded-lg border border-[var(--color-border-strong)] bg-[var(--color-surface-subtle)] px-2.5 text-[var(--color-muted)]">
             <SlidersHorizontal size={16} />
             <select
-              className="border-0 bg-transparent text-[10px] text-[var(--color-foreground)] outline-none"
+              className="border-0 bg-transparent text-[12px] text-[var(--color-foreground)] outline-none"
               value={filter}
               onChange={(e) => {
                 setFilter(e.target.value);
@@ -242,25 +242,25 @@ export function DevicesPage() {
             <table className="w-full min-w-[880px] border-collapse whitespace-nowrap">
               <thead>
                 <tr>
-                  <th className="border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-3 text-left text-[9px] font-semibold text-[var(--color-muted)]">
+                  <th className="border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-3 text-left text-[12px] font-semibold text-[var(--color-muted)]">
                     Device
                   </th>
-                  <th className="border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-3 text-left text-[9px] font-semibold text-[var(--color-muted)]">
+                  <th className="border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-3 text-left text-[12px] font-semibold text-[var(--color-muted)]">
                     Hostname
                   </th>
-                  <th className="border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-3 text-left text-[9px] font-semibold text-[var(--color-muted)]">
+                  <th className="border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-3 text-left text-[12px] font-semibold text-[var(--color-muted)]">
                     Device UUID
                   </th>
-                  <th className="border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-3 text-left text-[9px] font-semibold text-[var(--color-muted)]">
+                  <th className="border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-3 text-left text-[12px] font-semibold text-[var(--color-muted)]">
                     Status
                   </th>
-                  <th className="border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-3 text-left text-[9px] font-semibold text-[var(--color-muted)]">
+                  <th className="border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-3 text-left text-[12px] font-semibold text-[var(--color-muted)]">
                     Connection
                   </th>
-                  <th className="border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-3 text-left text-[9px] font-semibold text-[var(--color-muted)]">
+                  <th className="border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-3 text-left text-[12px] font-semibold text-[var(--color-muted)]">
                     Last seen
                   </th>
-                  <th className="border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-3 text-left text-[9px] font-semibold text-[var(--color-muted)]">
+                  <th className="border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-3 text-left text-[12px] font-semibold text-[var(--color-muted)]">
                     Agent
                   </th>
                   <th className="border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-3" />
@@ -276,7 +276,7 @@ export function DevicesPage() {
                       className="group hover:bg-[var(--color-surface-subtle)]"
                       key={device.id}
                     >
-                      <td className="border-b border-[var(--color-border)] px-3 py-3 text-[10px] text-[var(--color-muted)]">
+                      <td className="border-b border-[var(--color-border)] px-3 py-3 text-[12px] text-[var(--color-muted)]">
                         <Link
                           className="flex items-center gap-2"
                           to={`/devices/${device.id}`}
@@ -285,37 +285,37 @@ export function DevicesPage() {
                             <Monitor size={16} />
                           </span>
                           <span>
-                            <strong className="block text-[10px] text-[var(--color-foreground)]">
+                            <strong className="block text-[12px] text-[var(--color-foreground)]">
                               {device.assigned_name || device.hostname}
                             </strong>
-                            <small className="mt-0.5 block text-[8px] text-[var(--color-muted)]">
+                            <small className="mt-0.5 block text-[12px] text-[var(--color-muted)]">
                               {device.enrollment_state}
                             </small>
                           </span>
                         </Link>
                       </td>
-                      <td className="border-b border-[var(--color-border)] px-3 py-3 text-[10px] text-[var(--color-muted)]">
+                      <td className="border-b border-[var(--color-border)] px-3 py-3 text-[12px] text-[var(--color-muted)]">
                         {device.hostname}
                       </td>
-                      <td className="border-b border-[var(--color-border)] px-3 py-3 font-mono text-[9px] text-[var(--color-muted)]">
+                      <td className="border-b border-[var(--color-border)] px-3 py-3 font-mono text-[12px] text-[var(--color-muted)]">
                         {device.id}
                       </td>
-                      <td className="border-b border-[var(--color-border)] px-3 py-3 text-[10px] text-[var(--color-muted)]">
+                      <td className="border-b border-[var(--color-border)] px-3 py-3 text-[12px] text-[var(--color-muted)]">
                         <StatusBadge value={status?.agent_state ?? "UNKNOWN"} />
                       </td>
-                      <td className="border-b border-[var(--color-border)] px-3 py-3 text-[10px] text-[var(--color-muted)]">
+                      <td className="border-b border-[var(--color-border)] px-3 py-3 text-[12px] text-[var(--color-muted)]">
                         {status
                           ? status.connected
                             ? "Connected"
                             : "Disconnected"
                           : "—"}
                       </td>
-                      <td className="border-b border-[var(--color-border)] px-3 py-3 text-[10px] text-[var(--color-muted)]">
+                      <td className="border-b border-[var(--color-border)] px-3 py-3 text-[12px] text-[var(--color-muted)]">
                         {status?.last_seen_at
                           ? new Date(status.last_seen_at).toLocaleString()
                           : "—"}
                       </td>
-                      <td className="border-b border-[var(--color-border)] px-3 py-3 text-[10px] text-[var(--color-muted)]">
+                      <td className="border-b border-[var(--color-border)] px-3 py-3 text-[12px] text-[var(--color-muted)]">
                         {device.agent_version ?? "—"}
                       </td>
                       <td className="border-b border-[var(--color-border)] px-3 py-3 text-right">
@@ -348,21 +348,21 @@ export function DevicesPage() {
           />
         )}
         {!!filtered.length && (
-          <div className="flex items-center justify-between gap-3 border-t border-[var(--color-border)] px-4 py-3 text-[9px] text-[var(--color-muted)] max-[680px]:flex-col max-[680px]:items-start">
+          <div className="flex items-center justify-between gap-3 border-t border-[var(--color-border)] px-4 py-3 text-[12px] text-[var(--color-muted)] max-[680px]:flex-col max-[680px]:items-start">
             <span>
               Showing {Math.min((page - 1) * pageSize + 1, filtered.length)}–
               {Math.min(page * pageSize, filtered.length)} of {filtered.length}
             </span>
             <div className="flex gap-1.5">
               <button
-                className="rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-2 py-1 text-[9px] text-[var(--color-muted)] disabled:cursor-not-allowed disabled:opacity-45"
+                className="rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-2 py-1 text-[12px] text-[var(--color-muted)] disabled:cursor-not-allowed disabled:opacity-45"
                 disabled={page <= 1}
                 onClick={() => setPage(page - 1)}
               >
                 Previous
               </button>
               <button
-                className="rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-2 py-1 text-[9px] text-[var(--color-muted)] disabled:cursor-not-allowed disabled:opacity-45"
+                className="rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-2 py-1 text-[12px] text-[var(--color-muted)] disabled:cursor-not-allowed disabled:opacity-45"
                 disabled={page * pageSize >= filtered.length}
                 onClick={() => setPage(page + 1)}
               >

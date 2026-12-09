@@ -117,7 +117,7 @@ export function EnrollmentPage() {
             <p className="font-mono text-sm text-[var(--color-foreground)]">
               {code}
             </p>
-            <small className="text-[9px] text-[var(--color-muted)]">
+            <small className="text-[12px] text-[var(--color-muted)]">
               This secret is displayed once. Share it securely with the device
               operator.
             </small>
@@ -143,7 +143,7 @@ export function EnrollmentPage() {
       <Panel>
         <PanelTitle
           aside={
-            <span className="rounded-full bg-[var(--color-primary-soft)] px-2 py-1 text-[9px] text-[var(--color-primary)]">
+            <span className="rounded-full bg-[var(--color-primary-soft)] px-2 py-1 text-[12px] text-[var(--color-primary)]">
               {query.data?.length ?? 0} pending
             </span>
           }
@@ -165,7 +165,7 @@ export function EnrollmentPage() {
                     "Actions",
                   ].map((label) => (
                     <th
-                      className="border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-3 text-left text-[9px] font-semibold text-[var(--color-muted)]"
+                      className="border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-3 text-left text-[12px] font-semibold text-[var(--color-muted)]"
                       key={label}
                     >
                       {label}
@@ -179,13 +179,13 @@ export function EnrollmentPage() {
                     className="hover:bg-[var(--color-surface-subtle)]"
                     key={device.id}
                   >
-                    <td className="border-b border-[var(--color-border)] px-3 py-3 font-mono text-[9px] text-[var(--color-muted)]">
+                    <td className="border-b border-[var(--color-border)] px-3 py-3 font-mono text-[12px] text-[var(--color-muted)]">
                       {device.id}
                     </td>
-                    <td className="border-b border-[var(--color-border)] px-3 py-3 text-[10px] text-[var(--color-foreground)]">
+                    <td className="border-b border-[var(--color-border)] px-3 py-3 text-[12px] text-[var(--color-foreground)]">
                       <strong>{device.hostname}</strong>
                     </td>
-                    <td className="border-b border-[var(--color-border)] px-3 py-3 text-[10px] text-[var(--color-muted)]">
+                    <td className="border-b border-[var(--color-border)] px-3 py-3 text-[12px] text-[var(--color-muted)]">
                       {device.agent_version ?? "—"}
                     </td>
                     <td className="border-b border-[var(--color-border)] px-3 py-3">

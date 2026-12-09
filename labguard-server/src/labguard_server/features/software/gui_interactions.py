@@ -28,7 +28,7 @@ from labguard_server.core.schemas import (
 )
 
 REQUEST_TTL = timedelta(minutes=10)
-_INTERACTIVE_TYPES = {"button", "checkbox", "radiobutton"}
+_INTERACTIVE_TYPES = {"button", "checkbox", "radiobutton", "edit"}
 _INSTALLER_IDENTITY_KEYS = (
     "operation", "package_id", "display_name", "publisher", "version",
     "sha256", "entry_key", "architecture",
@@ -268,7 +268,15 @@ def _snapshot_interactive_controls(snapshot: dict) -> list[dict]:
     def visit(component: dict) -> None:
         control_type = component.get("type")
         if str(control_type).casefold() in _INTERACTIVE_TYPES:
+            if control_type == "Edit" and component.get("is_password") is not False:
+                for child in component.get("children", []):
+                    if isinstance(child, dict):
+                        visit(child)
+                return
             if control_type == "Button":
+                enabled = component.get("enabled")
+                current_state = "enabled" if enabled is True else "disabled"
+            elif control_type == "Edit":
                 enabled = component.get("enabled")
                 current_state = "enabled" if enabled is True else "disabled"
             else:
@@ -278,7 +286,8 @@ def _snapshot_interactive_controls(snapshot: dict) -> list[dict]:
             result.append({
                 "control_id": component.get("control_id"),
                 "control_type": control_type,
-                "text": component.get("text") or component.get("name") or "",
+                "text": "" if control_type == "Edit" else (
+                    component.get("text") or component.get("name") or ""),
                 "current_state": current_state,
                 "enabled": component.get("enabled"),
             })
@@ -300,7 +309,7 @@ def _validate_decision(snapshot: dict, signature: str,
     if len(actual) != len(expected):
         raise HTTPException(status_code=422, detail={
             "code": "gui_interaction_sequence_incomplete",
-            "message": "Include every captured button, checkbox, and radio control in its original order.",
+            "message": "Include every captured button, checkbox, radio, and editable text control in its original order.",
         })
     if decision.ui_signature != signature:
         raise HTTPException(status_code=409, detail={
@@ -358,6 +367,8 @@ def _valid_cached_response(snapshot: dict, fingerprint: str, action: dict) -> bo
         if len(sequence) != len(expected):
             return False
         parsed = [GuiInteractionAction.model_validate(item) for item in sequence]
+        if any(item.control_type == "Edit" or item.action == "set_text" for item in parsed):
+            return False
         for index, (item, control) in enumerate(zip(parsed, expected, strict=True), 1):
             if control["enabled"] is False and item.action != "none":
                 return False
@@ -618,7 +629,15 @@ def submit_decision(db: Session, request_id: UUID, admin_id: UUID,
         })
     snapshot = _read_json(row.snapshot_json)
     _validate_decision(snapshot, row.fingerprint, decision, reason=row.request_reason)
-    row.decision_json = json.dumps(decision.model_dump(mode="json"),
+    persisted_decision = decision.model_dump(mode="json")
+    transient_input = any(item.action == "set_text"
+                          for item in decision.interaction_sequence)
+    if transient_input:
+        for item in persisted_decision["interaction_sequence"]:
+            if item.get("action") == "set_text":
+                item.pop("text_value", None)
+        persisted_decision["transient_input"] = True
+    row.decision_json = json.dumps(persisted_decision,
                                    separators=(",", ":"), sort_keys=True)
     row.status = "RESPONDED"
     row.requested_by = admin_id
@@ -627,9 +646,31 @@ def submit_decision(db: Session, request_id: UUID, admin_id: UUID,
     return row
 
 
+def reset_transient_decision(db: Session, request_id: UUID) -> bool:
+    """Reopen a text-entry decision after it could not be delivered live."""
+    row = db.scalar(select(GuiInteractionRequest).where(
+        GuiInteractionRequest.id == request_id,
+    ).with_for_update())
+    if row is None or row.status != "RESPONDED":
+        return False
+    decision = _read_json(row.decision_json)
+    if decision.get("transient_input") is not True:
+        return False
+    row.status = "PENDING"
+    row.decision_json = None
+    row.requested_by = None
+    row.answered_at = None
+    db.commit()
+    return True
+
+
 def _save_validated_knowledge(db: Session, row: GuiInteractionRequest,
                               decision: dict) -> None:
-    if decision.get("status") != "approved":
+    if (decision.get("status") != "approved"
+            or decision.get("transient_input") is True
+            or any(isinstance(item, dict) and (
+                item.get("control_type") == "Edit" or item.get("action") == "set_text")
+                   for item in decision.get("interaction_sequence", []))):
         return
     sequence = decision.get("interaction_sequence")
     if not isinstance(sequence, list) or not any(
@@ -695,7 +736,8 @@ def record_action_result(db: Session, device_id: UUID,
     else:
         decision = {}
 
-    knowledge = db.scalar(select(GuiActionKnowledge).where(
+    transient_input = decision.get("transient_input") is True
+    knowledge = None if transient_input else db.scalar(select(GuiActionKnowledge).where(
         GuiActionKnowledge.fingerprint == result.fingerprint,
     ).with_for_update())
     expected_transition = None
@@ -856,7 +898,7 @@ def pending_actions_for_device(db: Session, device_id: UUID) -> list[dict]:
     result = []
     for row in rows:
         decision = _read_json(row.decision_json)
-        if decision:
+        if decision and decision.get("transient_input") is not True:
             result.append({
                 "request_id": str(row.id),
                 "job_id": str(row.job_id),

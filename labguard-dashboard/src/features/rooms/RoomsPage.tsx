@@ -103,12 +103,12 @@ function DeviceCard({
           </span>
           <span className={`flex min-w-0 flex-1 flex-col ${compact ? "gap-0.5" : "gap-1"}`}>
             <strong
-              className="truncate text-[9px] font-bold text-[var(--color-foreground)]"
+              className="truncate text-[12px] font-bold text-[var(--color-foreground)]"
               title={displayName}
             >
               {displayName}
             </strong>
-            <small className="truncate text-[8px] text-[var(--color-muted)]">
+            <small className="truncate text-[12px] text-[var(--color-muted)]">
               {device.hostname}
             </small>
             {compact && <LabStatus value={state} />}
@@ -156,7 +156,7 @@ function FloorCell({
       ref={droppable.ref}
       className={`relative flex min-h-[30px] min-w-0 flex-col justify-center rounded-lg border p-1.5 pt-5 transition ${droppable.isDropTarget ? "border-[var(--color-primary)] bg-[var(--color-primary-soft)] shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_18%,transparent)]" : device ? "border-[var(--color-border)] bg-[var(--color-surface)]" : "border-dashed border-[var(--color-border)] bg-[var(--color-surface-subtle)]"}`}
     >
-      <span className="absolute left-1.5 top-1.5 rounded  px-1 py-0.5 font-mono text-[10px] font-semibold text-[var(--color-muted)]">
+      <span className="absolute left-1.5 top-1.5 rounded  px-1 py-0.5 font-mono text-[12px] font-semibold text-[var(--color-muted)]">
         R{row + 1} · C{column + 1}
       </span>
       {device ? (
@@ -170,7 +170,7 @@ function FloorCell({
       ) : (
         <div className="flex min-h-[32px] flex-col items-center justify-center gap-1 text-[var(--color-muted)]">
           <Plus size={14} />
-          <span className="text-[10px]">
+          <span className="text-[12px]">
             {editable ? "Drop computer here" : "Empty workstation"}
           </span>
         </div>
@@ -203,19 +203,19 @@ function UnassignedRail({
           <h3 className="mb-1 text-xs font-bold text-[var(--color-foreground)]">
             Unassigned
           </h3>
-          <p className="m-0 text-[8px] leading-relaxed text-[var(--color-muted)]">
+          <p className="m-0 text-[12px] leading-relaxed text-[var(--color-muted)]">
             Drag a computer into an open workstation.
           </p>
         </div>
-        <span className="grid h-6 min-w-6 place-items-center rounded-full bg-[var(--color-primary-soft)] px-1.5 text-[9px] font-bold text-[var(--color-primary)]">
+        <span className="grid h-6 min-w-6 place-items-center rounded-full bg-[var(--color-primary-soft)] px-1.5 text-[12px] font-bold text-[var(--color-primary)]">
           {devices.length}
         </span>
       </div>
       <div className="flex flex-col gap-2 overflow-auto p-2.5 max-[1120px]:grid max-[1120px]:grid-cols-[repeat(auto-fit,minmax(220px,1fr))] max-[680px]:grid-cols-1">
         {loadingAssignments ? (
-          <div className="p-6 text-center text-[8px] text-[var(--color-muted)]">Checking assignments in other labs…</div>
+          <div className="p-6 text-center text-[12px] text-[var(--color-muted)]">Checking assignments in other labs…</div>
         ) : !assignmentsAvailable ? (
-          <div className="p-6 text-center text-[8px] text-amber-700">Could not confirm other lab assignments. Refresh the page before assigning devices.</div>
+          <div className="p-6 text-center text-[12px] text-amber-700">Could not confirm other lab assignments. Refresh the page before assigning devices.</div>
         ) : devices.length ? (
           devices.map(({ device, status }) => (
             <DeviceCard
@@ -229,17 +229,17 @@ function UnassignedRail({
         ) : (
           <div className="flex flex-col items-center gap-2 p-6 text-center text-[var(--color-muted)]">
             <Check size={19} className="text-[var(--color-success)]" />
-            <strong className="text-[9px] text-[var(--color-foreground)]">
+            <strong className="text-[12px] text-[var(--color-foreground)]">
               All approved devices are placed
             </strong>
-            <span className="text-[8px] leading-relaxed">
+            <span className="text-[12px] leading-relaxed">
               Drag a device here to remove it from the floor plan.
             </span>
           </div>
         )}
       </div>
       {editable && (
-        <div className="mt-auto flex items-center justify-center gap-1.5 border-t border-[var(--color-border)] px-2 py-3 text-[8px] text-[var(--color-muted)]">
+        <div className="mt-auto flex items-center justify-center gap-1.5 border-t border-[var(--color-border)] px-2 py-3 text-[12px] text-[var(--color-muted)]">
           <ArrowDown size={14} />
           Drop an assigned computer here to unassign it
         </div>
@@ -293,42 +293,42 @@ function DeviceInspector({
         <h2 className="mb-1 text-xl font-bold text-[var(--color-foreground)]">
           {item.assigned_name || item.hostname}
         </h2>
-        <p className="mb-3 text-[10px] text-[var(--color-muted)]">
+        <p className="mb-3 text-[12px] text-[var(--color-muted)]">
           {item.hostname}
         </p>
         <LabStatus value={state} />
         <dl className="mt-5 grid">
           <div className="flex justify-between gap-3 border-b border-[var(--color-border)] py-2.5">
-            <dt className="text-[9px] text-[var(--color-muted)]">
+            <dt className="text-[12px] text-[var(--color-muted)]">
               Assigned name
             </dt>
-            <dd className="max-w-[65%] text-right text-[9px] text-[var(--color-foreground)]">
+            <dd className="max-w-[65%] text-right text-[12px] text-[var(--color-foreground)]">
               {item.assigned_name || "Not assigned"}
             </dd>
           </div>
           <div className="flex justify-between gap-3 border-b border-[var(--color-border)] py-2.5">
-            <dt className="text-[9px] text-[var(--color-muted)]">Device ID</dt>
-            <dd className="max-w-[65%] break-all text-right font-mono text-[9px] text-[var(--color-foreground)]">
+            <dt className="text-[12px] text-[var(--color-muted)]">Device ID</dt>
+            <dd className="max-w-[65%] break-all text-right font-mono text-[12px] text-[var(--color-foreground)]">
               {item.id}
             </dd>
           </div>
           <div className="flex justify-between gap-3 border-b border-[var(--color-border)] py-2.5">
-            <dt className="text-[9px] text-[var(--color-muted)]">Enrollment</dt>
-            <dd className="text-right text-[9px] text-[var(--color-foreground)]">
+            <dt className="text-[12px] text-[var(--color-muted)]">Enrollment</dt>
+            <dd className="text-right text-[12px] text-[var(--color-foreground)]">
               {item.enrollment_state}
             </dd>
           </div>
           <div className="flex justify-between gap-3 border-b border-[var(--color-border)] py-2.5">
-            <dt className="text-[9px] text-[var(--color-muted)]">
+            <dt className="text-[12px] text-[var(--color-muted)]">
               Agent version
             </dt>
-            <dd className="text-right text-[9px] text-[var(--color-foreground)]">
+            <dd className="text-right text-[12px] text-[var(--color-foreground)]">
               {item.agent_version || "Unavailable"}
             </dd>
           </div>
           <div className="flex justify-between gap-3 border-b border-[var(--color-border)] py-2.5">
-            <dt className="text-[9px] text-[var(--color-muted)]">Connection</dt>
-            <dd className="text-right text-[9px] text-[var(--color-foreground)]">
+            <dt className="text-[12px] text-[var(--color-muted)]">Connection</dt>
+            <dd className="text-right text-[12px] text-[var(--color-foreground)]">
               {status
                 ? status.connected
                   ? "Connected"
@@ -337,38 +337,38 @@ function DeviceInspector({
             </dd>
           </div>
           <div className="flex justify-between gap-3 border-b border-[var(--color-border)] py-2.5">
-            <dt className="text-[9px] text-[var(--color-muted)]">Network</dt>
-            <dd className="text-right text-[9px] text-[var(--color-foreground)]">
+            <dt className="text-[12px] text-[var(--color-muted)]">Network</dt>
+            <dd className="text-right text-[12px] text-[var(--color-foreground)]">
               {status?.network_state || "Unknown"}
             </dd>
           </div>
           <div className="flex justify-between gap-3 border-b border-[var(--color-border)] py-2.5">
-            <dt className="text-[9px] text-[var(--color-muted)]">
+            <dt className="text-[12px] text-[var(--color-muted)]">
               Last heartbeat
             </dt>
-            <dd className="max-w-[65%] text-right text-[9px] text-[var(--color-foreground)]">
+            <dd className="max-w-[65%] text-right text-[12px] text-[var(--color-foreground)]">
               {status?.last_heartbeat_at
                 ? new Date(status.last_heartbeat_at).toLocaleString()
                 : "None recorded"}
             </dd>
           </div>
           <div className="flex justify-between gap-3 border-b border-[var(--color-border)] py-2.5">
-            <dt className="text-[9px] text-[var(--color-muted)]">
+            <dt className="text-[12px] text-[var(--color-muted)]">
               Workstation
             </dt>
-            <dd className="text-right text-[9px] text-[var(--color-foreground)]">
+            <dd className="text-right text-[12px] text-[var(--color-foreground)]">
               {coordinate || "Unassigned"}
             </dd>
           </div>
         </dl>
-        <p className="mt-4 rounded-lg bg-[var(--color-surface-subtle)] p-2.5 text-[8px] leading-relaxed text-[var(--color-muted)]">
+        <p className="mt-4 rounded-lg bg-[var(--color-surface-subtle)] p-2.5 text-[12px] leading-relaxed text-[var(--color-muted)]">
           Status is based on authenticated heartbeats received by the server.
         </p>
         <a
           href={`/devices/${item.id}`}
           target="_blank"
           rel="noopener noreferrer"
-          className="mt-3 inline-flex rounded-lg bg-slate-800 px-4 py-2 text-[10px] font-semibold text-slate-300 hover:bg-slate-700"
+          className="mt-3 inline-flex rounded-lg bg-slate-800 px-4 py-2 text-[12px] font-semibold text-slate-300 hover:bg-slate-700"
         >
           View full device details
         </a>
@@ -715,7 +715,7 @@ export function RoomsPage() {
         action={
           <div className="flex flex-wrap items-center gap-2 max-[680px]:w-full">
             {rooms.data?.length ? (
-              <label className="relative flex h-9 items-center gap-2 rounded-lg border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-3 text-[10px] text-[var(--color-muted)] max-[680px]:flex-1">
+              <label className="relative flex h-9 items-center gap-2 rounded-lg border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-3 text-[12px] text-[var(--color-muted)] max-[680px]:flex-1">
                 <span>Room</span>
                 <select
                   className="max-w-[190px] appearance-none border-0 bg-transparent pr-5 text-[11px] font-semibold text-[var(--color-foreground)] outline-none max-[680px]:max-w-none max-[680px]:flex-1"
@@ -753,7 +753,7 @@ export function RoomsPage() {
       {rooms.isError && <QueryError error={rooms.error} />}
       {notice && (
         <div
-          className="my-2 flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-[9px] text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300"
+          className="my-2 flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-[12px] text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300"
           role="status"
         >
           {notice}
@@ -779,10 +779,10 @@ export function RoomsPage() {
               if (editingRoom) saveRoom.mutate(editingRoom);
             }}
           >
-            <label className="flex flex-col gap-1.5 text-[9px] font-semibold text-[var(--color-muted)]">
+            <label className="flex flex-col gap-1.5 text-[12px] font-semibold text-[var(--color-muted)]">
               Room name
               <input
-                className="h-[34px] rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-2 text-[10px] text-[var(--color-foreground)] outline-none"
+                className="h-[34px] rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-2 text-[12px] text-[var(--color-foreground)] outline-none"
                 required
                 maxLength={100}
                 value={editingRoom?.name ?? ""}
@@ -792,10 +792,10 @@ export function RoomsPage() {
                 }
               />
             </label>
-            <label className="flex flex-col gap-1.5 text-[9px] font-semibold text-[var(--color-muted)]">
+            <label className="flex flex-col gap-1.5 text-[12px] font-semibold text-[var(--color-muted)]">
               Description
               <input
-                className="h-[34px] rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-2 text-[10px] text-[var(--color-foreground)] outline-none"
+                className="h-[34px] rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-2 text-[12px] text-[var(--color-foreground)] outline-none"
                 maxLength={500}
                 value={editingRoom?.description ?? ""}
                 onChange={(event) =>
@@ -809,10 +809,10 @@ export function RoomsPage() {
             </label>
             {creatingRoom && (
               <>
-                <label className="flex flex-col gap-1.5 text-[9px] font-semibold text-[var(--color-muted)]">
+                <label className="flex flex-col gap-1.5 text-[12px] font-semibold text-[var(--color-muted)]">
                   Rows
                   <input
-                    className="h-[34px] rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-2 text-[10px] text-[var(--color-foreground)] outline-none"
+                    className="h-[34px] rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-2 text-[12px] text-[var(--color-foreground)] outline-none"
                     type="number"
                     min={1}
                     max={100}
@@ -826,10 +826,10 @@ export function RoomsPage() {
                     }
                   />
                 </label>
-                <label className="flex flex-col gap-1.5 text-[9px] font-semibold text-[var(--color-muted)]">
+                <label className="flex flex-col gap-1.5 text-[12px] font-semibold text-[var(--color-muted)]">
                   Columns
                   <input
-                    className="h-[34px] rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-2 text-[10px] text-[var(--color-foreground)] outline-none"
+                    className="h-[34px] rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-2 text-[12px] text-[var(--color-foreground)] outline-none"
                     type="number"
                     min={1}
                     max={100}
@@ -883,13 +883,13 @@ export function RoomsPage() {
             {editingRoom === null && (
               <div className="mb-4 flex items-center justify-between gap-4 max-[680px]:items-start">
                 <div>
-                  <span className="text-[8px] font-bold tracking-[1.3px] text-[var(--color-muted)]">
+                  <span className="text-[12px] font-bold tracking-[1.3px] text-[var(--color-muted)]">
                     FLOOR PLAN
                   </span>
                   <h2 className="my-1 text-[19px] font-bold tracking-tight text-[var(--color-foreground)]">
                     {selectedRoom.name}
                   </h2>
-                  <p className="m-0 text-[10px] text-[var(--color-muted)]">
+                  <p className="m-0 text-[12px] text-[var(--color-muted)]">
                     {selectedRoom.description ||
                       "Computer workstations and room status"}
                   </p>
@@ -933,7 +933,7 @@ export function RoomsPage() {
                             <strong className="text-[12px] text-[var(--color-foreground)]">
                               {selectedRoom.name} floor plan
                             </strong>
-                            <span className="text-[10px] text-[var(--color-muted)]">
+                            <span className="text-[12px] text-[var(--color-muted)]">
                               {draft.room.grid_rows} rows ×{" "}
                               {draft.room.grid_columns} columns
                             </span>
@@ -941,10 +941,10 @@ export function RoomsPage() {
                         </div>
                         {editable && (
                           <div className="flex gap-2 max-[680px]:w-full max-[680px]:justify-end">
-                            <label className="flex items-center gap-1.5 text-[9px] text-[var(--color-muted)]">
+                            <label className="flex items-center gap-1.5 text-[12px] text-[var(--color-muted)]">
                               Rows
                               <input
-                                className="h-7 w-12 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-1 text-[10px] text-[var(--color-foreground)]"
+                                className="h-7 w-12 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-1 text-[12px] text-[var(--color-foreground)]"
                                 aria-label="Grid rows"
                                 type="number"
                                 min={1}
@@ -961,10 +961,10 @@ export function RoomsPage() {
                                 }
                               />
                             </label>
-                            <label className="flex items-center gap-1.5 text-[9px] text-[var(--color-muted)]">
+                            <label className="flex items-center gap-1.5 text-[12px] text-[var(--color-muted)]">
                               Columns
                               <input
-                                className="h-7 w-12 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-1 text-[10px] text-[var(--color-foreground)]"
+                                className="h-7 w-12 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-1 text-[12px] text-[var(--color-foreground)]"
                                 aria-label="Grid columns"
                                 type="number"
                                 min={1}
@@ -1016,7 +1016,7 @@ export function RoomsPage() {
                             className="flex flex-col gap-1 border-r border-[var(--color-border)] px-2 py-1 last:border-0"
                             key={label as string}
                           >
-                            <span className="text-[8px] uppercase tracking-[.55px] text-[var(--color-muted)]">
+                            <span className="text-[12px] uppercase tracking-[.55px] text-[var(--color-muted)]">
                               {label}
                             </span>
                             <strong
@@ -1039,12 +1039,12 @@ export function RoomsPage() {
                             <span className="row-start-1 flex items-center">
                               <ArrowDown size={16} />
                             </span>
-                            <span className="col-start-2 row-start-1 text-center text-[8px] font-bold tracking-[1.35px]">
+                            <span className="col-start-2 row-start-1 text-center text-[12px] font-bold tracking-[1.35px]">
                               FRONT OF ROOM
                             </span>
                             <div className="col-span-3 row-start-2 flex min-w-[170px] justify-self-center items-center justify-center gap-2 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-4 py-2 text-[var(--color-primary)] shadow-sm">
                               <Presentation size={17} />
-                              <strong className="text-[10px]">
+                              <strong className="text-[12px]">
                                 Instructor desk
                               </strong>
                             </div>
@@ -1113,10 +1113,10 @@ export function RoomsPage() {
                     {editable && isDirty && (
                       <div className="sticky bottom-3 z-[5] mt-3 flex items-center justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50 p-3 shadow-lg dark:border-blue-900 dark:bg-blue-950/40 max-[680px]:items-start max-[680px]:flex-col">
                         <span className="flex flex-col gap-1">
-                          <strong className="text-[9px] text-blue-900 dark:text-blue-200">
+                          <strong className="text-[12px] text-blue-900 dark:text-blue-200">
                             Unsaved floor plan changes
                           </strong>
-                          <small className="text-[8px] text-blue-700 dark:text-blue-300">
+                          <small className="text-[12px] text-blue-700 dark:text-blue-300">
                             Changes stay local until you save.
                           </small>
                         </span>
@@ -1145,7 +1145,7 @@ export function RoomsPage() {
                     )}
                     {editable && draft && !layoutIsValid && (
                       <div
-                        className="my-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[8px] leading-relaxed text-amber-700 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300"
+                        className="my-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] leading-relaxed text-amber-700 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300"
                         role="alert"
                       >
                         Grid dimensions must be whole numbers from 1 to 100.
@@ -1155,7 +1155,7 @@ export function RoomsPage() {
                     )}
                     {saveLayout.isError && (
                       <div
-                        className="my-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-[9px] text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300"
+                        className="my-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-[12px] text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300"
                         role="alert"
                       >
                         {saveLayout.error.message} Your edits are preserved.
@@ -1172,7 +1172,7 @@ export function RoomsPage() {
                   />
                 </div>
                 {pending.length > 0 && (
-                  <div className="mt-2.5 flex items-center gap-2 text-[9px] text-[var(--color-muted)]">
+                  <div className="mt-2.5 flex items-center gap-2 text-[12px] text-[var(--color-muted)]">
                     <LabStatus value="PENDING" />
                     <span>
                       {pending.length} device{pending.length === 1 ? "" : "s"}{" "}

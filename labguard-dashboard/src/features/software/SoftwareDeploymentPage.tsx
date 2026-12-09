@@ -13,7 +13,7 @@ import { SoftwareCatalogAdmin } from "./SoftwareCatalogAdmin";
 import { SoftwareJobCancelButton } from "./SoftwareJobCancelButton";
 import type { SoftwareCatalogPackage, WingetDiscoveryResult } from "../../lib/types";
 
-const selectClass = "h-9 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[10px] text-[var(--color-foreground)]";
+const selectClass = "h-9 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[12px] text-[var(--color-foreground)]";
 type DeploymentSelection = { kind: "WINGET"; pkg: WingetDiscoveryResult } | { kind: "CATALOG"; pkg: SoftwareCatalogPackage };
 
 export function SoftwareDeploymentPage() {
@@ -105,15 +105,15 @@ export function SoftwareDeploymentPage() {
     <PageHeader eyebrow="SOFTWARE OPERATIONS" title="Software Deployment" description="Search WinGet or choose an approved Chocolatey package, then queue it for selected PCs or an entire lab. Uploaded GUI installers are available from an individual device's Software page; GUI fleet deployment and LLM-assisted commands are unsupported." />
     <Panel className="mb-4">
       <PanelTitle>Search WinGet and install</PanelTitle>
-      {!canDeploy ? <p className="pt-3 text-[10px] text-[var(--color-muted)]">Software installation requires lab-admin access.</p> : <>
+      {!canDeploy ? <p className="pt-3 text-[12px] text-[var(--color-muted)]">Software installation requires lab-admin access.</p> : <>
         <form className="my-3 flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); search.mutate(query.trim()); }}>
           <input className={`${selectClass} min-w-64 flex-1`} aria-label="WinGet search" placeholder="Search package name" value={query} onChange={(event) => setQuery(event.target.value)} maxLength={128} required />
           <Button disabled={!query.trim() || search.isPending}>{search.isPending ? "Searching…" : "Search WinGet"}</Button>
         </form>
         {search.isError && <QueryError error={search.error} />}
         {search.data && <div className="divide-y divide-[var(--color-border)]" aria-live="polite">
-          {search.data.results.length === 0 ? <p className="py-3 text-[10px] text-[var(--color-muted)]">No packages matched.</p> : search.data.results.map((result) => <div className="flex flex-wrap items-center justify-between gap-3 py-2" key={`${result.source}:${result.package_id}`}>
-            <div><strong className="block text-[10px] text-[var(--color-foreground)]">{result.name}</strong><span className="text-[9px] text-[var(--color-muted)]">{result.package_id} · {result.version || "Latest"} · {result.publisher || "Publisher details loaded on selection"} · {result.source}</span></div>
+          {search.data.results.length === 0 ? <p className="py-3 text-[12px] text-[var(--color-muted)]">No packages matched.</p> : search.data.results.map((result) => <div className="flex flex-wrap items-center justify-between gap-3 py-2" key={`${result.source}:${result.package_id}`}>
+            <div><strong className="block text-[12px] text-[var(--color-foreground)]">{result.name}</strong><span className="text-[12px] text-[var(--color-muted)]">{result.package_id} · {result.version || "Latest"} · {result.publisher || "Publisher details loaded on selection"} · {result.source}</span></div>
             <Button onClick={() => { setScope("MACHINE"); setSelection({ kind: "WINGET", pkg: result }); }}>Select package</Button>
           </div>)}
         </div>}
@@ -121,21 +121,21 @@ export function SoftwareDeploymentPage() {
     </Panel>
     {canDeploy && <Panel className="mb-4">
       <PanelTitle>Existing Chocolatey packages</PanelTitle>
-      <p className="mb-2 text-[9px] text-[var(--color-muted)]">Existing approved Chocolatey packages continue to use the configured feed and machine-scope adapter.</p>
+      <p className="mb-2 text-[12px] text-[var(--color-muted)]">Existing approved Chocolatey packages continue to use the configured feed and machine-scope adapter.</p>
       {chocolatey.isError && <QueryError error={chocolatey.error} />}
       {chocolatey.isLoading ? <Loading label="Loading configured Chocolatey packages…" /> : !chocolatey.data?.length
-        ? <p className="text-[10px] text-[var(--color-muted)]">No approved Chocolatey packages are available.</p>
+        ? <p className="text-[12px] text-[var(--color-muted)]">No approved Chocolatey packages are available.</p>
         : <div className="divide-y divide-[var(--color-border)]">{chocolatey.data.map((pkg) => <div className="flex flex-wrap items-center justify-between gap-3 py-2" key={pkg.id}>
-          <div><strong className="block text-[10px] text-[var(--color-foreground)]">{pkg.display_name}</strong><span className="text-[9px] text-[var(--color-muted)]">{pkg.package_id} · {pkg.publisher || "Publisher unavailable"} · machine scope</span></div>
+          <div><strong className="block text-[12px] text-[var(--color-foreground)]">{pkg.display_name}</strong><span className="text-[12px] text-[var(--color-muted)]">{pkg.package_id} · {pkg.publisher || "Publisher unavailable"} · machine scope</span></div>
           <Button onClick={() => { setScope("MACHINE"); setSelection({ kind: "CATALOG", pkg }); }}>Install Chocolatey package</Button>
         </div>)}</div>}
     </Panel>}
     <Panel>
-      <PanelTitle aside={admin?.role === "SUPER_ADMIN" ? <Button disabled={clearJobs.isPending || !(jobs.data?.total ?? 0)} onClick={() => { if (window.confirm("Clear finished software job history across all devices? Active jobs will remain.")) clearJobs.mutate(); }}><Trash2 size={13}/>{clearJobs.isPending ? "Clearing…" : "Clear finished jobs"}</Button> : undefined}>Deployment jobs <span className="text-[9px] font-normal text-[var(--color-muted)]">{jobs.data?.total ?? 0} recent</span></PanelTitle>
-      {batchSummary && <p role="status" className="mt-2 rounded-lg bg-[var(--color-surface-subtle)] p-2 text-[10px] text-[var(--color-foreground)]">Last batch: {batchSummary}</p>}
+      <PanelTitle aside={admin?.role === "SUPER_ADMIN" ? <Button disabled={clearJobs.isPending || !(jobs.data?.total ?? 0)} onClick={() => { if (window.confirm("Clear finished software job history across all devices? Active jobs will remain.")) clearJobs.mutate(); }}><Trash2 size={13}/>{clearJobs.isPending ? "Clearing…" : "Clear finished jobs"}</Button> : undefined}>Deployment jobs <span className="text-[12px] font-normal text-[var(--color-muted)]">{jobs.data?.total ?? 0} recent</span></PanelTitle>
+      {batchSummary && <p role="status" className="mt-2 rounded-lg bg-[var(--color-surface-subtle)] p-2 text-[12px] text-[var(--color-foreground)]">Last batch: {batchSummary}</p>}
       {jobs.isError && <QueryError error={jobs.error} />}
-      {jobs.isLoading ? <Loading label="Loading deployment jobs…" /> : !jobs.data?.items.length ? <p className="pt-3 text-[10px] text-[var(--color-muted)]">No deployment jobs have been requested.</p> :
-        <div className="overflow-x-auto"><table className="mt-3 w-full min-w-[850px] text-left text-[10px]">
+      {jobs.isLoading ? <Loading label="Loading deployment jobs…" /> : !jobs.data?.items.length ? <p className="pt-3 text-[12px] text-[var(--color-muted)]">No deployment jobs have been requested.</p> :
+        <div className="overflow-x-auto"><table className="mt-3 w-full min-w-[850px] text-left text-[12px]">
           <thead><tr className="border-b border-[var(--color-border)] text-[var(--color-muted)]">{["Application", "Device", "Operation", "Status", "Progress", "Started", "Completed", "Result", ""].map((label, index) => <th className="px-2 py-2 font-semibold" key={label || index}>{label}</th>)}</tr></thead>
           <tbody>{jobs.data.items.map((job) => <tr className="border-b border-[var(--color-border)] last:border-0" key={job.id}>
             <td className="px-2 py-3 font-semibold text-[var(--color-foreground)]">{job.source === "UPLOADED_INSTALLER" ? "Uploaded installer" : job.package_id}{job.requested_version ? ` ${job.requested_version}` : ""}</td>
@@ -157,22 +157,22 @@ export function SoftwareDeploymentPage() {
         {selection.kind === "WINGET" && details.isLoading ? <Loading label="Verifying exact WinGet package…" /> : selection.kind === "WINGET" && details.isError ? <QueryError error={details.error} /> : <>
           <p className="my-3 text-[11px] text-[var(--color-muted)]">{selection.kind === "WINGET" ? details.data?.display_name : selection.pkg.display_name} · {selection.pkg.package_id} · {selection.kind === "WINGET" ? selection.pkg.version || details.data?.version || "latest" : selection.pkg.version_policy} · {selection.kind === "WINGET" ? details.data?.publisher || "Publisher unavailable" : selection.pkg.publisher || "Publisher unavailable"} · {selection.kind === "WINGET" ? details.data?.source : selection.pkg.source}</p>
           <div className="grid gap-3">
-            <label className="text-[10px] text-[var(--color-muted)]">Target type <select className={`${selectClass} ml-2`} aria-label="Deployment target type" value={targetMode} onChange={(event) => setTargetMode(event.target.value as "DEVICES" | "LAB")}><option value="DEVICES">Select individual PCs</option><option value="LAB">Entire lab</option></select></label>
+            <label className="text-[12px] text-[var(--color-muted)]">Target type <select className={`${selectClass} ml-2`} aria-label="Deployment target type" value={targetMode} onChange={(event) => setTargetMode(event.target.value as "DEVICES" | "LAB")}><option value="DEVICES">Select individual PCs</option><option value="LAB">Entire lab</option></select></label>
             {targetMode === "LAB" ? <div className="grid gap-2">
-              <label className="text-[10px] text-[var(--color-muted)]">Lab <select className={`${selectClass} ml-2`} aria-label="Deployment lab" value={roomId} onChange={(event) => setRoomId(event.target.value)}><option value="">Select a lab</option>{(rooms.data ?? []).map((room) => <option value={room.id} key={room.id}>{room.name}</option>)}</select></label>
+              <label className="text-[12px] text-[var(--color-muted)]">Lab <select className={`${selectClass} ml-2`} aria-label="Deployment lab" value={roomId} onChange={(event) => setRoomId(event.target.value)}><option value="">Select a lab</option>{(rooms.data ?? []).map((room) => <option value={room.id} key={room.id}>{room.name}</option>)}</select></label>
               {roomLayout.isLoading && roomId && <Loading label="Loading lab devices…" />}
               {roomLayout.isError && <QueryError error={roomLayout.error} />}
-              {roomId && roomLayout.data && <p className="text-[10px] text-[var(--color-muted)]">{targetDeviceIds.length} of {labDeviceIds.length} PCs in {roomLayout.data.room.name} are enabled and approved. Eligible devices will receive individual jobs.</p>}
+              {roomId && roomLayout.data && <p className="text-[12px] text-[var(--color-muted)]">{targetDeviceIds.length} of {labDeviceIds.length} PCs in {roomLayout.data.room.name} are enabled and approved. Eligible devices will receive individual jobs.</p>}
             </div> : <div className="max-h-40 overflow-auto rounded-lg border border-[var(--color-border)] p-2">
-              <p className="mb-2 text-[10px] text-[var(--color-muted)]">Select one or more enabled, approved PCs.</p>
-              {eligibleDevices.map((device) => <label className="flex items-center gap-2 py-1 text-[10px] text-[var(--color-foreground)]" key={device.id}><input type="checkbox" checked={selectedDeviceIds.includes(device.id)} onChange={(event) => setSelectedDeviceIds((current) => event.target.checked ? [...current, device.id] : current.filter((id) => id !== device.id))} />{device.assigned_name || device.hostname}</label>)}
-              {!eligibleDevices.length && <p className="text-[10px] text-[var(--color-muted)]">No enabled, approved devices are available.</p>}
+              <p className="mb-2 text-[12px] text-[var(--color-muted)]">Select one or more enabled, approved PCs.</p>
+              {eligibleDevices.map((device) => <label className="flex items-center gap-2 py-1 text-[12px] text-[var(--color-foreground)]" key={device.id}><input type="checkbox" checked={selectedDeviceIds.includes(device.id)} onChange={(event) => setSelectedDeviceIds((current) => event.target.checked ? [...current, device.id] : current.filter((id) => id !== device.id))} />{device.assigned_name || device.hostname}</label>)}
+              {!eligibleDevices.length && <p className="text-[12px] text-[var(--color-muted)]">No enabled, approved devices are available.</p>}
             </div>}
-            <p className="text-[10px] text-[var(--color-muted)]">Selected targets: {targetDeviceIds.length}{targetDeviceIds.length ? ` · ${targetDeviceIds.map((targetId) => names.get(targetId) ?? targetId).join(", ")}` : ""}</p>
-            {selection.kind === "WINGET" ? <label className="text-[10px] text-[var(--color-muted)]">Installation scope <select className={`${selectClass} ml-2`} aria-label="Installation scope" value={scope} onChange={(event) => setScope(event.target.value as "MACHINE" | "USER")}><option value="MACHINE">Machine</option><option value="USER">Current user (foreground agent only)</option></select></label> : <span className="text-[10px] text-[var(--color-muted)]">Installation scope: machine</span>}
+            <p className="text-[12px] text-[var(--color-muted)]">Selected targets: {targetDeviceIds.length}{targetDeviceIds.length ? ` · ${targetDeviceIds.map((targetId) => names.get(targetId) ?? targetId).join(", ")}` : ""}</p>
+            {selection.kind === "WINGET" ? <label className="text-[12px] text-[var(--color-muted)]">Installation scope <select className={`${selectClass} ml-2`} aria-label="Installation scope" value={scope} onChange={(event) => setScope(event.target.value as "MACHINE" | "USER")}><option value="MACHINE">Machine</option><option value="USER">Current user (foreground agent only)</option></select></label> : <span className="text-[12px] text-[var(--color-muted)]">Installation scope: machine</span>}
           </div>
         </>}
-        {createJob.isError && <div role="alert" className="mt-3 text-[10px] text-red-700">{createJob.error.message}</div>}
+        {createJob.isError && <div role="alert" className="mt-3 text-[12px] text-red-700">{createJob.error.message}</div>}
         <div className="mt-5 flex justify-end gap-2"><Button disabled={createJob.isPending} onClick={() => setSelection(null)}>Cancel</Button><Button className="bg-[var(--color-primary)] text-white" disabled={(selection.kind === "WINGET" && (details.isLoading || details.isError)) || targetDeviceIds.length === 0 || (targetMode === "LAB" && (roomLayout.isLoading || roomLayout.isError)) || !canDeploy || createJob.isPending} onClick={() => createJob.mutate()}>{createJob.isPending ? "Submitting jobs…" : `Confirm installation for ${targetDeviceIds.length} PC${targetDeviceIds.length === 1 ? "" : "s"}`}</Button></div>
       </section>
     </div>}

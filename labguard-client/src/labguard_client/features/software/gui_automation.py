@@ -44,7 +44,7 @@ class AutomationState(StrEnum):
 
 _SIGNATURE_VERSION_RE = re.compile(r"\b(?:v)?\d+(?:\.\d+){1,3}(?:[-+][a-z0-9.-]+)?\b", re.I)
 _SIGNATURE_DATE_RE = re.compile(r"\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b")
-_INTERACTIVE_TYPES = {"button", "checkbox", "radiobutton"}
+_INTERACTIVE_TYPES = {"button", "checkbox", "radiobutton", "edit"}
 
 
 class GuiAutomationError(RuntimeError):
@@ -664,6 +664,9 @@ def _component_record(control: Any, control_id: str) -> dict[str, Any]:
         "visible": visible,
         "enabled": enabled,
     }
+    if control_type.casefold() == "edit":
+        is_password = _element_info(control, "is_password", None)
+        record["is_password"] = is_password if isinstance(is_password, bool) else None
     if control_type.casefold() == "progressbar":
         record["progress"] = _progress_value(control)
     return record
@@ -828,8 +831,13 @@ def interactive_controls(component_tree: dict[str, Any] | None) -> list[dict[str
     def visit(component: dict[str, Any]) -> None:
         control_type = component.get("type")
         if str(control_type).casefold() in _INTERACTIVE_TYPES:
+            if control_type == "Edit" and component.get("is_password") is not False:
+                for child in component.get("children", []):
+                    if isinstance(child, dict):
+                        visit(child)
+                return
             current_state: str
-            if control_type == "Button":
+            if control_type in {"Button", "Edit"}:
                 enabled = component.get("enabled")
                 current_state = "enabled" if enabled is True else "disabled"
             else:
@@ -839,7 +847,8 @@ def interactive_controls(component_tree: dict[str, Any] | None) -> list[dict[str
             controls.append({
                 "control_id": component["control_id"],
                 "control_type": control_type,
-                "text": component.get("text") or component.get("name") or "",
+                "text": "" if control_type == "Edit" else (
+                    component.get("text") or component.get("name") or ""),
                 "current_state": current_state,
             })
         for child in component.get("children", []):
@@ -855,13 +864,17 @@ def validate_interaction_response(response: dict[str, Any],
                                   snapshot: dict[str, Any],
                                   signature: str,
                                   *, allow_cached_state_changes: bool = False) -> None:
-    if not isinstance(response, dict) or response.get("schema_version") != 1:
+    if (not isinstance(response, dict)
+            or response.get("schema_version") not in {1, 2}):
         raise GuiAutomationError("invalid_interaction_response")
     status = response.get("status")
     if status not in {"approved", "ignored"} or response.get("ui_signature") != signature:
         raise GuiAutomationError("interaction_precondition_mismatch")
     sequence = response.get("interaction_sequence")
     expected = interactive_controls(snapshot.get("component_tree"))
+    if (any(item["control_type"] == "Edit" for item in expected)
+            and response.get("schema_version") != 2):
+        raise GuiAutomationError("gui_edit_schema_version_required")
     if not isinstance(sequence, list) or len(sequence) != len(expected):
         raise GuiAutomationError("interaction_sequence_incomplete")
     if len(sequence) > MAX_INTERACTION_CONTROLS:
@@ -886,20 +899,48 @@ def validate_interaction_response(response: dict[str, Any],
             if not cached_state_is_safe:
                 raise GuiAutomationError("interaction_control_mismatch")
         if control["control_type"] == "Button":
+            if action.get("text_value") is not None:
+                raise GuiAutomationError("invalid_interaction_response")
             if action_name not in {"none", "click"}:
                 raise GuiAutomationError("invalid_button_action")
             if control["current_state"] != "enabled" and action_name != "none":
                 raise GuiAutomationError("disabled_control_action")
         elif control["control_type"] == "CheckBox":
+            if action.get("text_value") is not None:
+                raise GuiAutomationError("invalid_interaction_response")
             if action_name not in {"none", "set_state"}:
                 raise GuiAutomationError("invalid_checkbox_action")
             if action_name == "set_state" and action.get("desired_state") not in {"checked", "unchecked"}:
                 raise GuiAutomationError("invalid_checkbox_state")
         elif control["control_type"] == "RadioButton":
+            if action.get("text_value") is not None:
+                raise GuiAutomationError("invalid_interaction_response")
             if action_name not in {"none", "select"}:
                 raise GuiAutomationError("invalid_radio_action")
             if action_name == "select" and action.get("desired_state") != "selected":
                 raise GuiAutomationError("invalid_radio_state")
+        elif control["control_type"] == "Edit":
+            text_value = action.get("text_value")
+            if action_name not in {"none", "set_text"}:
+                raise GuiAutomationError("invalid_edit_action")
+            if action_name == "set_text":
+                if (control["current_state"] != "enabled"
+                        or not isinstance(text_value, str)
+                        or len(text_value) > 2048
+                        or "\x00" in text_value):
+                    raise GuiAutomationError("invalid_edit_text")
+            elif text_value is not None:
+                raise GuiAutomationError("invalid_edit_text")
+
+    text_bytes = 0
+    for item in sequence:
+        if isinstance(item, dict) and item.get("text_value") is not None:
+            value = item["text_value"]
+            if not isinstance(value, str):
+                raise GuiAutomationError("invalid_edit_text")
+            text_bytes += len(value.encode("utf-8"))
+    if text_bytes > 8192:
+        raise GuiAutomationError("invalid_edit_text")
 
     if type(response.get("expected_transition")) is not bool:
         raise GuiAutomationError("expected_transition_required")
@@ -991,6 +1032,35 @@ def apply_interaction_action(action: dict[str, Any], control: Any) -> bool:
             operation()
         else:
             control.click()
+        return True
+    if control_type == "Edit" and action_name == "set_text":
+        text_value = action.get("text_value")
+        if (not isinstance(text_value, str) or len(text_value) > 2048
+                or "\x00" in text_value):
+            raise GuiAutomationError("invalid_edit_text")
+        try:
+            setter = getattr(control, "set_edit_text", None)
+            if callable(setter):
+                setter(text_value)
+            else:
+                value_pattern = getattr(control, "iface_value", None)
+                set_value = getattr(value_pattern, "SetValue", None)
+                if not callable(set_value):
+                    raise GuiAutomationError("edit_value_pattern_unavailable")
+                set_value(text_value)
+            getter = getattr(control, "get_value", None)
+            observed = getter() if callable(getter) else None
+            if observed is None:
+                try:
+                    observed = control.iface_value.CurrentValue
+                except Exception:
+                    observed = None
+            if observed is not None and str(observed) != text_value:
+                raise GuiAutomationError("edit_text_verification_failed")
+        except GuiAutomationError:
+            raise
+        except Exception:
+            raise GuiAutomationError("edit_text_action_failed") from None
         return True
     raise GuiAutomationError("unsupported_control_action")
 

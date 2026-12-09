@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import time
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
@@ -42,6 +43,41 @@ from labguard_server.features.exams.management import record_browser_scan, dispa
 
 router = APIRouter(prefix="/api/v1")
 MAX_FRAME_BYTES = 64 * 1024
+TRANSIENT_GUI_DECISION_TTL = 300
+
+
+def store_transient_gui_decision(application, request_id: UUID, decision: dict) -> None:
+    now = time.monotonic()
+    entries = application.state.transient_gui_decisions
+    for key, (expires_at, _) in list(entries.items()):
+        if expires_at <= now:
+            entries.pop(key, None)
+    entries[str(request_id)] = (now + TRANSIENT_GUI_DECISION_TTL, decision)
+
+
+def get_transient_gui_decision(application, request_id: str) -> dict | None:
+    entry = application.state.transient_gui_decisions.get(request_id)
+    if entry is None:
+        return None
+    expires_at, decision = entry
+    if expires_at <= time.monotonic():
+        application.state.transient_gui_decisions.pop(request_id, None)
+        return None
+    return decision
+
+
+def clear_transient_gui_decision(application, request_id: UUID | str) -> None:
+    application.state.transient_gui_decisions.pop(str(request_id), None)
+
+
+async def transient_gui_decision_monitor(application) -> None:
+    while True:
+        await asyncio.sleep(30)
+        now = time.monotonic()
+        entries = application.state.transient_gui_decisions
+        for key, (expires_at, _) in list(entries.items()):
+            if expires_at <= now:
+                entries.pop(key, None)
 
 
 class ClientEnvelope(BaseModel):
@@ -649,6 +685,24 @@ async def agent_session(websocket: WebSocket):
                         with websocket.app.state.session_factory() as db:
                             return handle_gui_observation(db, device_id, observation)
                     gui_action = await asyncio.to_thread(resolve_observation)
+                    interaction = gui_action.get("interaction")
+                    if (gui_action.get("kind") == "DECISION"
+                            and isinstance(interaction, dict)
+                            and interaction.get("transient_input") is True):
+                        request_id = gui_action.get("request_id")
+                        transient_decision = (
+                            get_transient_gui_decision(websocket.app, request_id)
+                            if isinstance(request_id, str) else None
+                        )
+                        if transient_decision is not None:
+                            gui_action["interaction"] = transient_decision
+                        else:
+                            from labguard_server.features.software.gui_interactions import reset_transient_decision
+                            if isinstance(request_id, str):
+                                with websocket.app.state.session_factory() as db:
+                                    reset_transient_decision(db, UUID(request_id))
+                            gui_action = {"kind": "MANUAL", "request_id": request_id,
+                                          "fingerprint": gui_action.get("fingerprint")}
                     if gui_action.get("kind") == "MANUAL":
                         websocket.app.state.admin_events.publish({
                             "type": "gui.interaction.request",
@@ -695,6 +749,8 @@ async def agent_session(websocket: WebSocket):
                         with websocket.app.state.session_factory() as db:
                             return record_gui_action_result(db, device_id, action_result)
                     result = await asyncio.to_thread(resolve_action_result)
+                    if result.get("accepted") and action_result.request_id is not None:
+                        clear_transient_gui_decision(websocket.app, action_result.request_id)
                     if result.get("accepted") and result.get("validated"):
                         websocket.app.state.admin_events.publish({
                             "type": "gui.interaction.validated",

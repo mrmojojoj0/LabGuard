@@ -141,7 +141,7 @@ export function StatusBadge({ value }: { value: string }) {
           : "bg-[var(--color-surface-subtle)] text-[var(--color-muted)]";
   return (
     <span
-      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-1 text-[9px] font-semibold capitalize ${tone}`}
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-1 text-[12px] font-semibold capitalize ${tone}`}
     >
       <span className="h-1.5 w-1.5 rounded-full bg-current" />
       {value.replaceAll("_", " ")}
@@ -165,7 +165,7 @@ export function QueryError({ error }: { error: unknown }) {
           ? error.message
           : "This information could not be loaded."}
       </span>
-      <small className="basis-full pl-6 text-[9px] text-red-500">
+      <small className="basis-full pl-6 text-[12px] text-red-500">
         Check the API base URL and server connection.
       </small>
     </div>
@@ -180,7 +180,7 @@ export function Empty({ title, detail }: { title: string; detail: string }) {
       <strong className="text-xs text-[var(--color-foreground)]">
         {title}
       </strong>
-      <span className="text-[10px] text-[var(--color-muted)]">{detail}</span>
+      <span className="text-[12px] text-[var(--color-muted)]">{detail}</span>
     </div>
   );
 }
@@ -205,7 +205,7 @@ export function ComingSoon({
 }) {
   return (
     <div className="flex min-h-[270px] flex-col items-center justify-center rounded-xl border border-dashed border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-6 text-center">
-      <span className="rounded-full bg-[var(--color-primary-soft)] px-2 py-1 text-[8px] font-bold tracking-[1px] text-[var(--color-primary)]">
+      <span className="rounded-full bg-[var(--color-primary-soft)] px-2 py-1 text-[12px] font-bold tracking-[1px] text-[var(--color-primary)]">
         COMING SOON
       </span>
       <h2 className="my-3 text-[17px] font-bold text-[var(--color-foreground)]">

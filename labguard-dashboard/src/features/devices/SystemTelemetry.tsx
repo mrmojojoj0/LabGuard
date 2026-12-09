@@ -58,7 +58,7 @@ export function OperatingSystemUptime({ data }: { data: TelemetrySnapshot | null
     return (
       <Panel>
         <PanelTitle>Operating system &amp; uptime</PanelTitle>
-        <p className="py-3 text-[9px] text-[var(--color-muted)]">Waiting for the first telemetry report.</p>
+        <p className="py-3 text-[12px] text-[var(--color-muted)]">Waiting for the first telemetry report.</p>
       </Panel>
     );
   }
@@ -79,7 +79,7 @@ export function OperatingSystemUptime({ data }: { data: TelemetrySnapshot | null
         <div className="grid">
           {rows.map(([label, value], index) => (
             <div
-              className={`flex justify-between gap-3 py-2.5 text-[10px] ${index < rows.length - 1 ? "border-b border-[var(--color-border)]" : ""}`}
+              className={`flex justify-between gap-3 py-2.5 text-[12px] ${index < rows.length - 1 ? "border-b border-[var(--color-border)]" : ""}`}
               key={label}
             >
               <span className="text-[var(--color-muted)]">{label}</span>
@@ -110,20 +110,20 @@ export function NetworkInterfaces({ deviceId, canRefresh }: { deviceId: string; 
   return (
     <Panel>
       <PanelTitle aside={<div className="flex items-center gap-2">
-        {result && <span className="text-[8px] font-normal text-[var(--color-muted)]" title={new Date(result.collected_at).toLocaleString()}>Checked {new Date(result.collected_at).toLocaleTimeString()}</span>}
-        {canRefresh && <button type="button" disabled={refresh.isPending} className="rounded border border-[var(--color-border)] px-2 py-1 text-[9px] font-medium text-[var(--color-primary)] disabled:opacity-50" onClick={() => refresh.mutate()}>{refresh.isPending ? "Checking…" : "Refresh"}</button>}
+        {result && <span className="text-[12px] font-normal text-[var(--color-muted)]" title={new Date(result.collected_at).toLocaleString()}>Checked {new Date(result.collected_at).toLocaleTimeString()}</span>}
+        {canRefresh && <button type="button" disabled={refresh.isPending} className="rounded border border-[var(--color-border)] px-2 py-1 text-[12px] font-medium text-[var(--color-primary)] disabled:opacity-50" onClick={() => refresh.mutate()}>{refresh.isPending ? "Checking…" : "Refresh"}</button>}
       </div>}>
         <span className="inline-flex items-center gap-2">
           <Network size={15} className="text-[var(--color-primary)]" aria-hidden="true" />
           Network interfaces
         </span>
       </PanelTitle>
-      {!canRefresh && <p className="py-2 text-[9px] text-[var(--color-muted)]">A lab-admin role is required to request live interface status.</p>}
+      {!canRefresh && <p className="py-2 text-[12px] text-[var(--color-muted)]">A lab-admin role is required to request live interface status.</p>}
       {refresh.isError && <QueryError error={refresh.error} />}
       {refresh.isPending ? (
-        <p className="py-3 text-[9px] text-[var(--color-muted)]">Waiting for the device to return live interface status…</p>
+        <p className="py-3 text-[12px] text-[var(--color-muted)]">Waiting for the device to return live interface status…</p>
       ) : result?.error_code ? (
-        <p className="py-3 text-[9px] text-[var(--color-muted)]">The device could not collect live interface status. Refresh to try again.</p>
+        <p className="py-3 text-[12px] text-[var(--color-muted)]">The device could not collect live interface status. Refresh to try again.</p>
       ) : result?.interfaces.length ? (
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {result.interfaces.map((item, index) => (
@@ -132,7 +132,7 @@ export function NetworkInterfaces({ deviceId, canRefresh }: { deviceId: string; 
               key={`${item.name}-${index}`}
             >
               <div className="flex items-center justify-between gap-2">
-                <strong className="text-[9px] text-[var(--color-foreground)]">
+                <strong className="text-[12px] text-[var(--color-foreground)]">
                   {item.name}
                 </strong>
                 <span
@@ -141,27 +141,27 @@ export function NetworkInterfaces({ deviceId, canRefresh }: { deviceId: string; 
                   {item.status}
                 </span>
               </div>
-              <small className="text-[8px] text-[var(--color-muted)]">
+              <small className="text-[12px] text-[var(--color-muted)]">
                 MAC {item.mac_address || "Unavailable"}
                 {item.speed_mbps
                   ? ` · ${item.speed_mbps.toLocaleString()} Mbps`
                   : ""}
               </small>
-              <small className="text-[8px] text-[var(--color-muted)]">
+              <small className="text-[12px] text-[var(--color-muted)]">
                 IPv4 {item.ipv4_addresses.join(", ") || "Unavailable"}
               </small>
-              <small className="text-[8px] text-[var(--color-muted)]">
+              <small className="text-[12px] text-[var(--color-muted)]">
                 IPv6 {item.ipv6_addresses.join(", ") || "Unavailable"}
               </small>
             </div>
           ))}
         </div>
       ) : result ? (
-        <div className="text-[9px] text-[var(--color-muted)]">
+        <div className="text-[12px] text-[var(--color-muted)]">
           No network interfaces were returned by the live check.
         </div>
       ) : (
-        <p className="py-3 text-[9px] text-[var(--color-muted)]">
+        <p className="py-3 text-[12px] text-[var(--color-muted)]">
           Live status will be requested when the page opens.
         </p>
       )}
@@ -187,14 +187,14 @@ export function NetworkActivity({ data, deviceId }: { data: TelemetrySnapshot | 
     : connections?.filter((connection) => isPublicRemoteIp(connection.remote_ip));
   return (
     <Panel>
-      <PanelTitle aside={<button className="text-[9px] font-medium text-[var(--color-primary)]" onClick={() => setShowFullInfo((visible) => !visible)}>{showFullInfo ? "Hide full info" : "Show full info"}</button>}>Network activity</PanelTitle>
+      <PanelTitle aside={<button className="text-[12px] font-medium text-[var(--color-primary)]" onClick={() => setShowFullInfo((visible) => !visible)}>{showFullInfo ? "Hide full info" : "Show full info"}</button>}>Network activity</PanelTitle>
       {!data ? (
-        <p className="py-3 text-[9px] text-[var(--color-muted)]">Waiting for the first telemetry report.</p>
+        <p className="py-3 text-[12px] text-[var(--color-muted)]">Waiting for the first telemetry report.</p>
       ) : connections == null ? (
-        <p className="py-3 text-[9px] text-[var(--color-muted)]">No network connection snapshot is available from this endpoint.</p>
+        <p className="py-3 text-[12px] text-[var(--color-muted)]">No network connection snapshot is available from this endpoint.</p>
       ) : visibleConnections?.length ? (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[900px] text-left text-[10px]">
+          <table className="w-full min-w-[900px] text-left text-[12px]">
             <thead>
               <tr className="border-b border-[var(--color-border)] text-[var(--color-muted)]">
                 <th className="p-2">Time</th><th className="p-2">Direction</th><th className="p-2">Domain / IP</th>
@@ -214,7 +214,7 @@ export function NetworkActivity({ data, deviceId }: { data: TelemetrySnapshot | 
                   {showFullInfo && <td className="p-2 font-mono">{connection.remote_ip ? `${connection.remote_ip}:${connection.remote_port ?? ""}` : "—"}</td>}
                   <td className="p-2">
                     {connection.remote_ip && organizations.get(connection.remote_ip)
-                      ? <>{organizations.get(connection.remote_ip)?.as_name ?? "Unknown"}<span className="block text-[8px] text-[var(--color-muted)]">{organizations.get(connection.remote_ip)?.asn ?? ""}{organizations.get(connection.remote_ip)?.as_domain ? ` · ${organizations.get(connection.remote_ip)?.as_domain}` : ""}</span></>
+                      ? <>{organizations.get(connection.remote_ip)?.as_name ?? "Unknown"}<span className="block text-[12px] text-[var(--color-muted)]">{organizations.get(connection.remote_ip)?.asn ?? ""}{organizations.get(connection.remote_ip)?.as_domain ? ` · ${organizations.get(connection.remote_ip)?.as_domain}` : ""}</span></>
                       : connection.remote_ip && organizationQuery.data?.lookups_enabled
                         ? "Lookup unavailable"
                         : connection.remote_ip
@@ -226,10 +226,10 @@ export function NetworkActivity({ data, deviceId }: { data: TelemetrySnapshot | 
               ))}
             </tbody>
           </table>
-          <p className="mt-3 text-[8px] text-[var(--color-muted)]">Windows connection events and active socket snapshots are reported with telemetry. Private, local, loopback, and link-local remote addresses are hidden by default. Organization lookups use only public remote IPs. The organization is the ASN network operator and may differ from the service owner. Packet contents and URLs are not collected.</p>
+          <p className="mt-3 text-[12px] text-[var(--color-muted)]">Windows connection events and active socket snapshots are reported with telemetry. Private, local, loopback, and link-local remote addresses are hidden by default. Organization lookups use only public remote IPs. The organization is the ASN network operator and may differ from the service owner. Packet contents and URLs are not collected.</p>
         </div>
       ) : (
-        <p className="py-3 text-[9px] text-[var(--color-muted)]">{connections.length ? "No public remote-IP connections. Click Show full info to include private and local connections." : "No active network connections were reported."}</p>
+        <p className="py-3 text-[12px] text-[var(--color-muted)]">{connections.length ? "No public remote-IP connections. Click Show full info to include private and local connections." : "No active network connections were reported."}</p>
       )}
     </Panel>
   );
@@ -247,14 +247,14 @@ function MetricChart({
     return (
       <div className="min-w-0 rounded-lg border border-[var(--color-border)] p-2.5">
         <div className="flex items-center justify-between gap-2">
-          <strong className="text-[9px] text-[var(--color-foreground)]">
+          <strong className="text-[12px] text-[var(--color-foreground)]">
             {title}
           </strong>
-          <span className="text-[8px] text-[var(--color-muted)]">
+          <span className="text-[12px] text-[var(--color-muted)]">
             History appears after two reports
           </span>
         </div>
-        <div className="mt-2 grid h-[92px] place-items-center rounded-md bg-[var(--color-surface-subtle)] text-[8px] text-[var(--color-muted)]">
+        <div className="mt-2 grid h-[92px] place-items-center rounded-md bg-[var(--color-surface-subtle)] text-[12px] text-[var(--color-muted)]">
           Collecting history
         </div>
       </div>
@@ -275,10 +275,10 @@ function MetricChart({
   return (
     <div className="min-w-0 rounded-lg border border-[var(--color-border)] p-2.5">
       <div className="flex items-center justify-between gap-2">
-        <strong className="text-[9px] text-[var(--color-foreground)]">
+        <strong className="text-[12px] text-[var(--color-foreground)]">
           {title}
         </strong>
-        <span className="text-[8px] text-[var(--color-muted)]">
+        <span className="text-[12px] text-[var(--color-muted)]">
           {values.at(-1)?.toFixed(1)}%
         </span>
       </div>
@@ -301,7 +301,7 @@ function MetricChart({
           className="fill-none stroke-[2.5] [stroke-linecap:round] [stroke-linejoin:round]"
         />
       </svg>
-      <small className="mt-1 block text-[8px] text-[var(--color-muted)]">
+      <small className="mt-1 block text-[12px] text-[var(--color-muted)]">
         Last {values.length} reports (max 120)
       </small>
     </div>
@@ -350,10 +350,10 @@ export function SystemTelemetry({ id, isOnline }: { id: string; isOnline: boolea
         <PanelTitle>System overview (resource usage)</PanelTitle>
         <div className="flex flex-col items-center gap-2 p-6 text-center text-[var(--color-muted)]">
           <Activity size={18} className="text-[var(--color-primary)]" />
-          <strong className="text-[10px] text-[var(--color-foreground)]">
+          <strong className="text-[12px] text-[var(--color-foreground)]">
             {isOnline ? "Waiting for telemetry data" : "System resource data is available when the device is online"}
           </strong>
-          <span className="text-[9px]">
+          <span className="text-[12px]">
             {isOnline
               ? "Metrics appear after the agent sends its next system report."
               : "Telemetry is kept in memory only for the active agent session."}
@@ -367,7 +367,7 @@ export function SystemTelemetry({ id, isOnline }: { id: string; isOnline: boolea
         <PanelTitle
           aside={
             <span
-              className={`rounded-full px-2 py-1 text-[8px] font-bold tracking-[.5px] ${latest.data?.stale ? "bg-[var(--color-warning-soft)] text-[var(--color-warning)]" : "bg-[var(--color-success-soft)] text-[var(--color-success)]"}`}
+              className={`rounded-full px-2 py-1 text-[12px] font-bold tracking-[.5px] ${latest.data?.stale ? "bg-[var(--color-warning-soft)] text-[var(--color-warning)]" : "bg-[var(--color-success-soft)] text-[var(--color-success)]"}`}
             >
               {latest.data?.stale ? "STALE" : "CURRENT"}
             </span>
@@ -375,7 +375,7 @@ export function SystemTelemetry({ id, isOnline }: { id: string; isOnline: boolea
         >
           System overview (resource usage)
         </PanelTitle>
-        <div className="mb-3.5 mt-[-5px] text-[9px] text-[var(--color-muted)]">
+        <div className="mb-3.5 mt-[-5px] text-[12px] text-[var(--color-muted)]">
           Last update received {new Date(data.received_at).toLocaleString()}
           {latest.data?.stale
             ? ` · older than ${latest.data.stale_after_seconds}s`
@@ -384,13 +384,13 @@ export function SystemTelemetry({ id, isOnline }: { id: string; isOnline: boolea
         <div className="grid gap-2 sm:grid-cols-3">
           <div className="grid grid-cols-[20px_1fr] items-center gap-x-2 gap-y-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3">
             <Cpu size={16} className="row-span-2 text-[var(--color-primary)]" />
-            <span className="text-[9px] text-[var(--color-muted)]">
+            <span className="text-[12px] text-[var(--color-muted)]">
               CPU utilization
             </span>
             <strong className="col-start-2 text-xl font-bold text-[var(--color-foreground)]">
               {data.cpu.utilization_percent.toFixed(1)}%
             </strong>
-            <small className="col-span-2 truncate text-[8px] text-[var(--color-muted)]">
+            <small className="col-span-2 truncate text-[12px] text-[var(--color-muted)]">
               {data.cpu.processor_name || "Processor name unavailable"} ·{" "}
               {data.cpu.logical_processors} logical
               {data.cpu.physical_cores
@@ -403,13 +403,13 @@ export function SystemTelemetry({ id, isOnline }: { id: string; isOnline: boolea
               size={16}
               className="row-span-2 text-[var(--color-success)]"
             />
-            <span className="text-[9px] text-[var(--color-muted)]">
+            <span className="text-[12px] text-[var(--color-muted)]">
               Memory utilization
             </span>
             <strong className="col-start-2 text-xl font-bold text-[var(--color-foreground)]">
               {data.memory.utilization_percent.toFixed(1)}%
             </strong>
-            <small className="col-span-2 truncate text-[8px] text-[var(--color-muted)]">
+            <small className="col-span-2 truncate text-[12px] text-[var(--color-muted)]">
               {formatBytes(data.memory.used_bytes)} used of{" "}
               {formatBytes(data.memory.total_bytes)}
             </small>
@@ -419,7 +419,7 @@ export function SystemTelemetry({ id, isOnline }: { id: string; isOnline: boolea
               size={16}
               className="row-span-2 text-[var(--color-warning)]"
             />
-            <span className="text-[9px] text-[var(--color-muted)]">
+            <span className="text-[12px] text-[var(--color-muted)]">
               Disk utilization
             </span>
             <strong className="col-start-2 text-xl font-bold text-[var(--color-foreground)]">
@@ -427,7 +427,7 @@ export function SystemTelemetry({ id, isOnline }: { id: string; isOnline: boolea
                 ? "Unavailable"
                 : `${diskPercent.toFixed(1)}%`}
             </strong>
-            <small className="col-span-2 truncate text-[8px] text-[var(--color-muted)]">
+            <small className="col-span-2 truncate text-[12px] text-[var(--color-muted)]">
               {data.storage_partitions.length} mounted volume
               {data.storage_partitions.length === 1 ? "" : "s"}
             </small>
@@ -465,14 +465,14 @@ export function SystemTelemetry({ id, isOnline }: { id: string; isOnline: boolea
                   key={`${part.mountpoint}-${index}`}
                 >
                   <div className="flex min-w-0 flex-col gap-0.5">
-                    <strong className="truncate text-[9px] text-[var(--color-foreground)]">
+                    <strong className="truncate text-[12px] text-[var(--color-foreground)]">
                       {part.mountpoint || part.device || "Volume"}
                     </strong>
-                    <span className="text-[8px] text-[var(--color-muted)]">
+                    <span className="text-[12px] text-[var(--color-muted)]">
                       {part.filesystem || "Filesystem unavailable"}
                     </span>
                   </div>
-                  <strong className="text-[9px] text-[var(--color-primary)]">
+                  <strong className="text-[12px] text-[var(--color-primary)]">
                     {part.utilization_percent.toFixed(1)}%
                   </strong>
                   <div className="col-span-2 h-1.5 overflow-hidden rounded-full bg-[var(--color-border)]">
@@ -483,7 +483,7 @@ export function SystemTelemetry({ id, isOnline }: { id: string; isOnline: boolea
                       }}
                     />
                   </div>
-                  <small className="col-span-2 text-[8px] text-[var(--color-muted)]">
+                  <small className="col-span-2 text-[12px] text-[var(--color-muted)]">
                     {formatBytes(part.used_bytes)} used ·{" "}
                     {formatBytes(part.free_bytes)} free of{" "}
                     {formatBytes(part.total_bytes)}
@@ -492,7 +492,7 @@ export function SystemTelemetry({ id, isOnline }: { id: string; isOnline: boolea
               ))}
             </div>
           ) : (
-            <div className="text-[9px] text-[var(--color-muted)]">
+            <div className="text-[12px] text-[var(--color-muted)]">
               Storage details unavailable.
             </div>
           )}

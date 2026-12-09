@@ -171,7 +171,7 @@ export function DeviceDetailPage() {
   );
   return (
     <>
-      <div className="mb-4 flex items-center gap-2 text-[10px] text-[var(--color-muted)]">
+      <div className="mb-4 flex items-center gap-2 text-[12px] text-[var(--color-muted)]">
         <Link className="text-[var(--color-primary)]" to="/devices">
           Devices
         </Link>
@@ -190,7 +190,7 @@ export function DeviceDetailPage() {
             eyebrow="DEVICE PROFILE"
             title={device.assigned_name || device.hostname}
             description={
-              <span className="font-mono text-[9px] text-[var(--color-muted)]">
+              <span className="font-mono text-[12px] text-[var(--color-muted)]">
                 {device.id}
               </span>
             }
@@ -298,7 +298,7 @@ export function DeviceDetailPage() {
                       <StatusBadge
                         value={statuses.data?.agent_state ?? "UNKNOWN"}
                       />
-                      <p className="mt-1.5 text-[9px] text-[var(--color-muted)]">
+                      <p className="mt-1.5 text-[12px] text-[var(--color-muted)]">
                         {statuses.data?.network_state
                           ? `Network reachability: ${statuses.data.network_state}`
                           : "Network status unavailable"}
@@ -327,7 +327,7 @@ export function DeviceDetailPage() {
                         : "—",
                     ],
                   ])}
-                  <div className="mt-3 flex items-center gap-1.5 rounded-lg bg-[var(--color-primary-soft)] p-2.5 text-[9px] text-[var(--color-primary)]">
+                  <div className="mt-3 flex items-center gap-1.5 rounded-lg bg-[var(--color-primary-soft)] p-2.5 text-[12px] text-[var(--color-primary)]">
                     <ShieldCheck size={15} /> Status is based on authenticated
                     server heartbeat receipt.
                   </div>
@@ -362,7 +362,7 @@ export function DeviceDetailPage() {
                 <DeviceRdpAccess deviceId={id} />
               ) : (
                 <Panel>
-                  <p className="p-4 text-[10px] text-[var(--color-muted)]">
+                  <p className="p-4 text-[12px] text-[var(--color-muted)]">
                     Remote Desktop access requires lab-admin access.
                   </p>
                 </Panel>
@@ -377,7 +377,7 @@ export function DeviceDetailPage() {
                 />
               ) : (
                 <Panel>
-                  <p className="p-4 text-[10px] text-[var(--color-muted)]">
+                  <p className="p-4 text-[12px] text-[var(--color-muted)]">
                     Process inspection and termination require lab-admin access.
                   </p>
                 </Panel>
