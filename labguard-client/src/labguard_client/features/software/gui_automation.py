@@ -647,31 +647,24 @@ def _selection_state(control: Any, control_type: str) -> str | None:
 
 def _component_record(control: Any, control_id: str) -> dict[str, Any]:
     control_type = str(_element_info(control, "control_type", "Unknown") or "Unknown")
-    is_edit = control_type.casefold() == "edit"
-    is_password = _password_state(control) if is_edit else None
-    if is_edit and is_password is not False:
+    try:
+        text = control.window_text()
+    except Exception:
         text = ""
-        name = ""
-        value = ""
-    else:
+    name = _element_info(control, "name", "") or ""
+    if not text:
+        text = name
+    value = _call_or_value(control, "get_value")
+    # Some installer controls expose an empty string through pywinauto's
+    # get_value() wrapper even though the UIA ValuePattern has the current
+    # contents. Treat whitespace as missing so the direct pattern can fill it.
+    if value is None or not str(value).strip():
         try:
-            text = control.window_text()
+            current_value = control.iface_value.CurrentValue
+            if current_value is not None and str(current_value).strip():
+                value = current_value
         except Exception:
-            text = ""
-        name = _element_info(control, "name", "") or ""
-        if not text:
-            text = name
-        value = _call_or_value(control, "get_value")
-        # Some installer controls expose an empty string through pywinauto's
-        # get_value() wrapper even though the UIA ValuePattern has the current
-        # contents. Treat whitespace as missing so the direct pattern can fill it.
-        if value is None or not str(value).strip():
-            try:
-                current_value = control.iface_value.CurrentValue
-                if current_value is not None and str(current_value).strip():
-                    value = current_value
-            except Exception:
-                pass
+            pass
     try:
         rect = control.rectangle()
         bounds = {
@@ -706,8 +699,6 @@ def _component_record(control: Any, control_id: str) -> dict[str, Any]:
         "visible": visible,
         "enabled": enabled,
     }
-    if is_edit:
-        record["is_password"] = is_password
     if control_type.casefold() == "progressbar":
         record["progress"] = _progress_value(control)
     return record
@@ -1166,13 +1157,12 @@ def apply_interaction_action(action: dict[str, Any], control: Any,
         if (not isinstance(text_value, str) or len(text_value) > 2048
                 or "\x00" in text_value):
             raise GuiAutomationError("invalid_edit_text")
-        # Password controls can reject reading their value even after a successful write.
-        protected = _password_state(control) is not False
+        value_may_be_unreadable = _password_state(control) is not False
         errors: list[Exception] = []
 
         def accepted() -> bool:
             matches = _edit_text_matches(control, text_value)
-            return protected or matches is None or matches
+            return value_may_be_unreadable or matches is None or matches
 
         try:
             try:

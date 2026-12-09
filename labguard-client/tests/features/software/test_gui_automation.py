@@ -1,85 +1,31 @@
 from labguard_client.features.software import gui_automation as gui
 
 
-def test_native_edit_style_classifies_text_and_password_fields(monkeypatch):
-    import sys
+def test_edit_capture_includes_values_regardless_of_password_metadata():
     from types import SimpleNamespace
 
-    style = {"value": 0}
-    monkeypatch.setitem(sys.modules, "win32con", SimpleNamespace(GWL_STYLE=-16, ES_PASSWORD=0x20))
-    monkeypatch.setitem(sys.modules, "win32gui", SimpleNamespace(
-        GetClassName=lambda handle: "Edit",
-        GetWindowLong=lambda handle, index: style["value"],
-    ))
-
     class EditControl:
-        element_info = SimpleNamespace(is_password=None)
-        handle = 123
-
-    control = EditControl()
-    assert gui._password_state(control) is False
-    style["value"] = 0x20
-    assert gui._password_state(control) is True
-
-
-def test_native_non_password_edit_captures_its_current_value(monkeypatch):
-    import sys
-    from types import SimpleNamespace
-
-    monkeypatch.setitem(sys.modules, "win32con", SimpleNamespace(GWL_STYLE=-16, ES_PASSWORD=0x20))
-    monkeypatch.setitem(sys.modules, "win32gui", SimpleNamespace(
-        GetClassName=lambda handle: "TNewEdit",
-        GetWindowLong=lambda handle, index: 0,
-    ))
-
-    class EditControl:
-        element_info = SimpleNamespace(
-            control_type="Edit", is_password=None, name="",
-            automation_id="username", class_name="",
-        )
-        handle = 123
+        def __init__(self, value, is_password):
+            self.element_info = SimpleNamespace(
+                control_type="Edit", is_password=is_password, name=value,
+                automation_id="custom-field", class_name="",
+            )
+            self.value = value
 
         def window_text(self):
-            return ""
+            return self.value
 
         def get_value(self):
-            return "captured-username"
+            return self.value
 
-    record = gui._component_record(EditControl(), "root/0")
+    for index, is_password in enumerate((True, None)):
+        value = f"captured-value-{index}"
+        record = gui._component_record(EditControl(value, is_password), f"root/{index}")
 
-    assert record["is_password"] is False
-    assert record["value"] == "captured-username"
-
-
-def test_unknown_edit_field_does_not_capture_its_value(monkeypatch):
-    import sys
-    from types import SimpleNamespace
-
-    monkeypatch.setitem(sys.modules, "win32con", SimpleNamespace(GWL_STYLE=-16, ES_PASSWORD=0x20))
-    monkeypatch.setitem(sys.modules, "win32gui", SimpleNamespace(
-        GetClassName=lambda handle: "CustomEdit",
-        GetWindowLong=lambda handle, index: 0,
-    ))
-
-    class EditControl:
-        element_info = SimpleNamespace(
-            control_type="Edit", is_password=None, name="private value",
-            automation_id="custom-field", class_name="",
-        )
-        handle = 123
-
-        def window_text(self):
-            return "private value"
-
-        def get_value(self):
-            return "private value"
-
-    record = gui._component_record(EditControl(), "root/0")
-
-    assert record["is_password"] is None
-    assert record["name"] == ""
-    assert record["text"] == ""
-    assert record["value"] == ""
+        assert record["name"] == value
+        assert record["text"] == value
+        assert record["value"] == value
+        assert "is_password" not in record
 
 
 def test_keyboard_fallback_focuses_and_verifies_consecutive_text_fields(monkeypatch):

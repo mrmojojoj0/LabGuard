@@ -929,27 +929,10 @@ class AgentClient:
             if not isinstance(component, dict):
                 return
             if str(component.get("type") or "").casefold() == "edit":
-                component["name"] = ""
-                component["text"] = ""
-                is_password = component.get("is_password")
                 label = nearest_edit_label(component)
                 if label:
                     component["field_label"] = label
-                path_label = bool(re.fullmatch(
-                    r"(?:(?:data|install(?:ation)?|destination|target|output|working|"
-                    r"extract|database|cache|config|home) )?(?:path|directory|folder)",
-                    normalized_label(label),
-                ))
-                share_default = is_password is False or (
-                    is_password is not True and path_label
-                )
-                if share_default:
-                    # Some installer UIA providers do not expose IsPassword.
-                    # A nearby, explicit path/folder label is safe to treat as
-                    # non-password; all other unclassified edits stay private.
-                    component["is_password"] = False
-                else:
-                    component["value"] = ""
+                component.pop("is_password", None)
             # Geometry is used locally above to associate labels with edits,
             # but is not useful to the server or dashboard preview.
             component.pop("bounds", None)
@@ -963,7 +946,9 @@ class AgentClient:
                 if isinstance(component.get(field), str):
                     component[field] = component[field][:limit]
             value = component.get("value")
-            if isinstance(value, str) and value in (component.get("text"), component.get("name")):
+            if (str(component.get("type") or "").casefold() != "edit"
+                    and isinstance(value, str)
+                    and value in (component.get("text"), component.get("name"))):
                 component.pop("value", None)
             for child in component.get("children", []):
                 trim(child)
@@ -981,7 +966,7 @@ class AgentClient:
                 for field in ("name", "text"):
                     if isinstance(component.get(field), str):
                         component[field] = component[field][:180]
-                if component_type in {"button", "checkbox", "radiobutton", "text"}:
+                if component_type in {"button", "checkbox", "radiobutton", "text", "edit"}:
                     if isinstance(component.get("value"), str):
                         component["value"] = component["value"][:180]
                 else:

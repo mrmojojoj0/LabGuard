@@ -14,7 +14,6 @@ type GuiComponent = {
   control_id?: string;
   automation_id?: string;
   class_name?: string;
-  is_password?: boolean;
   progress?: { current?: number; minimum?: number; maximum?: number } | null;
   enabled?: boolean | string;
   visible?: boolean | string;
@@ -68,11 +67,7 @@ function componentLabel(component: GuiComponent): string {
 
 function editFieldLabel(component: GuiComponent, index: number): string {
   if (component.field_label?.trim()) return component.field_label.trim();
-  return component.automation_id || (component.is_password === true
-    ? `Password field ${index + 1}`
-    : component.is_password === false
-      ? `Text field ${index + 1}`
-      : `Protected text field ${index + 1}`);
+  return component.automation_id || `Text field ${index + 1}`;
 }
 
 function windowActionFor(label: string): GuiControl["window_action"] {
@@ -354,12 +349,12 @@ function InstallerRequestWindow({
                     {editFieldLabel(component, index)}
                     <input
                       className="mt-1 block h-9 w-full rounded border border-[#40546a] bg-[#111b28] px-2.5 text-[12px] font-normal text-[#e7eef7]"
-                      type={component.is_password === false ? "text" : "password"}
+                      type="text"
                       value={choice?.action === "set_text"
                         ? choice.text_value
-                        : component.is_password === false ? component.value ?? "" : ""}
+                        : component.value ?? ""}
                       maxLength={2048}
-                      autoComplete={component.is_password === false ? "off" : "new-password"}
+                      autoComplete="off"
                       spellCheck={false}
                       placeholder="Type text for this installer field"
                       disabled={submitPending || component.enabled !== true || !component.control_id}
@@ -533,7 +528,7 @@ function InstallerRequestWindow({
         <div className="p-4 pb-0">
           <h3 className="m-0 text-[12px] font-semibold text-[#e7eef7]">Captured component tree</h3>
           <p className="mb-3 mt-1 text-[12px] leading-relaxed text-[#94a4b8]">
-            Accessibility data sent by the client. Screen coordinates are omitted; protected field values stay masked.
+            Accessibility data sent by the client. Screen coordinates are omitted.
           </p>
         </div>
         <div className="max-h-[540px] divide-y divide-[#34475b] overflow-y-auto px-4 pb-2">

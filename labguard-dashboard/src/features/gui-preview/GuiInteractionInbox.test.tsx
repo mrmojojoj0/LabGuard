@@ -116,7 +116,7 @@ describe("GUI interaction inbox", () => {
     expect(decision.expected_transition).toBe(true);
   });
 
-  it("shows captured values only for fields known not to be passwords", async () => {
+  it("shows captured values in edit fields regardless of password metadata", async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
     });
@@ -141,14 +141,13 @@ describe("GUI interaction inbox", () => {
               type: "Edit",
               automation_id: "Password",
               is_password: true,
-              value: "must-not-be-shown",
+              value: "captured-password-value",
               enabled: true,
             },
             {
               control_id: "root/5",
               type: "Edit",
-              automation_id: "Unknown",
-              value: "must-also-remain-hidden",
+              value: "captured-unclassified-value",
               enabled: true,
             },
           ],
@@ -164,13 +163,13 @@ describe("GUI interaction inbox", () => {
 
     const username = await screen.findByLabelText("Username");
     const password = screen.getByLabelText("Password");
-    const unknown = screen.getByLabelText("Unknown");
+    const unknown = screen.getByLabelText("Text field 3");
     expect(username).toHaveProperty("value", "captured-username");
     expect(username).toHaveProperty("type", "text");
-    expect(password).toHaveProperty("type", "password");
-    expect(password).toHaveProperty("value", "");
-    expect(unknown).toHaveProperty("type", "password");
-    expect(unknown).toHaveProperty("value", "");
+    expect(password).toHaveProperty("type", "text");
+    expect(password).toHaveProperty("value", "captured-password-value");
+    expect(unknown).toHaveProperty("type", "text");
+    expect(unknown).toHaveProperty("value", "captured-unclassified-value");
   });
 
   it("submits text entered into multiple fields together with the selected Next action", async () => {

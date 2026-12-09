@@ -15,6 +15,45 @@ from labguard_client.agent import AgentClient
 from labguard_client.core.identity import DeviceIdentity
 
 
+def test_compact_gui_snapshot_keeps_all_edit_values():
+    snapshot = {
+        "component_tree": {
+            "type": "Window",
+            "children": [
+                {
+                    "type": "Edit",
+                    "name": r"C:\Install\LabGuard",
+                    "text": r"C:\Install\LabGuard",
+                    "value": r"C:\Install\LabGuard",
+                    "is_password": True,
+                    "bounds": {"left": 10, "top": 10, "right": 300, "bottom": 30},
+                },
+                {
+                    "type": "Edit",
+                    "name": "unclassified",
+                    "text": "unclassified",
+                    "value": "captured-unclassified-value",
+                    "is_password": None,
+                    "bounds": {"left": 10, "top": 40, "right": 300, "bottom": 60},
+                },
+            ],
+        },
+    }
+
+    compact = AgentClient._compact_gui_snapshot(snapshot)
+    edits = compact["component_tree"]["children"]
+
+    assert [edit["value"] for edit in edits] == [
+        r"C:\Install\LabGuard",
+        "captured-unclassified-value",
+    ]
+    assert [edit["text"] for edit in edits] == [
+        r"C:\Install\LabGuard",
+        "unclassified",
+    ]
+    assert all("is_password" not in edit for edit in edits)
+
+
 def test_identity_persists_key_and_sequence_with_dpapi_adapter(tmp_path, monkeypatch):
     monkeypatch.setattr("labguard_client.core.identity.platform.system", lambda: "Windows")
     fake_dpapi = types.SimpleNamespace(
