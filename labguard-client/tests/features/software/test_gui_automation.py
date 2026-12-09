@@ -445,6 +445,42 @@ def test_checkbox_action_sets_state_idempotently():
     assert control.state == "checked"
 
 
+def test_button_action_uses_foregrounded_mouse_click(monkeypatch):
+    calls = []
+
+    class Button:
+        def is_enabled(self):
+            return True
+
+        def is_visible(self):
+            return True
+
+        def click(self):
+            calls.append("uia")
+
+        def click_input(self):
+            calls.append("mouse")
+
+    class Window:
+        def is_minimized(self):
+            return False
+
+        def set_focus(self):
+            calls.append("focus")
+
+        def is_active(self):
+            return True
+
+    monkeypatch.setattr(gui.time, "sleep", lambda _delay: None)
+    assert gui.apply_interaction_action({
+        "action": "click",
+        "control_type": "Button",
+        "text": "Next",
+    }, Button(), Window())
+
+    assert calls == ["focus", "mouse"]
+
+
 def test_wait_detection_activity_and_idle_escalation(monkeypatch):
     monkeypatch.setattr(gui, "IDLE_WARNING_SECONDS", 5)
     monkeypatch.setattr(gui, "USER_INTERACTION_TIMEOUT", 10)

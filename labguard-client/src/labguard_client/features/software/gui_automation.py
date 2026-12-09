@@ -1097,7 +1097,9 @@ def apply_interaction_action(action: dict[str, Any], control: Any,
 
     control_type = action["control_type"]
     if control_type == "Button" and action_name == "click":
-        control.click()
+        if window is None:
+            raise GuiAutomationError("button_window_unavailable")
+        apply_mouse_fallback(action, control, window)
         return True
     if control_type == "CheckBox" and action_name == "set_state":
         current = _read_current_selection(control, control_type)

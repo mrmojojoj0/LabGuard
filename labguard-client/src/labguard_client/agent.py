@@ -1551,8 +1551,7 @@ class AgentClient:
                 current = captured
                 transition_baseline_signature = captured.signature
                 for index, action in enumerate(execution_actions):
-                    action_signature = current.signature
-                    transition_baseline_signature = action_signature
+                    transition_baseline_signature = current.signature
                     if action["control_type"] == "Edit":
                         logger.info(
                             "Applying GUI text field action sequence=%s control=%s",
@@ -1600,31 +1599,6 @@ class AgentClient:
                         await asyncio.sleep(CLICK_ACTION_DELAY)
                         current = await capture(
                             executor, gui_session, process_id, activity.processes)
-                    if (action["control_type"] == "Button"
-                            and action["action"] == "click"
-                            and current is not None
-                            and current.signature == action_signature):
-                        still_actionable = [
-                            item for item in interactive_controls(
-                                current.snapshot.get("component_tree"))
-                            if item["control_id"] == action["control_id"]
-                            and item["control_type"] == "Button"
-                            and item["text"] == action["text"]
-                            and item["current_state"] == "enabled"
-                        ]
-                        if len(still_actionable) == 1:
-                            logger.warning(
-                                "UIA button activation produced no page transition; "
-                                "foregrounding the installer window and trying one mouse click "
-                                "control=%s",
-                                action["control_id"],
-                            )
-                            await ui_call(
-                                executor, gui_session.mouse_fallback,
-                                action, current.signature)
-                            await asyncio.sleep(CLICK_ACTION_DELAY)
-                            current = await capture(
-                                executor, gui_session, process_id, activity.processes)
                     if action["control_type"] in {"CheckBox", "RadioButton"}:
                         observed = interactive_controls(
                             current.snapshot.get("component_tree") if current else None)
