@@ -62,7 +62,7 @@ export function DashboardPage() {
       icon: Monitor,
       tone: "blue",
       description: "Devices enrolled in the system",
-      note: "Approved endpoints",
+      note: "Approved devices",
     },
     {
       label: "Online",

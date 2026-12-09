@@ -89,8 +89,7 @@ function collectEntries(request: GuiInteractionRequest): GuiEntry[] {
 
 function controlsFor(entries: GuiEntry[]): GuiControl[] {
   return entries.flatMap(({ component, radioGroup }) => {
-    if (!isInteractiveControlType(component.type)
-      || (component.type === "Edit" && component.is_password !== false)) return [];
+    if (!isInteractiveControlType(component.type)) return [];
     const text = component.type === "Edit" ? "" : component.text || component.name || "";
     return [{
       control_id: component.control_id ?? "",
@@ -254,9 +253,7 @@ function InstallerRequestWindow({
   const description = contentTexts[1] || `Captured ${operationLabel} screen preview.`;
   const detailTexts = contentTexts.slice(2);
   const docs = visibleEntries.filter(({ component }) => component.type === "Document");
-  const edits = visibleEntries.filter(({ component }) =>
-    component.type === "Edit" && component.is_password === false,
-  );
+  const edits = visibleEntries.filter(({ component }) => component.type === "Edit");
   const combos = visibleEntries.filter(({ component }) => component.type === "ComboBox");
   const listItems = visibleEntries
     .filter(({ component }) => ["ListItem", "TreeItem", "TabItem"].includes(component.type ?? ""));
@@ -338,14 +335,20 @@ function InstallerRequestWindow({
 
               {edits.map(({ component }, index) => (
                 <label className="block text-[12px] font-semibold text-[#a7b6c7]" key={`edit-${index}`}>
-                  {component.automation_id || `Text field ${index + 1}`}
+                  {component.automation_id || (component.is_password === true
+                    ? `Password field ${index + 1}`
+                    : component.is_password === false
+                      ? `Text field ${index + 1}`
+                      : `Protected text field ${index + 1}`)}
                   <input
                     className="mt-1 block h-9 w-full rounded border border-[#40546a] bg-[#111b28] px-2.5 text-[12px] font-normal text-[#e7eef7]"
+                    type={component.is_password === false ? "text" : "password"}
                     value={component.control_id && selected[component.control_id]?.action === "set_text"
                       ? selected[component.control_id]?.text_value ?? ""
                       : ""}
                     maxLength={2048}
-                    autoComplete="off"
+                    autoComplete={component.is_password === false ? "off" : "new-password"}
+                    spellCheck={false}
                     placeholder="Type text for this installer field"
                     disabled={submitPending || component.enabled !== true || !component.control_id}
                     onChange={(event) => {
@@ -355,14 +358,6 @@ function InstallerRequestWindow({
                   />
                 </label>
               ))}
-              {visibleEntries.some(({ component }) =>
-                component.type === "Edit" && component.is_password !== false,
-              ) && (
-                <p className="m-0 text-[12px] text-[#f0cd82]">
-                  A protected or unclassified text field was omitted because the client could not confirm it is safe to fill.
-                </p>
-              )}
-
               {combos.map(({ component }, index) => (
                 <label className="block text-[12px] font-semibold text-[#a7b6c7]" key={`combo-${index}`}>
                   {component.name || `Selection ${index + 1}`}
@@ -501,7 +496,7 @@ function InstallerRequestWindow({
       {controls.length === 0 && (
         <div className="mt-3 flex items-start gap-2 rounded-md border border-[#775d31] bg-[#382f20] px-3 py-2 text-[12px] text-[#f0cd82]">
           <AlertCircle size={14} className="mt-0.5 shrink-0" />
-          No buttons, checkboxes, or radio buttons were captured. Request manual interaction instead.
+          No buttons, checkboxes, radio buttons, or editable fields were captured. Request manual interaction instead.
         </div>
       )}
       {controls.some((control) => !control.control_id) && (
@@ -662,7 +657,7 @@ export function GuiInteractionInbox() {
         <div>
           <PanelTitle>Software interaction requests</PanelTitle>
           <p className="mb-0 mt-1 text-[12px] text-[var(--color-muted)]">
-            Review the installer or uninstaller screen, enter text for editable fields, and select controls. Text is sent to the connected client for this decision and is not saved in the automation cache. State changes and text entry run before one optional button click.
+            Review the installer or uninstaller screen, enter text for editable fields, and select controls. Password and unclassified fields are masked. Entered text is sent to the connected client for this decision and is not saved in the automation cache. State changes and text entry run before one optional button click.
           </p>
         </div>
         <Button className="gap-2" onClick={() => void requests.refetch()} disabled={requests.isFetching}>

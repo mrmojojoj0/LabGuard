@@ -831,11 +831,6 @@ def interactive_controls(component_tree: dict[str, Any] | None) -> list[dict[str
     def visit(component: dict[str, Any]) -> None:
         control_type = component.get("type")
         if str(control_type).casefold() in _INTERACTIVE_TYPES:
-            if control_type == "Edit" and component.get("is_password") is not False:
-                for child in component.get("children", []):
-                    if isinstance(child, dict):
-                        visit(child)
-                return
             current_state: str
             if control_type in {"Button", "Edit"}:
                 enabled = component.get("enabled")
@@ -1039,24 +1034,47 @@ def apply_interaction_action(action: dict[str, Any], control: Any) -> bool:
                 or "\x00" in text_value):
             raise GuiAutomationError("invalid_edit_text")
         try:
-            setter = getattr(control, "set_edit_text", None)
-            if callable(setter):
-                setter(text_value)
-            else:
-                value_pattern = getattr(control, "iface_value", None)
-                set_value = getattr(value_pattern, "SetValue", None)
-                if not callable(set_value):
-                    raise GuiAutomationError("edit_value_pattern_unavailable")
-                set_value(text_value)
-            getter = getattr(control, "get_value", None)
-            observed = getter() if callable(getter) else None
-            if observed is None:
+            # UIA ValuePattern is the direct, non-coordinate path. Some native
+            # installer controls do not expose it, so fall back to pywinauto's
+            # wrapper method when necessary.
+            set_error: Exception | None = None
+            try:
+                set_value = getattr(
+                    getattr(control, "iface_value", None), "SetValue", None)
+            except Exception:
+                set_value = None
+                set_error = AttributeError("UIA ValuePattern is unavailable")
+            if callable(set_value):
                 try:
-                    observed = control.iface_value.CurrentValue
+                    set_value(text_value)
+                except Exception as exc:
+                    set_error = exc
+            else:
+                set_error = AttributeError("UIA ValuePattern is unavailable")
+
+            if set_error is not None:
+                setter = getattr(control, "set_edit_text", None)
+                if not callable(setter):
+                    raise GuiAutomationError("edit_value_pattern_unavailable") from set_error
+                setter(text_value)
+
+            # Password Edit controls commonly reject value reads by design.
+            # Do not read them back; successful SetValue/set_edit_text is the
+            # acknowledgement. Other fields can be checked when readable.
+            is_password = _element_info(control, "is_password", None) is True
+            if not is_password:
+                try:
+                    getter = getattr(control, "get_value", None)
+                    observed = getter() if callable(getter) else None
                 except Exception:
                     observed = None
-            if observed is not None and str(observed) != text_value:
-                raise GuiAutomationError("edit_text_verification_failed")
+                if observed is None:
+                    try:
+                        observed = control.iface_value.CurrentValue
+                    except Exception:
+                        observed = None
+                if observed is not None and str(observed) != text_value:
+                    raise GuiAutomationError("edit_text_verification_failed")
         except GuiAutomationError:
             raise
         except Exception:

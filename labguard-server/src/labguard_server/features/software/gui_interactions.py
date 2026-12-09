@@ -268,11 +268,6 @@ def _snapshot_interactive_controls(snapshot: dict) -> list[dict]:
     def visit(component: dict) -> None:
         control_type = component.get("type")
         if str(control_type).casefold() in _INTERACTIVE_TYPES:
-            if control_type == "Edit" and component.get("is_password") is not False:
-                for child in component.get("children", []):
-                    if isinstance(child, dict):
-                        visit(child)
-                return
             if control_type == "Button":
                 enabled = component.get("enabled")
                 current_state = "enabled" if enabled is True else "disabled"
