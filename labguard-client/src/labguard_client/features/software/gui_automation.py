@@ -426,6 +426,35 @@ def _call_or_value(control: Any, attribute: str) -> Any:
         return None
 
 
+def _password_state(control: Any) -> bool | None:
+    is_password = _element_info(control, "is_password", None)
+    if isinstance(is_password, bool):
+        return is_password
+
+    try:
+        is_password = control.iface_element.CurrentIsPassword
+    except Exception:
+        is_password = None
+    if isinstance(is_password, bool):
+        return is_password
+
+    handle = _call_or_value(control, "handle")
+    if handle is None:
+        return None
+    try:
+        import win32con
+        import win32gui
+
+        handle = int(handle)
+        native_class = win32gui.GetClassName(handle).casefold()
+        if native_class not in {"edit", "tedit", "tnewedit", "tnewmemo"}:
+            return None
+        style = win32gui.GetWindowLong(handle, win32con.GWL_STYLE)
+        return bool(int(style) & win32con.ES_PASSWORD)
+    except Exception:
+        return None
+
+
 def _normalized_text(value: Any) -> str:
     text = " ".join(str(value or "").split()).casefold()
     text = _SIGNATURE_DATE_RE.sub("{date}", text)
@@ -618,24 +647,31 @@ def _selection_state(control: Any, control_type: str) -> str | None:
 
 def _component_record(control: Any, control_id: str) -> dict[str, Any]:
     control_type = str(_element_info(control, "control_type", "Unknown") or "Unknown")
-    try:
-        text = control.window_text()
-    except Exception:
+    is_edit = control_type.casefold() == "edit"
+    is_password = _password_state(control) if is_edit else None
+    if is_edit and is_password is not False:
         text = ""
-    name = _element_info(control, "name", "") or ""
-    if not text:
-        text = name
-    value = _call_or_value(control, "get_value")
-    # Some installer controls expose an empty string through pywinauto's
-    # get_value() wrapper even though the UIA ValuePattern has the current
-    # contents. Treat whitespace as missing so the direct pattern can fill it.
-    if value is None or not str(value).strip():
+        name = ""
+        value = ""
+    else:
         try:
-            current_value = control.iface_value.CurrentValue
-            if current_value is not None and str(current_value).strip():
-                value = current_value
+            text = control.window_text()
         except Exception:
-            pass
+            text = ""
+        name = _element_info(control, "name", "") or ""
+        if not text:
+            text = name
+        value = _call_or_value(control, "get_value")
+        # Some installer controls expose an empty string through pywinauto's
+        # get_value() wrapper even though the UIA ValuePattern has the current
+        # contents. Treat whitespace as missing so the direct pattern can fill it.
+        if value is None or not str(value).strip():
+            try:
+                current_value = control.iface_value.CurrentValue
+                if current_value is not None and str(current_value).strip():
+                    value = current_value
+            except Exception:
+                pass
     try:
         rect = control.rectangle()
         bounds = {
@@ -670,9 +706,8 @@ def _component_record(control: Any, control_id: str) -> dict[str, Any]:
         "visible": visible,
         "enabled": enabled,
     }
-    if control_type.casefold() == "edit":
-        is_password = _element_info(control, "is_password", None)
-        record["is_password"] = is_password if isinstance(is_password, bool) else None
+    if is_edit:
+        record["is_password"] = is_password
     if control_type.casefold() == "progressbar":
         record["progress"] = _progress_value(control)
     return record
@@ -876,17 +911,37 @@ def validate_interaction_response(response: dict[str, Any],
     if (any(item["control_type"] == "Edit" for item in expected)
             and response.get("schema_version") != 2):
         raise GuiAutomationError("gui_edit_schema_version_required")
-    if not isinstance(sequence, list) or len(sequence) != len(expected):
+    if not isinstance(sequence, list) or len(sequence) > len(expected):
         raise GuiAutomationError("interaction_sequence_incomplete")
     if len(sequence) > MAX_INTERACTION_CONTROLS:
         raise GuiAutomationError("interaction_sequence_too_large")
 
-    for index, (action, control) in enumerate(zip(sequence, expected, strict=True), 1):
-        if not isinstance(action, dict) or action.get("sequence") != index:
+    expected_by_id = {}
+    if sequence:
+        expected_by_id = {
+            control["control_id"]: (index, control)
+            for index, control in enumerate(expected)
+            if isinstance(control.get("control_id"), str) and control["control_id"]
+        }
+        if len(expected_by_id) != len(expected):
+            raise GuiAutomationError("interaction_control_mismatch")
+    last_expected_index = -1
+    for sequence_index, action in enumerate(sequence, 1):
+        if not isinstance(action, dict) or action.get("sequence") != sequence_index:
+            raise GuiAutomationError("interaction_sequence_order_invalid")
+        control_id = action.get("control_id")
+        if not isinstance(control_id, str):
+            raise GuiAutomationError("interaction_control_mismatch")
+        match = expected_by_id.get(control_id)
+        if match is None:
+            raise GuiAutomationError("interaction_control_mismatch")
+        expected_index, control = match
+        if expected_index <= last_expected_index:
             raise GuiAutomationError("interaction_sequence_order_invalid")
         for field in ("control_id", "control_type", "text"):
             if action.get(field) != control[field]:
                 raise GuiAutomationError("interaction_control_mismatch")
+        last_expected_index = expected_index
         action_name = action.get("action")
         if action.get("current_state") != control["current_state"]:
             cached_state_is_safe = allow_cached_state_changes and (
@@ -1007,8 +1062,18 @@ def _set_edit_text_via_keyboard(control: Any, window: Any, text_value: str) -> N
             pass
     try:
         control.set_focus()
-    except Exception as exc:
-        raise GuiAutomationError("edit_text_focus_failed") from exc
+    except Exception:
+        try:
+            control.click_input()
+        except Exception as exc:
+            raise GuiAutomationError("edit_text_focus_failed") from exc
+    if _call_or_value(control, "has_keyboard_focus") is False:
+        try:
+            control.click_input()
+        except Exception as exc:
+            raise GuiAutomationError("edit_text_focus_failed") from exc
+        if _call_or_value(control, "has_keyboard_focus") is False:
+            raise GuiAutomationError("edit_text_focus_failed")
 
     # Use Unicode SendInput events instead of parsing text as a key sequence;
     # characters such as ^, %, +, braces, and non-ASCII passwords stay literal.
@@ -1101,9 +1166,8 @@ def apply_interaction_action(action: dict[str, Any], control: Any,
         if (not isinstance(text_value, str) or len(text_value) > 2048
                 or "\x00" in text_value):
             raise GuiAutomationError("invalid_edit_text")
-        # Treat unknown password classification as protected: some controls
-        # intentionally prevent reading their current value through UIA.
-        protected = _element_info(control, "is_password", None) is not False
+        # Password controls can reject reading their value even after a successful write.
+        protected = _password_state(control) is not False
         errors: list[Exception] = []
 
         def accepted() -> bool:

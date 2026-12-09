@@ -286,6 +286,7 @@ def _compatible_cached_action(
         action["ui_signature"] = fingerprint
         if not _valid_cached_response(observation.snapshot, fingerprint, action):
             continue
+        action = _compact_gui_action_sequence(action)
 
         # Promote a previously saved signature to the current format after the
         # old action and its original page have both been verified against this capture.
@@ -334,34 +335,63 @@ def _snapshot_interactive_controls(snapshot: dict) -> list[dict]:
     return result
 
 
+def _ordered_action_matches(sequence: list[GuiInteractionAction],
+                            expected: list[dict]) -> list[tuple[GuiInteractionAction, dict]] | None:
+    if not sequence:
+        return []
+    if len(sequence) > len(expected):
+        return None
+    expected_by_id = {
+        control["control_id"]: (index, control)
+        for index, control in enumerate(expected)
+        if isinstance(control.get("control_id"), str) and control["control_id"]
+    }
+    if len(expected_by_id) != len(expected):
+        return None
+
+    matches = []
+    last_expected_index = -1
+    for sequence_index, action in enumerate(sequence, 1):
+        match = expected_by_id.get(action.control_id)
+        if match is None:
+            return None
+        expected_index, control = match
+        if (expected_index <= last_expected_index
+                or action.sequence != sequence_index
+                or any(getattr(action, field) != control[field]
+                       for field in ("control_id", "control_type", "text"))):
+            return None
+        matches.append((action, control))
+        last_expected_index = expected_index
+    return matches
+
+
 def _validate_decision(snapshot: dict, signature: str,
                        decision: GuiInteractionDecisionIn,
                        *, reason: str) -> None:
     expected = _snapshot_interactive_controls(snapshot)
     actual = decision.interaction_sequence
-    if len(actual) != len(expected):
-        raise HTTPException(status_code=422, detail={
-            "code": "gui_interaction_sequence_incomplete",
-            "message": "Include every captured button, checkbox, radio, and editable text control in its original order.",
-        })
     if decision.ui_signature != signature:
         raise HTTPException(status_code=409, detail={
             "code": "gui_interaction_signature_mismatch",
             "message": "This installer page has changed; review the latest capture.",
         })
-    for index, (action, control) in enumerate(zip(actual, expected, strict=True), 1):
+    matches = _ordered_action_matches(actual, expected)
+    if matches is None:
+        raise HTTPException(status_code=422, detail={
+            "code": "gui_interaction_control_mismatch",
+            "message": "Actions must refer to distinct captured controls in their original order.",
+        })
+    for action, control in matches:
         if control["enabled"] is False and action.action != "none":
             raise HTTPException(status_code=422, detail={
                 "code": "gui_interaction_disabled_control",
                 "message": "Disabled installer controls cannot be selected for automation.",
             })
-        if action.sequence != index or any(
-            getattr(action, field) != control[field]
-            for field in ("control_id", "control_type", "text", "current_state")
-        ):
+        if action.current_state != control["current_state"]:
             raise HTTPException(status_code=422, detail={
                 "code": "gui_interaction_control_mismatch",
-                "message": "Control order or current state does not match the captured installer page.",
+                "message": "The selected control state does not match the captured installer page.",
             })
     actionable = [item for item in actual if item.action != "none"]
     button_clicks = [
@@ -397,18 +427,14 @@ def _valid_cached_response(snapshot: dict, fingerprint: str, action: dict) -> bo
                 or not isinstance(sequence, list)):
             return False
         expected = _snapshot_interactive_controls(snapshot)
-        if len(sequence) != len(expected):
-            return False
         parsed = [GuiInteractionAction.model_validate(item) for item in sequence]
         if any(item.control_type == "Edit" or item.action == "set_text" for item in parsed):
             return False
-        for index, (item, control) in enumerate(zip(parsed, expected, strict=True), 1):
+        matches = _ordered_action_matches(parsed, expected)
+        if matches is None:
+            return False
+        for item, control in matches:
             if control["enabled"] is False and item.action != "none":
-                return False
-            if item.sequence != index or any(
-                getattr(item, field) != control[field]
-                for field in ("control_id", "control_type", "text")
-            ):
                 return False
             if item.control_type == "Button" and item.current_state != control["current_state"]:
                 return False
@@ -430,6 +456,20 @@ def _valid_cached_response(snapshot: dict, fingerprint: str, action: dict) -> bo
         return bool(actionable)
     except (TypeError, ValueError, KeyError):
         return False
+
+
+def _compact_gui_action_sequence(action: dict) -> dict:
+    sequence = action.get("interaction_sequence")
+    if not isinstance(sequence, list) or any(not isinstance(item, dict) for item in sequence):
+        return action
+    active = [item for item in sequence if item.get("action") != "none"]
+    return {
+        **action,
+        "interaction_sequence": [
+            {**item, "sequence": index}
+            for index, item in enumerate(active, 1)
+        ],
+    }
 
 
 def handle_observation(db: Session, device_id: UUID,
@@ -533,6 +573,9 @@ def handle_observation(db: Session, device_id: UUID,
                     and _cache_context_matches(saved_context, context)
                     and _valid_cached_response(
                         observation.snapshot, fingerprint, action)):
+                action = _compact_gui_action_sequence(action)
+                knowledge.action_json = json.dumps(
+                    action, separators=(",", ":"), sort_keys=True)
                 knowledge.success_count += 1
                 knowledge.last_used_at = now_utc()
                 db.commit()
@@ -946,6 +989,7 @@ def pending_actions_for_device(db: Session, device_id: UUID) -> list[dict]:
     for row in rows:
         decision = _read_json(row.decision_json)
         if decision and decision.get("transient_input") is not True:
+            decision = _compact_gui_action_sequence(decision)
             result.append({
                 "request_id": str(row.id),
                 "job_id": str(row.job_id),

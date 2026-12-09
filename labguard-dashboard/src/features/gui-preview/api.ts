@@ -48,7 +48,7 @@ type GuiInteractionDecision = {
     control_type: "Button" | "CheckBox" | "RadioButton" | "Edit";
     text: string;
     current_state: string;
-    action: "none" | "click" | "set_state" | "select" | "set_text";
+    action: "click" | "set_state" | "select" | "set_text";
     desired_state?: "checked" | "unchecked" | "selected";
     text_value?: string;
   }>;

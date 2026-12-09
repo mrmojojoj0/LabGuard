@@ -1,6 +1,166 @@
 from labguard_client.features.software import gui_automation as gui
 
 
+def test_native_edit_style_classifies_text_and_password_fields(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    style = {"value": 0}
+    monkeypatch.setitem(sys.modules, "win32con", SimpleNamespace(GWL_STYLE=-16, ES_PASSWORD=0x20))
+    monkeypatch.setitem(sys.modules, "win32gui", SimpleNamespace(
+        GetClassName=lambda handle: "Edit",
+        GetWindowLong=lambda handle, index: style["value"],
+    ))
+
+    class EditControl:
+        element_info = SimpleNamespace(is_password=None)
+        handle = 123
+
+    control = EditControl()
+    assert gui._password_state(control) is False
+    style["value"] = 0x20
+    assert gui._password_state(control) is True
+
+
+def test_native_non_password_edit_captures_its_current_value(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    monkeypatch.setitem(sys.modules, "win32con", SimpleNamespace(GWL_STYLE=-16, ES_PASSWORD=0x20))
+    monkeypatch.setitem(sys.modules, "win32gui", SimpleNamespace(
+        GetClassName=lambda handle: "TNewEdit",
+        GetWindowLong=lambda handle, index: 0,
+    ))
+
+    class EditControl:
+        element_info = SimpleNamespace(
+            control_type="Edit", is_password=None, name="",
+            automation_id="username", class_name="",
+        )
+        handle = 123
+
+        def window_text(self):
+            return ""
+
+        def get_value(self):
+            return "captured-username"
+
+    record = gui._component_record(EditControl(), "root/0")
+
+    assert record["is_password"] is False
+    assert record["value"] == "captured-username"
+
+
+def test_unknown_edit_field_does_not_capture_its_value(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    monkeypatch.setitem(sys.modules, "win32con", SimpleNamespace(GWL_STYLE=-16, ES_PASSWORD=0x20))
+    monkeypatch.setitem(sys.modules, "win32gui", SimpleNamespace(
+        GetClassName=lambda handle: "CustomEdit",
+        GetWindowLong=lambda handle, index: 0,
+    ))
+
+    class EditControl:
+        element_info = SimpleNamespace(
+            control_type="Edit", is_password=None, name="private value",
+            automation_id="custom-field", class_name="",
+        )
+        handle = 123
+
+        def window_text(self):
+            return "private value"
+
+        def get_value(self):
+            return "private value"
+
+    record = gui._component_record(EditControl(), "root/0")
+
+    assert record["is_password"] is None
+    assert record["name"] == ""
+    assert record["text"] == ""
+    assert record["value"] == ""
+
+
+def test_keyboard_fallback_focuses_and_verifies_consecutive_text_fields(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    keyboard_state = SimpleNamespace(active=None)
+
+    class Keyboard:
+        @staticmethod
+        def send_keys(keys, **_kwargs):
+            if keys == "^a":
+                keyboard_state.active.value = ""
+
+        @staticmethod
+        def KeyAction(character):
+            class Action:
+                def run(self):
+                    keyboard_state.active.value += character
+
+            return Action()
+
+    monkeypatch.setitem(sys.modules, "pywinauto", SimpleNamespace(keyboard=Keyboard))
+    monkeypatch.setitem(sys.modules, "win32con", SimpleNamespace(
+        GWL_STYLE=-16, ES_PASSWORD=0x20, WM_SETTEXT=12,
+    ))
+    monkeypatch.setitem(sys.modules, "win32gui", SimpleNamespace(
+        GetClassName=lambda _handle: "Edit",
+        GetWindowLong=lambda _handle, _index: 0,
+        IsWindow=lambda _handle: True,
+        SendMessage=lambda *_args: False,
+    ))
+
+    class EditControl:
+        def __init__(self, *, focus_works):
+            self.value = ""
+            self.element_info = SimpleNamespace(is_password=None)
+            self.handle = 123
+            self.iface_value = SimpleNamespace()
+            self.focus_works = focus_works
+
+        def is_enabled(self):
+            return True
+
+        def get_value(self):
+            return self.value
+
+        def set_focus(self):
+            if self.focus_works:
+                keyboard_state.active = self
+
+        def has_keyboard_focus(self):
+            return keyboard_state.active is self
+
+        def click_input(self):
+            keyboard_state.active = self
+
+    class Window:
+        def is_minimized(self):
+            return False
+
+        def set_focus(self):
+            pass
+
+    first = EditControl(focus_works=True)
+    second = EditControl(focus_works=False)
+    for control_id, control, value in (
+        ("root/0", first, "first value"),
+        ("root/1", second, "second value"),
+    ):
+        assert gui.apply_interaction_action({
+            "action": "set_text",
+            "control_type": "Edit",
+            "control_id": control_id,
+            "text_value": value,
+        }, control, Window())
+
+    assert first.value == "first value"
+    assert second.value == "second value"
+
+
 def _snapshot(checkbox_state="unchecked", button_enabled=True):
     return {
         "component_tree": {
@@ -110,6 +270,36 @@ def test_response_preserves_control_order_and_rejects_stale_or_disabled_controls
         raise AssertionError("Disabled controls must not be actionable")
 
 
+def test_response_accepts_only_selected_controls_in_original_order():
+    snapshot = _snapshot()
+    signature = gui.create_ui_signature("Setup", {}, snapshot["component_tree"])
+    checkbox = gui.interactive_controls(snapshot["component_tree"])[1]
+    response = {
+        "schema_version": 1,
+        "status": "approved",
+        "ui_signature": signature,
+        "expected_transition": False,
+        "interaction_sequence": [
+            {
+                **checkbox,
+                "sequence": 1,
+                "action": "set_state",
+                "desired_state": "checked",
+            },
+        ],
+    }
+
+    gui.validate_interaction_response(response, snapshot, signature)
+
+    response["interaction_sequence"][0]["control_id"] = "missing-control"
+    try:
+        gui.validate_interaction_response(response, snapshot, signature)
+    except gui.GuiAutomationError as exc:
+        assert str(exc) == "interaction_control_mismatch"
+    else:
+        raise AssertionError("Actions for controls outside the capture must be rejected")
+
+
 def test_checkbox_action_sets_state_idempotently():
     class Checkbox:
         state = "unchecked"
@@ -135,6 +325,10 @@ def test_checkbox_action_sets_state_idempotently():
 
     assert gui.apply_interaction_action(action, control)
     assert control.state == "checked"
+    assert not gui.apply_interaction_action(action, control)
+    assert control.state == "checked"
+
+    control.state = "checked"
     assert not gui.apply_interaction_action(action, control)
     assert control.state == "checked"
 

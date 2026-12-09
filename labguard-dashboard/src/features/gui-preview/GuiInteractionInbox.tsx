@@ -39,11 +39,12 @@ type GuiControl = {
   window_action: "minimize" | "maximize" | "close" | null;
 };
 
-type ActionChoice = {
-  action: "none" | "click" | "set_state" | "select" | "set_text";
-  desired_state?: "checked" | "unchecked" | "selected";
-  text_value?: string;
-};
+type ActionChoice =
+  | { action: "none" }
+  | { action: "click" }
+  | { action: "set_state"; desired_state: "checked" | "unchecked" }
+  | { action: "select"; desired_state: "selected" }
+  | { action: "set_text"; text_value: string };
 
 const EMPTY_CHOICE: ActionChoice = { action: "none" };
 
@@ -346,27 +347,30 @@ function InstallerRequestWindow({
                 </div>
               ))}
 
-              {edits.map(({ component }, index) => (
-                <label className="block text-[12px] font-semibold text-[#a7b6c7]" key={`edit-${index}`}>
-                  {editFieldLabel(component, index)}
-                  <input
-                    className="mt-1 block h-9 w-full rounded border border-[#40546a] bg-[#111b28] px-2.5 text-[12px] font-normal text-[#e7eef7]"
-                    type={component.is_password === false ? "text" : "password"}
-                    value={component.control_id && selected[component.control_id]?.action === "set_text"
-                      ? selected[component.control_id]?.text_value ?? ""
-                      : component.is_password === false ? component.value ?? "" : ""}
-                    maxLength={2048}
-                    autoComplete={component.is_password === false ? "off" : "new-password"}
-                    spellCheck={false}
-                    placeholder="Type text for this installer field"
-                    disabled={submitPending || component.enabled !== true || !component.control_id}
-                    onChange={(event) => {
-                      const control = controls.find((candidate) => candidate.control_id === component.control_id);
-                      if (control) onChoose(control, { action: "set_text", text_value: event.currentTarget.value });
-                    }}
-                  />
-                </label>
-              ))}
+              {edits.map(({ component }, index) => {
+                const choice = component.control_id ? selected[component.control_id] : undefined;
+                return (
+                  <label className="block text-[12px] font-semibold text-[#a7b6c7]" key={`edit-${index}`}>
+                    {editFieldLabel(component, index)}
+                    <input
+                      className="mt-1 block h-9 w-full rounded border border-[#40546a] bg-[#111b28] px-2.5 text-[12px] font-normal text-[#e7eef7]"
+                      type={component.is_password === false ? "text" : "password"}
+                      value={choice?.action === "set_text"
+                        ? choice.text_value
+                        : component.is_password === false ? component.value ?? "" : ""}
+                      maxLength={2048}
+                      autoComplete={component.is_password === false ? "off" : "new-password"}
+                      spellCheck={false}
+                      placeholder="Type text for this installer field"
+                      disabled={submitPending || component.enabled !== true || !component.control_id}
+                      onChange={(event) => {
+                        const control = controls.find((candidate) => candidate.control_id === component.control_id);
+                        if (control) onChoose(control, { action: "set_text", text_value: event.currentTarget.value });
+                      }}
+                    />
+                  </label>
+                );
+              })}
               {combos.map(({ component }, index) => (
                 <label className="block text-[12px] font-semibold text-[#a7b6c7]" key={`combo-${index}`}>
                   {component.name || `Selection ${index + 1}`}
@@ -585,8 +589,17 @@ export function GuiInteractionInbox() {
     mutationFn: ({ request, status }: { request: GuiInteractionRequest; status: "approved" | "manual" | "ignored" }) => {
       const controls = controlsFor(collectEntries(request));
       const selected = choices[request.id] ?? {};
-      const interaction_sequence = controls.map((control, index) => {
-        const choice = status === "approved" ? selected[control.control_id] ?? EMPTY_CHOICE : EMPTY_CHOICE;
+      const selectedActions = status === "approved" ? controls.flatMap((control) => {
+        const choice = selected[control.control_id] ?? EMPTY_CHOICE;
+        if (choice.action === "none"
+            || (control.control_type === "CheckBox"
+              && choice.action === "set_state"
+              && choice.desired_state === control.current_state)) {
+          return [];
+        }
+        return [{ control, choice }];
+      }) : [];
+      const interaction_sequence = selectedActions.map(({ control, choice }, index) => {
         return {
           sequence: index + 1,
           control_id: control.control_id,
@@ -650,7 +663,11 @@ export function GuiInteractionInbox() {
           }
         }
       }
-      requestChoices[control.control_id] = choice;
+      requestChoices[control.control_id] = control.control_type === "CheckBox"
+        && choice.action === "set_state"
+        && choice.desired_state === control.current_state
+        ? EMPTY_CHOICE
+        : choice;
       return { ...current, [requestId]: requestChoices };
     });
   };
@@ -661,7 +678,7 @@ export function GuiInteractionInbox() {
         <div>
           <PanelTitle>Software interaction requests</PanelTitle>
           <p className="mb-0 mt-1 text-[12px] text-[var(--color-muted)]">
-            Review the installer or uninstaller screen, enter text for editable fields, and select controls. Password and unclassified fields are masked. Entered text is sent to the connected client for this decision and is not saved in the automation cache. State changes and text entry run before one optional button click.
+            Review the installer or uninstaller screen, enter text for editable fields, and select controls. Only selected actions are sent; unchanged checkbox states are skipped. Password and unclassified fields are masked. Entered text is sent to the connected client for this decision and is not saved in the automation cache. State changes and text entry run before one optional button click.
           </p>
         </div>
         <Button className="gap-2" onClick={() => void requests.refetch()} disabled={requests.isFetching}>

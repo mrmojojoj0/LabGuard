@@ -6,7 +6,12 @@ import {
   type FormEvent,
 } from "react";
 import { DragDropProvider, useDraggable, useDroppable } from "@dnd-kit/react";
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   ArrowDown,
   Check,
@@ -87,9 +92,11 @@ function DeviceCard({
   return (
     <article
       ref={drag.ref}
-      className={compact
-        ? `relative flex  min-w-0 items-center rounded-md border-0 bg-transparent p-0 shadow-none transition ${drag.isDragging ? "opacity-40" : ""}`
-        : `relative flex  min-w-0 items-center rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-2 shadow-sm transition hover:border-[var(--color-border-strong)] hover:shadow-md ${drag.isDragging ? "opacity-40" : ""} ${canDrag ? "" : "bg-[var(--color-surface-subtle)]"}`}
+      className={
+        compact
+          ? `relative flex  min-w-0  items-center rounded-md border-0 bg-transparent p-0 shadow-none transition ${drag.isDragging ? "opacity-40" : ""}`
+          : `relative flex  min-w-0 items-center rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-2 shadow-sm transition hover:border-[var(--color-border-strong)] hover:shadow-md ${drag.isDragging ? "opacity-40" : ""} ${canDrag ? "" : "bg-[var(--color-surface-subtle)]"}`
+      }
     >
       <button
         type="button"
@@ -98,19 +105,20 @@ function DeviceCard({
         aria-label={`View ${displayName} details`}
       >
         <div className="flex items-center gap-2">
-          <span className={`grid shrink-0 place-items-center rounded-lg bg-[var(--color-primary-soft)] text-[var(--color-primary)] ${compact ? "h-9 w-9" : "h-[30px] w-[30px]"}`}>
+          <span
+            className={`grid shrink-0 place-items-center rounded-lg bg-[var(--color-primary-soft)] text-[var(--color-primary)] ${compact ? "h-9 w-9" : "h-[30px] w-[30px]"}`}
+          >
             <Monitor size={compact ? 20 : 19} />
           </span>
-          <span className={`flex min-w-0 flex-1 flex-col ${compact ? "gap-0.5" : "gap-1"}`}>
+          <span
+            className={`flex min-w-0 flex-1 flex-col ${compact ? "gap-0.5" : "gap-1"}`}
+          >
             <strong
               className="truncate text-[12px] font-bold text-[var(--color-foreground)]"
-              title={displayName}
+              title={displayName + "\n" + device.hostname}
             >
               {displayName}
             </strong>
-            <small className="truncate text-[12px] text-[var(--color-muted)]">
-              {device.hostname}
-            </small>
             {compact && <LabStatus value={state} />}
           </span>
         </div>
@@ -156,7 +164,7 @@ function FloorCell({
       ref={droppable.ref}
       className={`relative flex min-h-[30px] min-w-0 flex-col justify-center rounded-lg border p-1.5 pt-5 transition ${droppable.isDropTarget ? "border-[var(--color-primary)] bg-[var(--color-primary-soft)] shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_18%,transparent)]" : device ? "border-[var(--color-border)] bg-[var(--color-surface)]" : "border-dashed border-[var(--color-border)] bg-[var(--color-surface-subtle)]"}`}
     >
-      <span className="absolute left-1.5 top-1.5 rounded  px-1 py-0.5 font-mono text-[12px] font-semibold text-[var(--color-muted)]">
+      <span className="absolute left-1.5 top-1.5 rounded  px-1 font-mono text-[12px] font-semibold text-[var(--color-muted)]">
         R{row + 1} · C{column + 1}
       </span>
       {device ? (
@@ -213,18 +221,30 @@ function UnassignedRail({
       </div>
       <div className="flex flex-col gap-2 overflow-auto p-2.5 max-[1120px]:grid max-[1120px]:grid-cols-[repeat(auto-fit,minmax(220px,1fr))] max-[680px]:grid-cols-1">
         {loadingAssignments ? (
-          <div className="p-6 text-center text-[12px] text-[var(--color-muted)]">Checking assignments in other labs…</div>
+          <div className="p-6 text-center text-[12px] text-[var(--color-muted)]">
+            Checking assignments in other labs…
+          </div>
         ) : !assignmentsAvailable ? (
-          <div className="p-6 text-center text-[12px] text-amber-700">Could not confirm other lab assignments. Refresh the page before assigning devices.</div>
+          <div className="p-6 text-center text-[12px] text-amber-700">
+            Could not confirm other lab assignments. Refresh the page before
+            assigning devices.
+          </div>
         ) : devices.length ? (
           devices.map(({ device, status }) => (
-            <DeviceCard
-              key={device.id}
-              device={device}
-              status={status}
-              editable={editable}
-              onInspect={onInspect}
-            />
+            <div className="flex justify-center " key={device.id}>
+              <div
+                className="w-fullmin-w-0 rounded-lg border border-[var(--color-border)] "
+              >
+                <DeviceCard
+                  key={device.id}
+                  device={device}
+                  status={status}
+                  editable={editable}
+                  compact={true}
+                  onInspect={onInspect}
+                />
+              </div>
+            </div>
           ))
         ) : (
           <div className="flex flex-col items-center gap-2 p-6 text-center text-[var(--color-muted)]">
@@ -313,7 +333,9 @@ function DeviceInspector({
             </dd>
           </div>
           <div className="flex justify-between gap-3 border-b border-[var(--color-border)] py-2.5">
-            <dt className="text-[12px] text-[var(--color-muted)]">Enrollment</dt>
+            <dt className="text-[12px] text-[var(--color-muted)]">
+              Enrollment
+            </dt>
             <dd className="text-right text-[12px] text-[var(--color-foreground)]">
               {item.enrollment_state}
             </dd>
@@ -327,7 +349,9 @@ function DeviceInspector({
             </dd>
           </div>
           <div className="flex justify-between gap-3 border-b border-[var(--color-border)] py-2.5">
-            <dt className="text-[12px] text-[var(--color-muted)]">Connection</dt>
+            <dt className="text-[12px] text-[var(--color-muted)]">
+              Connection
+            </dt>
             <dd className="text-right text-[12px] text-[var(--color-foreground)]">
               {status
                 ? status.connected
@@ -428,8 +452,10 @@ export function RoomsPage() {
       queryFn: () => roomsApi.layout(room.id),
     })),
   });
-  const roomAssignmentsLoading = rooms.isLoading || roomLayouts.some((query) => query.isLoading);
-  const roomAssignmentsAvailable = rooms.isSuccess && roomLayouts.every((query) => Boolean(query.data));
+  const roomAssignmentsLoading =
+    rooms.isLoading || roomLayouts.some((query) => query.isLoading);
+  const roomAssignmentsAvailable =
+    rooms.isSuccess && roomLayouts.every((query) => Boolean(query.data));
   const statusIds = devices.data?.map((device) => device.id) ?? [];
   const statuses = useQuery({
     queryKey: ["statuses", statusIds],
@@ -553,14 +579,23 @@ export function RoomsPage() {
     draft?.assignments.map((item) => item.device_id) ??
       EMPTY_ASSIGNMENTS.map((item) => item.device_id),
   );
-  const assignedElsewhereIds = new Set(roomLayouts.flatMap((query) =>
-    query.data?.room.id !== selectedRoomId ? query.data?.assignments.map((item) => item.device_id) ?? [] : [],
-  ));
+  const assignedElsewhereIds = new Set(
+    roomLayouts.flatMap((query) =>
+      query.data?.room.id !== selectedRoomId
+        ? (query.data?.assignments.map((item) => item.device_id) ?? [])
+        : [],
+    ),
+  );
   const eligibleDevices = (devices.data ?? []).filter(
     (device) => device.enabled && device.enrollment_state === "APPROVED",
   );
   const unassigned = eligibleDevices
-    .filter((device) => roomAssignmentsAvailable && !assignedIds.has(device.id) && !assignedElsewhereIds.has(device.id))
+    .filter(
+      (device) =>
+        roomAssignmentsAvailable &&
+        !assignedIds.has(device.id) &&
+        !assignedElsewhereIds.has(device.id),
+    )
     .map((device) => ({ device, status: statusById.get(device.id) ?? null }));
   const pending = (devices.data ?? []).filter(
     (device) => device.enrollment_state === "PENDING",

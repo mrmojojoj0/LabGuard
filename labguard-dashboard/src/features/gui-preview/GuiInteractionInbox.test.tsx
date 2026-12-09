@@ -55,7 +55,7 @@ describe("GUI interaction inbox", () => {
     mocks.decide.mockResolvedValue({ ...request, status: "RESPONDED", dispatched: true });
   });
 
-  it("submits all captured controls in tree order with requested states", async () => {
+  it("submits only selected controls in captured order", async () => {
     const user = (await import("@testing-library/user-event")).default.setup();
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -66,29 +66,27 @@ describe("GUI interaction inbox", () => {
       </QueryClientProvider>,
     );
 
-    await screen.findByText("Desktop shortcut");
-    await user.selectOptions(screen.getByLabelText("CheckBox action 2"), "set_state");
-    await user.selectOptions(screen.getByLabelText("Desired checkbox state 2"), "checked");
-    await user.selectOptions(screen.getByLabelText("RadioButton action 3"), "select");
+    await user.click(await screen.findByRole("checkbox", { name: /Desktop shortcut/ }));
+    await user.click(screen.getByRole("radio", { name: /All users/ }));
     await user.click(screen.getByRole("button", { name: "Approve selected actions" }));
 
     await waitFor(() => expect(mocks.decide).toHaveBeenCalledTimes(1));
     const [requestId, decision] = mocks.decide.mock.calls[0];
     expect(requestId).toBe("request-1");
-    expect(decision.interaction_sequence.map((item: { control_id: string; action: string; desired_state?: string }) => ({
+    expect(decision.interaction_sequence.map((item: { sequence: number; control_id: string; action: string; desired_state?: string }) => ({
+      sequence: item.sequence,
       control_id: item.control_id,
       action: item.action,
       desired_state: item.desired_state,
     }))).toEqual([
-      { control_id: "root/0", action: "none", desired_state: undefined },
-      { control_id: "root/1", action: "set_state", desired_state: "checked" },
-      { control_id: "root/2", action: "select", desired_state: "selected" },
+      { sequence: 1, control_id: "root/1", action: "set_state", desired_state: "checked" },
+      { sequence: 2, control_id: "root/2", action: "select", desired_state: "selected" },
     ]);
     expect(decision.expected_transition).toBe(false);
     expect(decision.status).toBe("approved");
   });
 
-  it("blocks actions after a button that may change the page", async () => {
+  it("submits a selected button and state change without inactive controls", async () => {
     const user = (await import("@testing-library/user-event")).default.setup();
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -99,12 +97,139 @@ describe("GUI interaction inbox", () => {
       </QueryClientProvider>,
     );
 
-    await screen.findByText("Desktop shortcut");
-    await user.selectOptions(screen.getByLabelText("Button action 1"), "click");
-    await user.selectOptions(screen.getByLabelText("CheckBox action 2"), "set_state");
+    await screen.findByRole("checkbox", { name: /Desktop shortcut/ });
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("checkbox", { name: /Desktop shortcut/ }));
 
-    expect(screen.getByText(/must be the last selected action/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Approve selected actions" })).toHaveProperty("disabled", true);
-    expect(mocks.decide).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Approve selected actions" }));
+
+    await waitFor(() => expect(mocks.decide).toHaveBeenCalledTimes(1));
+    const [, decision] = mocks.decide.mock.calls[0];
+    expect(decision.interaction_sequence.map((item: { sequence: number; control_id: string; action: string }) => ({
+      sequence: item.sequence,
+      control_id: item.control_id,
+      action: item.action,
+    }))).toEqual([
+      { sequence: 1, control_id: "root/0", action: "click" },
+      { sequence: 2, control_id: "root/1", action: "set_state" },
+    ]);
+    expect(decision.expected_transition).toBe(true);
+  });
+
+  it("shows captured values only for fields known not to be passwords", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const requestWithFields = {
+      ...request,
+      snapshot: {
+        ...request.snapshot,
+        component_tree: {
+          ...request.snapshot.component_tree,
+          children: [
+            ...request.snapshot.component_tree.children,
+            {
+              control_id: "root/3",
+              type: "Edit",
+              automation_id: "Username",
+              is_password: false,
+              value: "captured-username",
+              enabled: true,
+            },
+            {
+              control_id: "root/4",
+              type: "Edit",
+              automation_id: "Password",
+              is_password: true,
+              value: "must-not-be-shown",
+              enabled: true,
+            },
+            {
+              control_id: "root/5",
+              type: "Edit",
+              automation_id: "Unknown",
+              value: "must-also-remain-hidden",
+              enabled: true,
+            },
+          ],
+        },
+      },
+    };
+    mocks.list.mockResolvedValue({ items: [requestWithFields] });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <GuiInteractionInbox />
+      </QueryClientProvider>,
+    );
+
+    const username = await screen.findByLabelText("Username");
+    const password = screen.getByLabelText("Password");
+    const unknown = screen.getByLabelText("Unknown");
+    expect(username).toHaveProperty("value", "captured-username");
+    expect(username).toHaveProperty("type", "text");
+    expect(password).toHaveProperty("type", "password");
+    expect(password).toHaveProperty("value", "");
+    expect(unknown).toHaveProperty("type", "password");
+    expect(unknown).toHaveProperty("value", "");
+  });
+
+  it("submits text entered into multiple fields together with the selected Next action", async () => {
+    const user = (await import("@testing-library/user-event")).default.setup();
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const requestWithFields = {
+      ...request,
+      snapshot: {
+        ...request.snapshot,
+        component_tree: {
+          ...request.snapshot.component_tree,
+          children: [
+            ...request.snapshot.component_tree.children,
+            {
+              control_id: "root/3",
+              type: "Edit",
+              automation_id: "Username",
+              is_password: false,
+              enabled: true,
+            },
+            {
+              control_id: "root/4",
+              type: "Edit",
+              automation_id: "Install path",
+              is_password: false,
+              enabled: true,
+            },
+          ],
+        },
+      },
+    };
+    mocks.list.mockResolvedValue({ items: [requestWithFields] });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <GuiInteractionInbox />
+      </QueryClientProvider>,
+    );
+
+    await user.type(await screen.findByLabelText("Username"), "lab-user");
+    await user.type(screen.getByLabelText("Install path"), "C:\\Apps\\Lab");
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("button", { name: "Approve selected actions" }));
+
+    await waitFor(() => expect(mocks.decide).toHaveBeenCalledTimes(1));
+    const [, decision] = mocks.decide.mock.calls[0];
+    expect(decision.interaction_sequence
+      .filter((item: { action: string }) => item.action === "set_text")
+      .map((item: { control_id: string; text_value: string }) => ({
+        control_id: item.control_id,
+        text_value: item.text_value,
+      }))).toEqual([
+      { control_id: "root/3", text_value: "lab-user" },
+      { control_id: "root/4", text_value: "C:\\Apps\\Lab" },
+    ]);
+    expect(decision.interaction_sequence.some(
+      (item: { control_id: string; action: string }) =>
+        item.control_id === "root/0" && item.action === "click",
+    )).toBe(true);
   });
 });
