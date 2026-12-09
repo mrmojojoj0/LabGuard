@@ -941,31 +941,6 @@ def _validate_gui_snapshot_tree(component_tree: dict) -> None:
         stack.extend((child, depth + 1) for child in children)
 
 
-def _redact_gui_edit_values(component_tree: object) -> None:
-    if not isinstance(component_tree, dict):
-        return
-    stack = [(component_tree, False)]
-    while stack:
-        component, inside_edit = stack.pop()
-        if not isinstance(component, dict):
-            continue
-        is_edit_control = str(component.get("type") or "").casefold() == "edit"
-        inside_edit = inside_edit or is_edit_control
-        if inside_edit:
-            # Keep a readable value only when Windows explicitly reports that
-            # this is not a password field. Unknown and protected edits stay
-            # blank throughout storage and dashboard responses.
-            for field in ("name", "text"):
-                if field in component:
-                    component[field] = ""
-            if ((not is_edit_control or component.get("is_password") is not False)
-                    and "value" in component):
-                component["value"] = ""
-        children = component.get("children", [])
-        if isinstance(children, list):
-            stack.extend((child, inside_edit) for child in children)
-
-
 class GuiObservationIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     job_id: UUID
@@ -974,15 +949,6 @@ class GuiObservationIn(BaseModel):
     installer_identity: dict[StrictStr, StrictStr | None]
     snapshot: dict[str, Any]
     reason: Literal["unfamiliar_ui", "validation_failed", "waiting_idle"]
-
-    @model_validator(mode="before")
-    @classmethod
-    def redact_edit_values(cls, value):
-        if isinstance(value, dict):
-            snapshot = value.get("snapshot")
-            if isinstance(snapshot, dict):
-                _redact_gui_edit_values(snapshot.get("component_tree"))
-        return value
 
     @model_validator(mode="after")
     def snapshot_is_bounded(self):
@@ -1057,15 +1023,6 @@ class GuiActionResultIn(BaseModel):
     expected_transition: StrictBool
     post_snapshot: dict[str, Any] | None = None
     error_code: StrictStr | None = Field(default=None, max_length=64, pattern=r"^[a-z0-9_:-]+$")
-
-    @model_validator(mode="before")
-    @classmethod
-    def redact_edit_values(cls, value):
-        if isinstance(value, dict):
-            snapshot = value.get("post_snapshot")
-            if isinstance(snapshot, dict):
-                _redact_gui_edit_values(snapshot.get("component_tree"))
-        return value
 
     @model_validator(mode="after")
     def post_snapshot_is_bounded(self):

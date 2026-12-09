@@ -4,7 +4,12 @@ from uuid import uuid4
 import pytest
 from fastapi import HTTPException
 
-from labguard_server.core.schemas import GuiInteractionDecisionIn, GuiInteractionAction
+from labguard_server.core.schemas import (
+    GuiActionResultIn,
+    GuiInteractionDecisionIn,
+    GuiInteractionAction,
+    GuiObservationIn,
+)
 from labguard_server.features.software.gui_interactions import (
     _compact_gui_action_sequence,
     _valid_cached_response,
@@ -81,6 +86,61 @@ def test_gui_log_json_preserves_edit_and_typed_values():
     }
 
     assert json.loads(gui_log_json(payload)) == payload
+
+
+def test_gui_observation_preserves_current_edit_value():
+    current_value = r"C:\Apps\LabGuard"
+    observation = GuiObservationIn(
+        job_id=uuid4(),
+        session_id=uuid4(),
+        capture_id="capture-1",
+        installer_identity={
+            "operation": "INSTALL",
+            "filename": "setup.exe",
+            "sha256": "a" * 64,
+        },
+        snapshot={
+            "component_tree": {
+                "type": "Window",
+                "children": [{
+                    "type": "Edit",
+                    "control_id": "root/1",
+                    "name": "Installation directory",
+                    "text": "",
+                    "value": current_value,
+                    "children": [],
+                }],
+            },
+        },
+        reason="unfamiliar_ui",
+    )
+
+    assert observation.snapshot["component_tree"]["children"][0]["value"] == current_value
+
+
+def test_gui_action_result_preserves_current_edit_value():
+    current_value = "current-edit-content"
+    result = GuiActionResultIn(
+        job_id=uuid4(),
+        request_id=uuid4(),
+        session_id=uuid4(),
+        fingerprint="a" * 64,
+        success=True,
+        expected_transition=True,
+        post_snapshot={
+            "component_tree": {
+                "type": "Window",
+                "children": [{
+                    "type": "Edit",
+                    "control_id": "root/1",
+                    "value": current_value,
+                    "children": [],
+                }],
+            },
+        },
+    )
+
+    assert result.post_snapshot["component_tree"]["children"][0]["value"] == current_value
 
 
 def test_human_decision_accepts_selected_controls_only_in_capture_order():
