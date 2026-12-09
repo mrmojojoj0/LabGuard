@@ -8,6 +8,7 @@ import hashlib
 import hmac
 import json
 import logging
+from logging.handlers import RotatingFileHandler
 import os
 import platform
 import random
@@ -108,6 +109,51 @@ class AgentClient:
         self.ssl_context = ssl.create_default_context()
         identity_state = getattr(identity, "state_file", None)
         self.wfp_reader = WfpEventReader(identity_state.parent / "wfp-event-cursor.json") if identity_state else None
+
+    def _log_received_software_install_action(self, *, job_id: str, session_id: str,
+                                              capture_id: str, request_id: str | None,
+                                              source: str, fingerprint: str,
+                                              action: dict) -> None:
+        identity_state = getattr(self.identity, "state_file", None)
+        if identity_state is None:
+            logging.getLogger("labguard_client").warning(
+                "Software install action log unavailable (persistent state path missing)")
+            return
+
+        log_path = Path(identity_state).parent / "labguard-software-install-actions.log"
+        try:
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            logger_key = hashlib.sha256(str(log_path.resolve()).encode("utf-8")).hexdigest()
+            action_logger = logging.getLogger(
+                f"labguard_client.software_install_actions.{logger_key}")
+            action_logger.setLevel(logging.INFO)
+            action_logger.propagate = False
+            resolved_path = str(log_path.resolve())
+            if not any(getattr(handler, "baseFilename", None) == resolved_path
+                       for handler in action_logger.handlers):
+                handler = RotatingFileHandler(
+                    log_path, maxBytes=2_000_000, backupCount=4,
+                    encoding="utf-8", delay=True)
+                handler.setFormatter(logging.Formatter("%(message)s"))
+                action_logger.addHandler(handler)
+        except OSError as exc:
+            logging.getLogger("labguard_client").warning(
+                "Software install action log unavailable (%s)", type(exc).__name__)
+            return
+
+        record = {
+            "received_at": datetime.now(UTC).isoformat(),
+            "operation": "INSTALL",
+            "job_id": job_id,
+            "session_id": session_id,
+            "capture_id": capture_id,
+            "request_id": request_id,
+            "source": source,
+            "fingerprint": fingerprint,
+            "server_action": action,
+        }
+        action_logger.info("%s", json.dumps(
+            record, ensure_ascii=False, separators=(",", ":"), sort_keys=True))
 
     def _post(self, path: str, data: dict) -> dict:
         url = self.server_url + path
@@ -1178,6 +1224,11 @@ class AgentClient:
                 if (not isinstance(interaction, dict)
                         or interaction.get("ui_signature") != fingerprint):
                     raise GuiAutomationError("invalid_global_cache_response")
+                if offer.action == "INSTALL":
+                    self._log_received_software_install_action(
+                        job_id=offer.job_id, session_id=session_id,
+                        capture_id=capture_id, request_id=None,
+                        source="CACHED", fingerprint=fingerprint, action=interaction)
                 logger.info("GUI global cache hit fingerprint=%s", fingerprint)
                 interaction = {**interaction, "ui_signature": captured.signature}
                 return interaction, None, "GLOBAL", fingerprint
@@ -1187,6 +1238,11 @@ class AgentClient:
                 if (not isinstance(interaction, dict) or not isinstance(request_id, str)
                         or interaction.get("ui_signature") != fingerprint):
                     raise GuiAutomationError("invalid_replayed_gui_decision")
+                if offer.action == "INSTALL":
+                    self._log_received_software_install_action(
+                        job_id=offer.job_id, session_id=session_id,
+                        capture_id=capture_id, request_id=request_id,
+                        source="DECISION", fingerprint=fingerprint, action=interaction)
                 interaction = {**interaction, "ui_signature": captured.signature}
                 return interaction, request_id, "HUMAN", fingerprint
             if action_info.get("kind") != "MANUAL" or not isinstance(action_info.get("request_id"), str):
@@ -1213,6 +1269,11 @@ class AgentClient:
                 if (not isinstance(interaction, dict)
                         or interaction.get("ui_signature") != fingerprint):
                     raise GuiAutomationError("invalid_gui_action_response")
+                if offer.action == "INSTALL":
+                    self._log_received_software_install_action(
+                        job_id=offer.job_id, session_id=session_id,
+                        capture_id=capture_id, request_id=request_id,
+                        source="MANUAL", fingerprint=fingerprint, action=interaction)
                 logger.info("GUI human decision received request=%s", request_id)
                 interaction = {**interaction, "ui_signature": captured.signature}
                 return interaction, request_id, "HUMAN", fingerprint

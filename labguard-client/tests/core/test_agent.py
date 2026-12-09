@@ -135,6 +135,32 @@ def test_https_tls_context_keeps_certificate_verification():
     assert client.ssl_context.verify_mode == 2
 
 
+def test_software_install_server_actions_are_written_to_dedicated_log(tmp_path):
+    identity = DeviceIdentity.ephemeral()
+    identity.state_file = tmp_path / "identity.json"
+    client = AgentClient("https://labguard.example.test", identity)
+    action = {
+        "status": "approved",
+        "interaction_sequence": [
+            {"control_type": "Edit", "action": "set_text", "text_value": "install-path"},
+            {"control_type": "Button", "action": "click", "text": "Next"},
+        ],
+    }
+
+    client._log_received_software_install_action(
+        job_id="job-1", session_id="session-1", capture_id="capture-1",
+        request_id="request-1", source="MANUAL", fingerprint="a" * 64, action=action,
+    )
+
+    log_path = tmp_path / "labguard-software-install-actions.log"
+    records = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
+    assert len(records) == 1
+    assert records[0]["operation"] == "INSTALL"
+    assert records[0]["server_action"] == action
+    assert records[0]["source"] == "MANUAL"
+    assert not (tmp_path / "labguard-agent.log").exists()
+
+
 def test_device_proof_uses_server_nonce_and_ed25519_identity(monkeypatch):
     identity = DeviceIdentity.ephemeral()
     nonce = "server-generated-nonce"
