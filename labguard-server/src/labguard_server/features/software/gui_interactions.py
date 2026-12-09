@@ -110,53 +110,6 @@ def _normalized_cache_text(value: object) -> str:
     return text[:500]
 
 
-def _gui_transition_signature(snapshot: dict) -> str:
-    """Hash accessible page text and interactive state for action validation."""
-    component_tree = snapshot.get("component_tree")
-    if not isinstance(component_tree, dict):
-        return ""
-
-    surface: list[dict] = []
-    visited = 0
-
-    def visit(component: dict, depth: int = 0) -> None:
-        nonlocal visited
-        visited += 1
-        if visited > 1000 or depth > 20:
-            return
-        control_type = str(component.get("type") or "unknown").casefold()
-        if control_type in {"scrollbar", "titlebar", "menubar", "menuitem"}:
-            return
-        if control_type in {"text", "button", "checkbox", "radiobutton", "progressbar"}:
-            item = {
-                "type": control_type,
-                "label": _normalized_cache_text(component.get("text") or component.get("name")),
-            }
-            if control_type in {"button", "checkbox", "radiobutton"}:
-                item["enabled"] = component.get("enabled", "unknown")
-            if control_type in {"checkbox", "radiobutton"}:
-                item["state"] = _captured_selection_state(
-                    component.get("selection_state"), control_type) or "unknown"
-            if control_type == "progressbar":
-                item["progress"] = component.get("progress")
-            if (item["label"] or control_type in {"checkbox", "radiobutton", "progressbar"}
-                    or item.get("enabled") is not None):
-                surface.append(item)
-        for child in component.get("children", []):
-            if isinstance(child, dict):
-                visit(child, depth + 1)
-
-    visit(component_tree)
-    title = snapshot.get("title") or snapshot.get("window_title") or ""
-    payload = {
-        "version": 1,
-        "title": _normalized_cache_text(title),
-        "surface": surface,
-    }
-    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
-
-
 def _gui_signature_controls(component_tree: dict) -> dict[str, list[dict]]:
     controls: dict[str, list[dict]] = {"buttons": [], "radios": [], "checkboxes": []}
     visited = 0
@@ -791,11 +744,9 @@ def _save_validated_knowledge(db: Session, row: GuiInteractionRequest,
     knowledge = db.scalar(select(GuiActionKnowledge).where(
         GuiActionKnowledge.fingerprint == fingerprint,
     ).with_for_update())
-    baseline_snapshot = _read_json(row.snapshot_json)
     context = {
         "ui_signature": fingerprint,
         "installer_identity": _read_json(row.installer_identity_json),
-        "transition_signature": _gui_transition_signature(baseline_snapshot),
     }
     action = {
         key: decision[key]
@@ -864,25 +815,9 @@ def record_action_result(db: Session, device_id: UUID,
     if (expected_transition is not None
             and expected_transition != result.expected_transition):
         return {"accepted": False, "reason": "gui_transition_result_mismatch"}
-    if result.success and result.expected_transition:
-        if result.post_snapshot is None:
+    if (result.success and result.expected_transition and result.post_snapshot is not None):
+        if not identity or gui_ui_fingerprint(identity, result.post_snapshot) == result.fingerprint:
             return {"accepted": False, "reason": "gui_transition_not_observed"}
-        post_transition_signature = _gui_transition_signature(result.post_snapshot)
-        if request is not None:
-            before_snapshot = _read_json(request.snapshot_json)
-            before_transition_signature = _gui_transition_signature(before_snapshot)
-            if (not before_transition_signature
-                    or before_transition_signature == post_transition_signature):
-                return {"accepted": False, "reason": "gui_transition_not_observed"}
-        else:
-            saved_context = _read_json(knowledge.context_json) if knowledge is not None else {}
-            before_transition_signature = saved_context.get("transition_signature")
-            if isinstance(before_transition_signature, str) and before_transition_signature:
-                if before_transition_signature == post_transition_signature:
-                    return {"accepted": False, "reason": "gui_transition_not_observed"}
-            elif (not identity
-                    or gui_ui_fingerprint(identity, result.post_snapshot) == result.fingerprint):
-                return {"accepted": False, "reason": "gui_transition_not_observed"}
     if request is not None:
         request.result_json = json.dumps(result.model_dump(mode="json"), separators=(",", ":"))
         if decision.get("status") == "ignored" and result.success:

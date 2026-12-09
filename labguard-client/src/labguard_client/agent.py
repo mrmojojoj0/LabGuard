@@ -41,11 +41,11 @@ from labguard_client.features.software.management import (PackageManagerUnavaila
                                                  running_in_service_session)
 from labguard_client.features.software.gui_automation import (
     CLICK_ACTION_DELAY, INITIAL_LAUNCH_DELAY, INTERACTION_ACTION_DELAY,
-    POST_ACTION_TRANSITION_TIMEOUT, PROCESS_MONITOR_INTERVAL,
+    PROCESS_MONITOR_INTERVAL,
     SERVER_DATA_REQUEST_INTERVAL, USER_INTERACTION_TIMEOUT, ActivitySample,
     AutomationState, CapturedUI, GuiAutomationError, WaitingStateTracker,
     has_meaningful_activity, has_wait_keyword, interactive_controls,
-    ui_transition_signature, validate_interaction_response, validate_postcondition,
+    validate_interaction_response, validate_postcondition,
 )
 from labguard_client.features.software.gui_session import (
     GuiAutomationSession, active_console_user_profile, active_console_user_sid,
@@ -1288,24 +1288,6 @@ class AgentClient:
                     return None
                 raise
 
-        async def wait_for_ui_transition(executor, gui_session: GuiAutomationSession,
-                                         process_id: int, tracked,
-                                         before_snapshot: dict,
-                                         first_capture: CapturedUI | None):
-            before_signature = ui_transition_signature(before_snapshot)
-            current = first_capture
-            deadline = loop.time() + POST_ACTION_TRANSITION_TIMEOUT
-            while True:
-                if (current is not None
-                        and ui_transition_signature(current.snapshot) != before_signature):
-                    return current
-                remaining = deadline - loop.time()
-                if remaining <= 0:
-                    return current
-                await asyncio.sleep(min(PROCESS_MONITOR_INTERVAL, remaining))
-                current = await capture(
-                    executor, gui_session, process_id, tracked)
-
         async def request_human_interaction(captured: CapturedUI, reason: str):
             nonlocal capture_number, last_server_request_at
             if last_server_request_at is not None:
@@ -1421,19 +1403,9 @@ class AgentClient:
             try:
                 result_ack = await self._send_session_event(
                     ws, "client.gui.action_result", payload, pending, send_lock)
-                ack_accepted = bool(result_ack.get("accepted"))
-                ack_validated = result_ack.get("validated")
-                logger.info(
-                    "GUI action result acknowledgment request=%s fingerprint=%s "
-                    "success=%s expected_transition=%s accepted=%s validated=%s reason=%s",
-                    request_id or "none", fingerprint, success, expected_transition,
-                    ack_accepted, ack_validated, result_ack.get("reason", "none"),
-                )
-                if not ack_accepted:
+                if not result_ack.get("accepted"):
                     logger.warning("GUI action result rejected (%s)",
                                    result_ack.get("reason", "unknown"))
-                elif success and ack_validated is not True:
-                    logger.warning("GUI action result was accepted but not validated")
             except Exception as exc:
                 logger.warning("GUI action result could not be sent (%s)", type(exc).__name__)
 
@@ -1577,9 +1549,9 @@ class AgentClient:
 
                 await transition(AutomationState.EXECUTING_INTERACTIONS, f"source={source}")
                 current = captured
-                transition_baseline_snapshot = captured.snapshot
+                transition_baseline_signature = captured.signature
                 for index, action in enumerate(execution_actions):
-                    transition_baseline_snapshot = current.snapshot
+                    transition_baseline_signature = current.signature
                     if action["control_type"] == "Edit":
                         logger.info(
                             "Applying GUI text field action sequence=%s control=%s",
@@ -1623,16 +1595,10 @@ class AgentClient:
                             captured.snapshot, current.snapshot,
                             remaining_actions, original_control_ids,
                         )
-                    elif changed or action["control_type"] == "Button":
-                        await asyncio.sleep(
-                            CLICK_ACTION_DELAY if changed else PROCESS_MONITOR_INTERVAL)
+                    elif changed:
+                        await asyncio.sleep(CLICK_ACTION_DELAY)
                         current = await capture(
                             executor, gui_session, process_id, activity.processes)
-                        if response["expected_transition"]:
-                            current = await wait_for_ui_transition(
-                                executor, gui_session, process_id, activity.processes,
-                                transition_baseline_snapshot, current,
-                            )
                     if action["control_type"] in {"CheckBox", "RadioButton"}:
                         observed = interactive_controls(
                             current.snapshot.get("component_tree") if current else None)
@@ -1645,21 +1611,17 @@ class AgentClient:
                         break
                     saw_completion_text = saw_completion_text or completion_text(current.snapshot)
 
-                before_transition = ui_transition_signature(transition_baseline_snapshot)
-                after_transition = (
-                    ui_transition_signature(current.snapshot) if current is not None else "")
-                if (response["expected_transition"] and current is None) or not validate_postcondition(
-                    before_transition, after_transition, response["expected_transition"]):
+                after_signature = current.signature if current is not None else ""
+                if not validate_postcondition(
+                    transition_baseline_signature, after_signature,
+                    response["expected_transition"]):
                     raise GuiAutomationError("expected_transition_not_observed")
-                await transition(
-                    AutomationState.VALIDATING,
-                    f"signature={after_transition or 'closed'}")
+                await transition(AutomationState.VALIDATING, f"signature={after_signature or 'closed'}")
                 await report_action_result(
                     request_id, fingerprint, True, response["expected_transition"],
                     current.snapshot if current is not None else None, None)
-                logger.info(
-                    "GUI interaction transition observed source=%s fingerprint=%s post=%s",
-                    source, fingerprint, after_transition or "closed")
+                logger.info("GUI interaction validated source=%s fingerprint=%s post=%s",
+                            source, captured.signature, after_signature or "closed")
                 if current is not None and current.signature == captured.signature:
                     handled_signatures.add(captured.signature)
                 has_edit_control = any(item.get("control_type") == "Edit" for item in sequence)

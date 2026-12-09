@@ -20,7 +20,6 @@ SERVER_DATA_REQUEST_INTERVAL = 5
 CLICK_ACTION_DELAY = 5
 INTERACTION_ACTION_DELAY = 3
 PROCESS_MONITOR_INTERVAL = 2
-POST_ACTION_TRANSITION_TIMEOUT = 60
 IDLE_WARNING_SECONDS = 120
 USER_INTERACTION_TIMEOUT = 300
 CPU_ACTIVITY_THRESHOLD_SECONDS = 0.1
@@ -461,54 +460,6 @@ def _normalized_text(value: Any) -> str:
     text = _SIGNATURE_DATE_RE.sub("{date}", text)
     text = _SIGNATURE_VERSION_RE.sub("{version}", text)
     return text[:500]
-
-
-def ui_transition_signature(snapshot: dict[str, Any] | None) -> str:
-    """Hash stable accessible UI text and control state for transition checks."""
-    if not isinstance(snapshot, dict):
-        return ""
-    tree = snapshot.get("component_tree")
-    if not isinstance(tree, dict):
-        return ""
-
-    surface: list[dict[str, Any]] = []
-    visited = 0
-
-    def visit(component: dict[str, Any], depth: int = 0) -> None:
-        nonlocal visited
-        visited += 1
-        if visited > MAX_UI_COMPONENTS or depth > MAX_UI_DEPTH:
-            return
-        control_type = str(component.get("type") or "unknown").casefold()
-        if control_type in {"scrollbar", "titlebar", "menubar", "menuitem"}:
-            return
-        if control_type in {"text", "button", "checkbox", "radiobutton", "progressbar"}:
-            item: dict[str, Any] = {
-                "type": control_type,
-                "label": _normalized_text(component.get("text") or component.get("name")),
-            }
-            if control_type in {"button", "checkbox", "radiobutton"}:
-                item["enabled"] = component.get("enabled", "unknown")
-            if control_type in {"checkbox", "radiobutton"}:
-                item["state"] = _normalized_selection_state(
-                    component.get("selection_state"), control_type) or "unknown"
-            if control_type == "progressbar":
-                item["progress"] = component.get("progress")
-            if (item["label"] or control_type in {"checkbox", "radiobutton", "progressbar"}
-                    or item.get("enabled") is not None):
-                surface.append(item)
-        for child in component.get("children", []):
-            if isinstance(child, dict):
-                visit(child, depth + 1)
-
-    visit(tree)
-    payload = {
-        "version": 1,
-        "title": _normalized_text(snapshot.get("title") or snapshot.get("window_title")),
-        "surface": surface,
-    }
-    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
 def _progress_value(control: Any) -> dict[str, Any] | None:
