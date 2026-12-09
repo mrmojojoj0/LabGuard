@@ -1,8 +1,18 @@
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
-import { Monitor, Search, SlidersHorizontal } from "lucide-react";
+import {
+  MapPin,
+  MapPinOff,
+  Monitor,
+  Search,
+  Signal,
+  SignalLow,
+  SignalZero,
+  SlidersHorizontal,
+} from "lucide-react";
 import { devicesApi } from "./api";
+import { roomsApi } from "../rooms/api";
 import {
   PageHeader,
   Panel,
@@ -12,15 +22,71 @@ import {
   Empty,
 } from "../../components/ui";
 import { Link } from "react-router-dom";
+import type { DeviceStatus } from "../../lib/types";
 
 export function DevicesPage() {
   const devices = useQuery({ queryKey: ["devices"], queryFn: devicesApi.list });
+  const rooms = useQuery({ queryKey: ["rooms"], queryFn: roomsApi.list });
+  const roomLayouts = useQueries({
+    queries: (rooms.data ?? []).map((room) => ({
+      queryKey: ["room-layout", room.id],
+      queryFn: () => roomsApi.layout(room.id),
+    })),
+  });
   const statuses = useQuery({
     queryKey: ["statuses", devices.data?.map((d) => d.id)],
     queryFn: () => devicesApi.statuses(devices.data ?? []),
     enabled: !!devices.data,
     refetchInterval: false,
   });
+  const statusById = useMemo(
+    () => new Map(
+      (statuses.data ?? [])
+        .filter((status): status is DeviceStatus => status !== null)
+        .map((status) => [status.device_id, status]),
+    ),
+    [statuses.data],
+  );
+  const approvedDevices = (devices.data ?? []).filter(
+    (device) => device.enrollment_state === "APPROVED",
+  );
+  const eligibleDevices = approvedDevices.filter((device) => device.enabled);
+  const counts = {
+    online: approvedDevices.filter(
+      (device) => statusById.get(device.id)?.agent_state === "ONLINE",
+    ).length,
+    delayed: approvedDevices.filter(
+      (device) => statusById.get(device.id)?.agent_state === "DELAYED",
+    ).length,
+    offline: approvedDevices.filter((device) =>
+      ["OFFLINE", "NEVER_CONNECTED"].includes(
+        statusById.get(device.id)?.agent_state ?? "",
+      ),
+    ).length,
+  };
+  const roomAssignmentsLoading =
+    rooms.isLoading || roomLayouts.some((query) => query.isLoading);
+  const roomAssignmentsAvailable =
+    rooms.isSuccess && roomLayouts.every((query) => query.data !== undefined && !query.isError);
+  const assignedRoomDeviceIds = new Set(
+    roomLayouts.flatMap((query) => query.data?.assignments.map((item) => item.device_id) ?? []),
+  );
+  const assignedCount = roomAssignmentsAvailable
+    ? eligibleDevices.filter((device) => assignedRoomDeviceIds.has(device.id)).length
+    : null;
+  const orphanCount = roomAssignmentsAvailable
+    ? eligibleDevices.length - (assignedCount ?? 0)
+    : null;
+  const missingStatusCount = approvedDevices.filter(
+    (device) => !statusById.has(device.id),
+  ).length;
+  const overviewToneClasses: Record<string, string> = {
+    green: "bg-[var(--color-success-soft)] text-[var(--color-success)]",
+    slate: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
+    amber: "bg-[var(--color-warning-soft)] text-[var(--color-warning)]",
+    blue: "bg-[var(--color-primary-soft)] text-[var(--color-primary)]",
+    violet: "bg-purple-50 text-purple-600 dark:bg-purple-950/30 dark:text-purple-300",
+  };
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState(params.get("search") ?? "");
   const [filter, setFilter] = useState("ALL");
@@ -61,6 +127,80 @@ export function DevicesPage() {
           Some status requests failed. Affected devices show UNKNOWN.
         </div>
       )}
+      {missingStatusCount > 0 && !statuses.isLoading && (
+        <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-[11px] text-amber-700 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">
+          Status is unavailable for {missingStatusCount} approved device{missingStatusCount === 1 ? "" : "s"}; status totals include only server-reported states.
+        </div>
+      )}
+      {(rooms.isError || roomLayouts.some((query) => query.isError)) && (
+        <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-[11px] text-amber-700 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">
+          Room assignments could not be loaded. Assigned and orphan totals are unavailable.
+        </div>
+      )}
+      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+        {[
+          {
+            label: "Online",
+            value: counts.online,
+            icon: Signal,
+            tone: "green",
+            detail: "Approved devices reporting normally",
+            loading: devices.isLoading || statuses.isLoading,
+          },
+          {
+            label: "Offline",
+            value: counts.offline,
+            icon: SignalZero,
+            tone: "slate",
+            detail: "Offline or never connected",
+            loading: devices.isLoading || statuses.isLoading,
+          },
+          {
+            label: "Delayed",
+            value: counts.delayed,
+            icon: SignalLow,
+            tone: "amber",
+            detail: "Heartbeat is overdue",
+            loading: devices.isLoading || statuses.isLoading,
+          },
+          {
+            label: "Assigned",
+            value: assignedCount,
+            icon: MapPin,
+            tone: "blue",
+            detail: "Enabled approved devices in a room",
+            loading: roomAssignmentsLoading || devices.isLoading,
+          },
+          {
+            label: "Orphaned",
+            value: orphanCount,
+            icon: MapPinOff,
+            tone: "violet",
+            detail: "Enabled approved devices without a room",
+            loading: roomAssignmentsLoading || devices.isLoading,
+          },
+        ].map((card) => {
+          const Icon = card.icon;
+          return (
+            <Panel className="flex min-h-[126px] flex-col justify-between" key={card.label}>
+              <div className="flex items-center gap-2">
+                <span className={`grid h-8 w-8 place-items-center rounded-lg ${overviewToneClasses[card.tone]}`}>
+                  <Icon size={17} />
+                </span>
+                <span className="text-[10px] font-semibold text-[var(--color-muted)]">
+                  {card.label}
+                </span>
+              </div>
+              <strong className="mt-3 text-2xl font-bold tracking-tight text-[var(--color-foreground)]">
+                {card.loading ? "—" : (card.value ?? "—")}
+              </strong>
+              <span className="mt-1 text-[8px] text-[var(--color-muted)]">
+                {card.detail}
+              </span>
+            </Panel>
+          );
+        })}
+      </div>
       <Panel>
         <div className="flex items-center justify-between gap-3 border-b border-[var(--color-border)] p-4 max-[680px]:flex-col max-[680px]:items-stretch">
           <label className="flex h-9 w-[min(365px,65%)] items-center gap-2 rounded-lg border border-[var(--color-border-strong)] bg-[var(--color-surface-subtle)] px-2.5 text-[var(--color-muted)] max-[680px]:w-full">

@@ -703,11 +703,13 @@ def _signature_components(component: dict[str, Any] | None) -> dict[str, list[An
 
 
 def _signature_heading(component: dict[str, Any] | None, title: str) -> str:
-    """Match the preview's first on-screen Text heading, excluding window chrome."""
+    """Pick a page label while ignoring repeated installer branding."""
     if component is None:
         return ""
 
-    def visit(node: dict[str, Any], ancestors: tuple[str, ...] = ()) -> str:
+    candidates: list[str] = []
+
+    def visit(node: dict[str, Any], ancestors: tuple[str, ...] = ()) -> None:
         control_type = str(node.get("type") or "Unknown").casefold()
         if control_type == "text" and not any(
                 ancestor in {
@@ -721,15 +723,18 @@ def _signature_heading(component: dict[str, Any] | None, title: str) -> str:
             contains_progress = bool(re.search(r"\b\d{1,3}(?:\.\d+)?\s*%", str(label or "")))
             if (normalized and normalized != _normalized_text(title)
                     and not contains_windows_path and not contains_progress):
-                return normalized
+                candidates.append(normalized)
         for child in node.get("children", []):
             if isinstance(child, dict):
-                heading = visit(child, (*ancestors, control_type))
-                if heading:
-                    return heading
-        return ""
+                visit(child, (*ancestors, control_type))
 
-    return visit(component)
+    visit(component)
+    if not candidates:
+        return ""
+    counts: dict[str, int] = {}
+    for candidate in candidates:
+        counts[candidate] = counts.get(candidate, 0) + 1
+    return next((item for item in candidates if counts[item] == 1), candidates[0])
 
 
 def create_ui_signature(title: str, installer_identity: dict[str, Any],
@@ -988,6 +993,34 @@ def apply_interaction_action(action: dict[str, Any], control: Any) -> bool:
             control.click()
         return True
     raise GuiAutomationError("unsupported_control_action")
+
+
+def apply_mouse_fallback(action: dict[str, Any], control: Any, window: Any) -> bool:
+    """Simulate one approved button click after foregrounding its live window."""
+    if action.get("control_type") != "Button" or action.get("action") != "click":
+        raise GuiAutomationError("mouse_fallback_action_unsupported")
+
+    try:
+        if window.is_minimized():
+            window.restore()
+        window.set_focus()
+        time.sleep(0.1)
+        if not window.is_active():
+            raise GuiAutomationError("mouse_fallback_window_not_foreground")
+        if not control.is_visible():
+            raise GuiAutomationError("mouse_fallback_control_not_visible")
+        if not control.is_enabled():
+            raise GuiAutomationError("mouse_fallback_control_disabled")
+    except GuiAutomationError:
+        raise
+    except Exception as exc:
+        raise GuiAutomationError("mouse_fallback_window_activation_failed") from exc
+
+    try:
+        control.click_input()
+    except Exception as exc:
+        raise GuiAutomationError("mouse_fallback_click_failed") from exc
+    return True
 
 
 def validate_postcondition(before_signature: str, after_signature: str,

@@ -104,7 +104,7 @@ export function DashboardPage() {
         title="Hello"
         description="Here’s what’s happening across your managed labs."
         action={
-          <span className="inline-flex items-center gap-2 text-[10px] text-[var(--color-muted)]">
+          <span className="inline-flex items-center gap-2 text-[12px] text-[var(--color-muted)]">
             <span className="h-2 w-2 rounded-full bg-emerald-500 shadow-[0_0_0_3px_rgb(16_185_129/.12)]" />{" "}
             Live status events
           </span>
@@ -113,7 +113,7 @@ export function DashboardPage() {
       {(devices.isError || pending.isError || audit.isError) && (
         <QueryError error={devices.error ?? pending.error ?? audit.error} />
       )}
-      <div className="mb-4 grid grid-cols-5 gap-3 max-[980px]:grid-cols-3 max-[430px]:grid-cols-2">
+      <div className="mb-4 grid grid-cols-5 gap-3 max-[1300px]:grid-cols-3 max-[430px]:grid-cols-2">
         {cards.map((card) => {
           const Icon = card.icon;
           const loading =
@@ -230,7 +230,7 @@ export function DashboardPage() {
           <PanelTitle
             aside={
               <Link
-                className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--color-primary)]"
+                className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--color-primary)]"
                 to="/devices"
               >
                 View all <ArrowUpRight size={14} />
@@ -270,10 +270,10 @@ export function DashboardPage() {
                         <Monitor size={17} />
                       </span>
                       <div className="min-w-0 flex-1">
-                        <strong className="block truncate text-[11px] font-semibold text-[var(--color-foreground)]">
+                        <strong className="block truncate text-[12px] font-semibold text-[var(--color-foreground)]">
                           {device.assigned_name || device.hostname}
                         </strong>
-                        <span className="mt-0.5 block truncate text-[9px] text-[var(--color-muted)]">
+                        <span className="mt-0.5 block truncate text-[12px] text-[var(--color-muted)]">
                           {status?.last_seen_at
                             ? `Last seen ${new Date(status.last_seen_at).toLocaleString()}`
                             : "Never connected"}{" "}
@@ -298,7 +298,7 @@ export function DashboardPage() {
           <PanelTitle
             aside={
               <Link
-                className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--color-primary)]"
+                className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--color-primary)]"
                 to="/audit"
               >
                 View all <ArrowUpRight size={14} />
@@ -320,10 +320,10 @@ export function DashboardPage() {
                     <Activity size={15} />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <strong className="block truncate text-[10px] capitalize text-[var(--color-foreground)]">
+                    <strong className="block truncate text-[12px] capitalize text-[var(--color-foreground)]">
                       {item.action.replaceAll(".", " ")}
                     </strong>
-                    <span className="mt-0.5 block truncate text-[9px] text-[var(--color-muted)]">
+                    <span className="mt-0.5 block truncate text-[12px] text-[var(--color-muted)]">
                       {item.target_type}
                       {item.target_id ? ` · ${item.target_id.slice(0, 8)}` : ""}
                     </span>

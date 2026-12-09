@@ -121,7 +121,7 @@ function DeviceCard({
         <button
           ref={drag.handleRef}
           type="button"
-          className="grid h-7 w-3 shrink-0 cursor-grab touch-none place-items-center rounded-md border-0 bg-transparent text-[var(--color-muted)] hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-primary)] active:cursor-grabbing"
+          className="grid h-7 w-5 shrink-0 cursor-grab touch-none place-items-center rounded-md border-0 bg-transparent text-[var(--color-muted)] hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-primary)] active:cursor-grabbing"
           aria-label={`Drag ${displayName}`}
           title="Drag to move"
         >
@@ -156,7 +156,7 @@ function FloorCell({
       ref={droppable.ref}
       className={`relative flex min-h-[30px] min-w-0 flex-col justify-center rounded-lg border p-1.5 pt-5 transition ${droppable.isDropTarget ? "border-[var(--color-primary)] bg-[var(--color-primary-soft)] shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_18%,transparent)]" : device ? "border-[var(--color-border)] bg-[var(--color-surface)]" : "border-dashed border-[var(--color-border)] bg-[var(--color-surface-subtle)]"}`}
     >
-      <span className="absolute left-1.5 top-1.5 rounded bg-[var(--color-surface-subtle)] px-1 py-0.5 font-mono text-[7px] font-semibold text-[var(--color-muted)]">
+      <span className="absolute left-1.5 top-1.5 rounded  px-1 py-0.5 font-mono text-[10px] font-semibold text-[var(--color-muted)]">
         R{row + 1} · C{column + 1}
       </span>
       {device ? (
@@ -170,7 +170,7 @@ function FloorCell({
       ) : (
         <div className="flex min-h-[32px] flex-col items-center justify-center gap-1 text-[var(--color-muted)]">
           <Plus size={14} />
-          <span className="text-[8px]">
+          <span className="text-[10px]">
             {editable ? "Drop computer here" : "Empty workstation"}
           </span>
         </div>
@@ -930,10 +930,10 @@ export function RoomsPage() {
                             <LayoutGrid size={18} />
                           </span>
                           <div className="flex flex-col gap-1">
-                            <strong className="text-[11px] text-[var(--color-foreground)]">
+                            <strong className="text-[12px] text-[var(--color-foreground)]">
                               {selectedRoom.name} floor plan
                             </strong>
-                            <span className="text-[9px] text-[var(--color-muted)]">
+                            <span className="text-[10px] text-[var(--color-muted)]">
                               {draft.room.grid_rows} rows ×{" "}
                               {draft.room.grid_columns} columns
                             </span>
@@ -1087,7 +1087,7 @@ export function RoomsPage() {
                           )}
                         </div>
                       </div>
-                      <div className="flex flex-wrap gap-4 px-4 py-3 text-[8px] text-[var(--color-muted)]">
+                      <div className="flex flex-wrap gap-4 px-4 py-3 text-[12px] font-semibold text-[var(--color-muted)]">
                         <span className="flex items-center gap-1.5">
                           <i className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
                           Online

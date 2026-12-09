@@ -139,10 +139,11 @@ def _gui_signature_controls(component_tree: dict) -> dict[str, list[dict]]:
 
 def _gui_signature_heading(component_tree: dict, title: str) -> str:
     normalized_title = _normalized_cache_text(title)
+    candidates: list[str] = []
 
-    def visit(component: dict, ancestors: tuple[str, ...] = (), depth: int = 0) -> str:
+    def visit(component: dict, ancestors: tuple[str, ...] = (), depth: int = 0) -> None:
         if depth > 20:
-            return ""
+            return
         control_type = str(component.get("type") or "Unknown").casefold()
         if control_type == "text" and not any(
                 ancestor in {
@@ -156,15 +157,18 @@ def _gui_signature_heading(component_tree: dict, title: str) -> str:
             contains_progress = bool(re.search(r"\b\d{1,3}(?:\.\d+)?\s*%", str(label or "")))
             if (normalized and normalized != normalized_title and not contains_windows_path
                     and not contains_progress):
-                return normalized
+                candidates.append(normalized)
         for child in component.get("children", []):
             if isinstance(child, dict):
-                heading = visit(child, (*ancestors, control_type), depth + 1)
-                if heading:
-                    return heading
-        return ""
+                visit(child, (*ancestors, control_type), depth + 1)
 
-    return visit(component_tree)
+    visit(component_tree)
+    if not candidates:
+        return ""
+    counts: dict[str, int] = {}
+    for candidate in candidates:
+        counts[candidate] = counts.get(candidate, 0) + 1
+    return next((item for item in candidates if counts[item] == 1), candidates[0])
 
 
 def gui_ui_fingerprint(identity: dict, snapshot: dict) -> str:

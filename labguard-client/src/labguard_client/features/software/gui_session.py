@@ -23,6 +23,7 @@ from labguard_client.features.software.gui_automation import (
     GuiAutomationError,
     LaunchedInstaller,
     apply_interaction_action,
+    apply_mouse_fallback,
     capture_installer_ui,
     interactive_controls,
     launch_installer,
@@ -152,6 +153,24 @@ class _WorkerState:
         self.launched: LaunchedInstaller | None = None
         self.captured: CapturedUI | None = None
 
+    def _interaction_control(self, action: dict[str, Any]) -> Any:
+        if self.captured is None:
+            raise GuiAutomationError("interaction_precondition_mismatch")
+        control_id = action.get("control_id")
+        matching_controls = [
+            control for control in interactive_controls(
+                self.captured.snapshot.get("component_tree"))
+            if control["control_id"] == control_id
+        ]
+        if (len(matching_controls) != 1
+                or matching_controls[0]["control_type"] != action.get("control_type")
+                or matching_controls[0]["text"] != action.get("text")):
+            raise GuiAutomationError("interaction_control_ambiguous")
+        control = self.captured.controls.get(control_id)
+        if control is None:
+            raise GuiAutomationError("interaction_control_missing")
+        return control
+
     @staticmethod
     def _verified_path(path_value: Any, expected_digest: Any) -> Path:
         if not isinstance(path_value, str) or not isinstance(expected_digest, str):
@@ -225,20 +244,23 @@ class _WorkerState:
             action = params.get("action")
             if not isinstance(action, dict):
                 raise GuiAutomationError("interaction_action_invalid")
-            control_id = action.get("control_id")
-            matching_controls = [
-                control for control in interactive_controls(
-                    self.captured.snapshot.get("component_tree"))
-                if control["control_id"] == control_id
-            ]
-            if (len(matching_controls) != 1
-                    or matching_controls[0]["control_type"] != action.get("control_type")
-                    or matching_controls[0]["text"] != action.get("text")):
-                raise GuiAutomationError("interaction_control_ambiguous")
-            control = self.captured.controls.get(control_id)
-            if control is None:
-                raise GuiAutomationError("interaction_control_missing")
-            return {"changed": apply_interaction_action(action, control)}
+            return {"changed": apply_interaction_action(
+                action, self._interaction_control(action))}
+        if method == "mouse_fallback":
+            if (self.captured is None
+                    or params.get("signature") != self.captured.signature):
+                raise GuiAutomationError("interaction_precondition_mismatch")
+            action = params.get("action")
+            if not isinstance(action, dict):
+                raise GuiAutomationError("interaction_action_invalid")
+            if action.get("control_type") != "Button" or action.get("action") != "click":
+                raise GuiAutomationError("mouse_fallback_action_unsupported")
+            window = self.captured.controls.get("root")
+            if window is None:
+                raise GuiAutomationError("mouse_fallback_window_missing")
+            clicked = apply_mouse_fallback(
+                action, self._interaction_control(action), window)
+            return {"clicked": clicked}
         if method == "close":
             self.launched.close()
             return {"closed": True}
@@ -532,6 +554,12 @@ class GuiAutomationSession:
             "action": action,
             "signature": signature,
         })["changed"])
+
+    def mouse_fallback(self, action: dict[str, Any], signature: str) -> bool:
+        return bool(self._request("mouse_fallback", {
+            "action": action,
+            "signature": signature,
+        })["clicked"])
 
     def close(self) -> None:
         try:
