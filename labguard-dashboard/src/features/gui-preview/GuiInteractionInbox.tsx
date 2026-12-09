@@ -10,11 +10,11 @@ type GuiComponent = {
   name?: string;
   text?: string;
   value?: string;
+  field_label?: string;
   control_id?: string;
   automation_id?: string;
   class_name?: string;
   is_password?: boolean;
-  bounds?: { left?: number; top?: number; right?: number; bottom?: number; width?: number; height?: number } | null;
   progress?: { current?: number; minimum?: number; maximum?: number } | null;
   enabled?: boolean | string;
   visible?: boolean | string;
@@ -58,47 +58,15 @@ function isVisible(component: GuiComponent): boolean {
 }
 
 function componentLabel(component: GuiComponent): string {
-  return component.text?.trim() || component.name?.trim() || component.value?.trim() || "";
+  return component.field_label?.trim()
+    || component.text?.trim()
+    || component.name?.trim()
+    || component.value?.trim()
+    || "";
 }
 
-function compareSourcePosition(left: GuiComponent, right: GuiComponent): number {
-  const a = left.bounds;
-  const b = right.bounds;
-  if (!a || !b || typeof a.top !== "number" || typeof b.top !== "number") return 0;
-  return (a.top - b.top) || ((a.left ?? 0) - (b.left ?? 0));
-}
-
-function editFieldLabel(component: GuiComponent, entries: GuiEntry[], index: number): string {
-  const field = component.bounds;
-  if (field && typeof field.left === "number" && typeof field.top === "number") {
-    const fieldRight = field.right ?? field.left + (field.width ?? 0);
-    const fieldBottom = field.bottom ?? field.top + (field.height ?? 0);
-    const fieldCenterY = (field.top + fieldBottom) / 2;
-    const fieldCenterX = (field.left + fieldRight) / 2;
-    const candidates = entries.flatMap(({ component: candidate }) => {
-      const label = candidate.type === "Text" ? componentLabel(candidate) : "";
-      const bounds = candidate.bounds;
-      if (!label || !bounds || typeof bounds.left !== "number" || typeof bounds.top !== "number") return [];
-      const right = bounds.right ?? bounds.left + (bounds.width ?? 0);
-      const bottom = bounds.bottom ?? bounds.top + (bounds.height ?? 0);
-      const centerY = (bounds.top + bottom) / 2;
-      const centerX = (bounds.left + right) / 2;
-      const horizontalGap = field.left - right;
-      const verticalDistance = Math.abs(fieldCenterY - centerY);
-      if (horizontalGap >= -12 && horizontalGap <= 240
-        && verticalDistance <= Math.max(18, (field.height ?? 0) * 1.25)) {
-        return [{ label, score: Math.max(0, horizontalGap) + verticalDistance * 4 }];
-      }
-      const verticalGap = field.top - bottom;
-      const horizontalOverlap = Math.min(fieldRight, right) - Math.max(field.left, bounds.left);
-      if (verticalGap >= -4 && verticalGap <= 36 && horizontalOverlap > 0) {
-        return [{ label, score: 240 + Math.max(0, verticalGap) + Math.abs(fieldCenterX - centerX) }];
-      }
-      return [];
-    });
-    candidates.sort((a, b) => a.score - b.score);
-    if (candidates[0]) return candidates[0].label;
-  }
+function editFieldLabel(component: GuiComponent, index: number): string {
+  if (component.field_label?.trim()) return component.field_label.trim();
   return component.automation_id || (component.is_password === true
     ? `Password field ${index + 1}`
     : component.is_password === false
@@ -298,9 +266,7 @@ function InstallerRequestWindow({
   const description = contentTexts[1] || `Captured ${operationLabel} screen preview.`;
   const detailTexts = contentTexts.slice(2);
   const docs = visibleEntries.filter(({ component }) => component.type === "Document");
-  const edits = visibleEntries
-    .filter(({ component }) => component.type === "Edit")
-    .sort((left, right) => compareSourcePosition(left.component, right.component));
+  const edits = visibleEntries.filter(({ component }) => component.type === "Edit");
   const combos = visibleEntries.filter(({ component }) => component.type === "ComboBox");
   const listItems = visibleEntries
     .filter(({ component }) => ["ListItem", "TreeItem", "TabItem"].includes(component.type ?? ""));
@@ -382,7 +348,7 @@ function InstallerRequestWindow({
 
               {edits.map(({ component }, index) => (
                 <label className="block text-[12px] font-semibold text-[#a7b6c7]" key={`edit-${index}`}>
-                  {editFieldLabel(component, visibleEntries, index)}
+                  {editFieldLabel(component, index)}
                   <input
                     className="mt-1 block h-9 w-full rounded border border-[#40546a] bg-[#111b28] px-2.5 text-[12px] font-normal text-[#e7eef7]"
                     type={component.is_password === false ? "text" : "password"}
@@ -563,18 +529,14 @@ function InstallerRequestWindow({
         <div className="p-4 pb-0">
           <h3 className="m-0 text-[12px] font-semibold text-[#e7eef7]">Captured component tree</h3>
           <p className="mb-3 mt-1 text-[12px] leading-relaxed text-[#94a4b8]">
-            Accessibility data sent by the client. Source coordinates are shown for reference; the preview does not use them for layout.
+            Accessibility data sent by the client. Screen coordinates are omitted; protected field values stay masked.
           </p>
         </div>
         <div className="max-h-[540px] divide-y divide-[#34475b] overflow-y-auto px-4 pb-2">
           {entries.map(({ component, depth }, index) => {
             const label = componentLabel(component) || "(unnamed)";
-            const bounds = component.bounds;
-            const boundsText = bounds
-              ? `Source bounds: ${bounds.left ?? "?"}, ${bounds.top ?? "?"}, ${bounds.right ?? "?"}, ${bounds.bottom ?? "?"}`
-              : undefined;
             return (
-              <div className="flex items-start gap-2 py-2" style={{ paddingLeft: Math.min(depth, 5) * 8 }} title={boundsText} key={`${component.type}-${component.automation_id}-${index}`}>
+              <div className="flex items-start gap-2 py-2" style={{ paddingLeft: Math.min(depth, 5) * 8 }} key={`${component.type}-${component.automation_id}-${index}`}>
                 <span className="mt-0.5 shrink-0 rounded bg-[#1c4860] px-1.5 py-1 text-[12px] font-bold text-[#a9e0f4]">{component.type || "Unknown"}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block break-words text-[12px] text-[#d5dfeb]">{label}</span>
@@ -589,7 +551,6 @@ function InstallerRequestWindow({
                   {component.value && component.value !== label && (
                     <span className="block break-words text-[12px] text-[#94a4b8]">Value: {component.value}</span>
                   )}
-                  {bounds && <span className="block text-[12px] text-[#94a4b8]">Bounds: {bounds.left ?? "?"}, {bounds.top ?? "?"} · {bounds.width ?? "?"} × {bounds.height ?? "?"}</span>}
                   {component.progress && <span className="block text-[12px] text-[#94a4b8]">Progress: {component.progress.current ?? "?"} ({component.progress.minimum ?? "?"}–{component.progress.maximum ?? "?"})</span>}
                   {(component.enabled !== undefined || component.visible !== undefined) && (
                     <span className="block text-[12px] text-[#94a4b8]">Enabled: {String(component.enabled ?? "unknown")} · Visible: {String(component.visible ?? "unknown")}</span>

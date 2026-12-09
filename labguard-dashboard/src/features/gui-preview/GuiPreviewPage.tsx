@@ -33,14 +33,6 @@ type GuiComponent = {
   class_name?: string;
   visible?: boolean | string;
   enabled?: boolean | string;
-  bounds?: {
-    left?: number;
-    top?: number;
-    right?: number;
-    bottom?: number;
-    width?: number;
-    height?: number;
-  } | null;
   children?: GuiComponent[];
 };
 
@@ -534,12 +526,8 @@ export function GuiPreviewPage() {
                 <div className="max-h-[540px] divide-y divide-[var(--color-border)] overflow-y-auto px-4 pb-2">
                   {inspectorEntries.map(({ component, depth }, index) => {
                     const label = componentLabel(component) || "(unnamed)";
-                    const bounds = component.bounds;
-                    const boundsText = bounds
-                      ? `Source bounds: ${bounds.left ?? "?"}, ${bounds.top ?? "?"}, ${bounds.right ?? "?"}, ${bounds.bottom ?? "?"}`
-                      : undefined;
                     return (
-                      <div className="flex items-start gap-2 py-2" style={{ paddingLeft: Math.min(depth, 5) * 8 }} key={`${component.type}-${component.automation_id}-${index}`} title={boundsText}>
+                      <div className="flex items-start gap-2 py-2" style={{ paddingLeft: Math.min(depth, 5) * 8 }} key={`${component.type}-${component.automation_id}-${index}`}>
                         <span className="mt-0.5 shrink-0 rounded bg-[var(--color-primary-soft)] px-1.5 py-1 text-[12px] font-bold text-[var(--color-primary)]">{component.type || "Unknown"}</span>
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-[12px] text-[var(--color-foreground)]">{label}</span>

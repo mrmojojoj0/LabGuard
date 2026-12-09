@@ -861,14 +861,98 @@ class AgentClient:
         if "window_title" not in compact and isinstance(compact.get("title"), str):
             compact["window_title"] = compact["title"]
 
+        text_components: list[dict] = []
+
+        def collect_text(component):
+            if not isinstance(component, dict):
+                return
+            if str(component.get("type") or "").casefold() == "text":
+                text_components.append(component)
+            for child in component.get("children", []):
+                collect_text(child)
+
+        def normalized_label(value):
+            return " ".join(str(value or "").split()).casefold().rstrip(":").strip()
+
+        def nearest_edit_label(component):
+            field = component.get("bounds")
+            if not isinstance(field, dict):
+                return ""
+            try:
+                left = float(field["left"])
+                top = float(field["top"])
+                right = float(field.get("right", left + float(field.get("width", 0))))
+                bottom = float(field.get("bottom", top + float(field.get("height", 0))))
+                field_center_x = (left + right) / 2
+                field_center_y = (top + bottom) / 2
+                field_height = float(field.get("height", bottom - top))
+            except (KeyError, TypeError, ValueError):
+                return ""
+
+            candidates = []
+            for label_component in text_components:
+                label_text = " ".join(str(
+                    label_component.get("text") or label_component.get("name") or "").split())
+                label = normalized_label(label_text)
+                bounds = label_component.get("bounds")
+                if not label or not isinstance(bounds, dict):
+                    continue
+                try:
+                    label_left = float(bounds["left"])
+                    label_top = float(bounds["top"])
+                    label_right = float(bounds.get(
+                        "right", label_left + float(bounds.get("width", 0))))
+                    label_bottom = float(bounds.get(
+                        "bottom", label_top + float(bounds.get("height", 0))))
+                except (KeyError, TypeError, ValueError):
+                    continue
+
+                label_center_y = (label_top + label_bottom) / 2
+                vertical_distance = abs(field_center_y - label_center_y)
+                horizontal_gap = left - label_right
+                if (0 <= horizontal_gap <= 240
+                        and vertical_distance <= max(18, field_height * 1.25)):
+                    candidates.append((max(0, horizontal_gap) + vertical_distance * 4, label_text))
+                    continue
+
+                vertical_gap = top - label_bottom
+                horizontal_overlap = min(right, label_right) - max(left, label_left)
+                if -4 <= vertical_gap <= 36 and horizontal_overlap > 0:
+                    candidates.append((240 + max(0, vertical_gap)
+                                       + abs(field_center_x - (label_left + label_right) / 2), label_text))
+
+            return min(candidates, default=(0, ""), key=lambda item: item[0])[1]
+
+        collect_text(compact.get("component_tree"))
+
         def trim(component):
             if not isinstance(component, dict):
                 return
             if str(component.get("type") or "").casefold() == "edit":
-                # Never send the installer field's current value to the server.
                 component["name"] = ""
                 component["text"] = ""
-                component["value"] = ""
+                is_password = component.get("is_password")
+                label = nearest_edit_label(component)
+                if label:
+                    component["field_label"] = label
+                path_label = bool(re.fullmatch(
+                    r"(?:(?:data|install(?:ation)?|destination|target|output|working|"
+                    r"extract|database|cache|config|home) )?(?:path|directory|folder)",
+                    normalized_label(label),
+                ))
+                share_default = is_password is False or (
+                    is_password is not True and path_label
+                )
+                if share_default:
+                    # Some installer UIA providers do not expose IsPassword.
+                    # A nearby, explicit path/folder label is safe to treat as
+                    # non-password; all other unclassified edits stay private.
+                    component["is_password"] = False
+                else:
+                    component["value"] = ""
+            # Geometry is used locally above to associate labels with edits,
+            # but is not useful to the server or dashboard preview.
+            component.pop("bounds", None)
             for field, limit in (
                 ("name", 500),
                 ("text", 500),
