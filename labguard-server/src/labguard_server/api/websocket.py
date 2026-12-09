@@ -761,6 +761,16 @@ async def agent_session(websocket: WebSocket):
                         with websocket.app.state.session_factory() as db:
                             return record_gui_action_result(db, device_id, action_result)
                     result = await asyncio.to_thread(resolve_action_result)
+                    gui_interaction_logger.info(
+                        "GUI action result acknowledged device_id=%s job_id=%s request_id=%s "
+                        "fingerprint=%s success=%s expected_transition=%s accepted=%s "
+                        "validated=%s reason=%s client_error=%s",
+                        device_id, action_result.job_id,
+                        action_result.request_id or "none", action_result.fingerprint,
+                        action_result.success, action_result.expected_transition,
+                        result.get("accepted", False), result.get("validated", False),
+                        result.get("reason", "none"), action_result.error_code or "none",
+                    )
                     if result.get("accepted") and action_result.request_id is not None:
                         clear_transient_gui_decision(websocket.app, action_result.request_id)
                     if result.get("accepted") and result.get("validated"):

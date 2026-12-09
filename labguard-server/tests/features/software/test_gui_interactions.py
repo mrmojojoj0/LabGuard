@@ -15,6 +15,7 @@ from labguard_server.features.software.gui_interactions import (
     _valid_cached_response,
     _validate_decision,
     gui_log_json,
+    gui_ui_fingerprint,
 )
 
 
@@ -67,6 +68,45 @@ def _decision(actions, *, expected_transition=True):
         expected_transition=expected_transition,
         status="approved",
     )
+
+
+def test_gui_ui_fingerprint_ignores_automation_ids_but_uses_labels():
+    identity = {
+        "operation": "INSTALL",
+        "package_id": "installer-package",
+        "sha256": "a" * 64,
+    }
+
+    def snapshot(button_id, checkbox_id, button_label="Next"):
+        return {
+            "title": "Setup",
+            "component_tree": {
+                "type": "Window",
+                "name": "Setup",
+                "children": [
+                    {
+                        "type": "Button",
+                        "text": button_label,
+                        "automation_id": button_id,
+                        "children": [],
+                    },
+                    {
+                        "type": "CheckBox",
+                        "text": "Desktop shortcut",
+                        "automation_id": checkbox_id,
+                        "children": [],
+                    },
+                ],
+            },
+        }
+
+    first = gui_ui_fingerprint(identity, snapshot("next-1", "shortcut-1"))
+    changed_ids = gui_ui_fingerprint(identity, snapshot("next-2", "shortcut-2"))
+    changed_label = gui_ui_fingerprint(
+        identity, snapshot("next-1", "shortcut-1", button_label="Install"))
+
+    assert first == changed_ids
+    assert first != changed_label
 
 
 def test_gui_log_json_preserves_edit_and_typed_values():
