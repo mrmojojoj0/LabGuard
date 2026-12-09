@@ -133,7 +133,8 @@ describe("GUI interaction inbox", () => {
               type: "Edit",
               automation_id: "Username",
               is_password: false,
-              value: "captured-username",
+              text: "captured-username",
+              value: "",
               enabled: true,
             },
             {

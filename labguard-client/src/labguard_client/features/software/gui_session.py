@@ -244,9 +244,13 @@ class _WorkerState:
             action = params.get("action")
             if not isinstance(action, dict):
                 raise GuiAutomationError("interaction_action_invalid")
+            password_field = params.get("password_field", False)
+            if type(password_field) is not bool:
+                raise GuiAutomationError("interaction_action_invalid")
             window = self.captured.controls.get("root")
             return {"changed": apply_interaction_action(
-                action, self._interaction_control(action), window)}
+                action, self._interaction_control(action), window,
+                password_field=password_field)}
         if method == "mouse_fallback":
             if (self.captured is None
                     or params.get("signature") != self.captured.signature):
@@ -550,10 +554,12 @@ class GuiAutomationSession:
         })
         return CapturedUI(payload["snapshot"], {}, payload["signature"])
 
-    def apply(self, action: dict[str, Any], signature: str) -> bool:
+    def apply(self, action: dict[str, Any], signature: str, *,
+              password_field: bool = False) -> bool:
         return bool(self._request("apply", {
             "action": action,
             "signature": signature,
+            "password_field": password_field,
         })["changed"])
 
     def mouse_fallback(self, action: dict[str, Any], signature: str) -> bool:

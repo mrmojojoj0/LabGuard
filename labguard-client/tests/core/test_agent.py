@@ -13,8 +13,11 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 sys.path.insert(0, str(Path(__file__).parents[2] / "src"))
 from labguard_client.agent import (
     AgentClient,
+    _is_password_edit,
+    _remember_edit_value,
     _remap_pending_actions,
     _remap_pending_control_id,
+    _restore_known_edit_values,
 )
 from labguard_client.core.identity import DeviceIdentity
 from labguard_client.features.software.gui_automation import create_ui_signature
@@ -128,6 +131,60 @@ def test_remap_pending_button_after_dynamic_text_changes_and_tree_shifts():
         {2: "root/2", 3: "root/3"},
     )
     assert [action["control_id"] for action in pending_actions] == ["root/3", "root/4"]
+
+
+def test_password_edit_is_identified_from_its_adjacent_label():
+    snapshot = {
+        "component_tree": {
+            "type": "Window",
+            "children": [
+                {"type": "Text", "text": "Password"},
+                {"type": "Edit", "control_id": "root/1"},
+                {"type": "Text", "text": "Retype password"},
+                {"type": "Edit", "control_id": "root/3"},
+                {"type": "Text", "text": "Installation directory"},
+                {"type": "Edit", "control_id": "root/5"},
+            ],
+        },
+    }
+
+    assert _is_password_edit(snapshot, "root/1")
+    assert _is_password_edit(snapshot, "root/3")
+    assert not _is_password_edit(snapshot, "root/5")
+
+
+def test_known_edit_value_is_restored_by_label_when_capture_cannot_read_password():
+    original = {
+        "component_tree": {
+            "type": "Window",
+            "children": [
+                {"type": "Text", "text": "Password"},
+                {"type": "Edit", "control_id": "root/1", "value": "", "text": ""},
+                {"type": "Text", "text": "Retype password"},
+                {"type": "Edit", "control_id": "root/3", "value": "", "text": ""},
+            ],
+        },
+    }
+    recaptured = {
+        "component_tree": {
+            "type": "Window",
+            "children": [
+                {"type": "Text", "text": "Password"},
+                {"type": "Edit", "control_id": "root/2", "value": "", "text": ""},
+                {"type": "Text", "text": "Retype password"},
+                {"type": "Edit", "control_id": "root/4", "value": "", "text": ""},
+            ],
+        },
+    }
+    known_values = {}
+    _remember_edit_value(known_values, original, "root/1", "first-password")
+    _remember_edit_value(known_values, original, "root/3", "second-password")
+
+    _restore_known_edit_values(known_values, recaptured)
+
+    edits = recaptured["component_tree"]["children"]
+    assert edits[1]["value"] == "first-password"
+    assert edits[3]["value"] == "second-password"
 
 
 def test_identity_persists_key_and_sequence_with_dpapi_adapter(tmp_path, monkeypatch):

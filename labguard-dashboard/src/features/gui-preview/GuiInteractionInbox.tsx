@@ -86,6 +86,11 @@ function editFieldLabel(
   return component.automation_id || `Text field ${index + 1}`;
 }
 
+function editFieldValue(component: GuiComponent): string {
+  if (component.value != null && component.value !== "") return component.value;
+  return component.text ?? "";
+}
+
 function windowActionFor(label: string): GuiControl["window_action"] {
   const normalized = label.trim().toLowerCase();
   if (/\bminimi[sz]e\b/.test(normalized)) return "minimize";
@@ -373,7 +378,7 @@ function InstallerRequestWindow({
                       type="text"
                       value={choice?.action === "set_text"
                         ? choice.text_value
-                        : component.value ?? ""}
+                        : editFieldValue(component)}
                       maxLength={2048}
                       autoComplete="off"
                       spellCheck={false}

@@ -28,6 +28,34 @@ def test_edit_capture_includes_values_regardless_of_password_metadata():
         assert "is_password" not in record
 
 
+def test_edit_capture_does_not_substitute_accessible_name_for_empty_value():
+    from types import SimpleNamespace
+
+    class EditControl:
+        element_info = SimpleNamespace(control_type="Edit", name="Password")
+
+        def window_text(self):
+            return ""
+
+        def get_value(self):
+            return ""
+
+        def rectangle(self):
+            raise RuntimeError("no bounds")
+
+        def is_visible(self):
+            return True
+
+        def is_enabled(self):
+            return True
+
+    record = gui._component_record(EditControl(), "root/1")
+
+    assert record["name"] == "Password"
+    assert record["text"] == ""
+    assert record["value"] == ""
+
+
 def test_keyboard_fallback_focuses_and_verifies_consecutive_text_fields(monkeypatch):
     import sys
     from types import SimpleNamespace
@@ -183,6 +211,66 @@ def test_password_fields_use_keyboard_when_programmatic_writes_are_unverifiable(
     assert first.value == "first-password"
     assert second.value == "second-password"
     assert calls == {"set_value": 0, "send_message": 0}
+
+
+def test_password_label_allows_unreadable_password_value_after_keyboard_input(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    keyboard_state = SimpleNamespace(active=None)
+
+    class Keyboard:
+        @staticmethod
+        def send_keys(keys, **_kwargs):
+            if keys == "^a":
+                keyboard_state.active.value = ""
+
+        @staticmethod
+        def KeyAction(character):
+            class Action:
+                def run(self):
+                    keyboard_state.active.value += character
+
+            return Action()
+
+    monkeypatch.setitem(sys.modules, "pywinauto", SimpleNamespace(keyboard=Keyboard))
+    monkeypatch.setitem(sys.modules, "win32con", SimpleNamespace(
+        GWL_STYLE=-16, ES_PASSWORD=0x20, WM_SETTEXT=12,
+    ))
+    monkeypatch.setitem(sys.modules, "win32gui", SimpleNamespace(
+        GetClassName=lambda _handle: "Edit",
+        GetWindowLong=lambda _handle, _index: 0,
+        IsWindow=lambda _handle: True,
+        SendMessage=lambda *_args: False,
+    ))
+
+    class PasswordEdit:
+        element_info = SimpleNamespace(is_password=False)
+        handle = 123
+        iface_value = SimpleNamespace(CurrentValue="")
+
+        def __init__(self):
+            self.value = ""
+
+        def is_enabled(self):
+            return True
+
+        def get_value(self):
+            return ""
+
+        def set_focus(self):
+            keyboard_state.active = self
+
+        def has_keyboard_focus(self):
+            return keyboard_state.active is self
+
+    control = PasswordEdit()
+    assert gui.apply_interaction_action({
+        "action": "set_text",
+        "control_type": "Edit",
+        "text_value": "password-value",
+    }, control, password_field=True)
+    assert control.value == "password-value"
 
 
 def _snapshot(checkbox_state="unchecked", button_enabled=True):

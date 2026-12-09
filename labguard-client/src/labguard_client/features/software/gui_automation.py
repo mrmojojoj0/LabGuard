@@ -652,7 +652,7 @@ def _component_record(control: Any, control_id: str) -> dict[str, Any]:
     except Exception:
         text = ""
     name = _element_info(control, "name", "") or ""
-    if not text:
+    if not text and control_type.casefold() != "edit":
         text = name
     value = _call_or_value(control, "get_value")
     # Some installer controls expose an empty string through pywinauto's
@@ -1082,7 +1082,8 @@ def _set_edit_text_via_keyboard(control: Any, window: Any, text_value: str) -> N
 
 
 def apply_interaction_action(action: dict[str, Any], control: Any,
-                             window: Any = None) -> bool:
+                             window: Any = None, *,
+                             password_field: bool = False) -> bool:
     """Apply one validated action; return whether a UI mutation was performed."""
     action_name = action["action"]
     if action_name == "none":
@@ -1158,7 +1159,7 @@ def apply_interaction_action(action: dict[str, Any], control: Any,
         if (not isinstance(text_value, str) or len(text_value) > 2048
                 or "\x00" in text_value):
             raise GuiAutomationError("invalid_edit_text")
-        password_state = _password_state(control)
+        password_state = _password_state(control) or password_field
         errors: list[Exception] = []
 
         try:

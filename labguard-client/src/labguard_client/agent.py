@@ -119,6 +119,72 @@ def _remap_pending_actions(original_snapshot: dict, current_snapshot: dict,
         raise GuiAutomationError("interaction_sequence_interrupted")
 
 
+def _edit_field_entries(snapshot: dict) -> list[tuple[dict, tuple[str, int] | None]]:
+    entries: list[tuple[dict, tuple[str, int] | None]] = []
+    label_counts: dict[str, int] = {}
+
+    def visit(component: dict) -> None:
+        children = component.get("children", [])
+        if not isinstance(children, list):
+            return
+        for index, child in enumerate(children):
+            if not isinstance(child, dict):
+                continue
+            if str(child.get("type") or "").casefold() == "edit":
+                label = str(child.get("field_label") or "").strip()
+                if not label:
+                    for sibling in reversed(children[:index]):
+                        if not isinstance(sibling, dict) or sibling.get("visible") is False:
+                            continue
+                        sibling_type = str(sibling.get("type") or "").casefold()
+                        if sibling_type == "text":
+                            label = str(
+                                sibling.get("text") or sibling.get("name") or ""
+                            ).strip()
+                            if label:
+                                break
+                        if sibling_type in {"edit", "button", "checkbox", "radiobutton"}:
+                            break
+                key = None
+                if label:
+                    normalized = " ".join(label.split()).casefold().rstrip(":")
+                    occurrence = label_counts.get(normalized, 0)
+                    label_counts[normalized] = occurrence + 1
+                    key = (normalized, occurrence)
+                entries.append((child, key))
+            visit(child)
+
+    tree = snapshot.get("component_tree")
+    if isinstance(tree, dict):
+        visit(tree)
+    return entries
+
+
+def _is_password_edit(snapshot: dict, control_id: str) -> bool:
+    for component, key in _edit_field_entries(snapshot):
+        if component.get("control_id") == control_id:
+            return bool(key and re.search(
+                r"\b(?:password|passphrase)\b", key[0], re.I))
+    return False
+
+
+def _remember_edit_value(known_values: dict[tuple[str, int], str],
+                         snapshot: dict, control_id: str, value: str) -> None:
+    for component, key in _edit_field_entries(snapshot):
+        if component.get("control_id") == control_id:
+            if key is not None:
+                known_values[key] = value
+            return
+
+
+def _restore_known_edit_values(known_values: dict[tuple[str, int], str],
+                               snapshot: dict) -> None:
+    for component, key in _edit_field_entries(snapshot):
+        if (key is not None and key in known_values and not component.get("value")
+                and not component.get("text")):
+            component["value"] = known_values[key]
+
+
 class AgentClient:
     def __init__(self, server_url: str, identity: DeviceIdentity, *, agent_version: str = "0.1.0",
                  heartbeat_interval: float = 10.0, telemetry_interval_seconds: float = 10.0,
@@ -1157,6 +1223,7 @@ class AgentClient:
             })
         session_id = str(uuid4())
         session_cache: dict[str, dict] = {}
+        known_edit_values: dict[tuple[str, int], str] = {}
         handled_signatures: set[str] = set()
         ignored_signatures: set[str] = set()
         capture_number = 0
@@ -1211,7 +1278,11 @@ class AgentClient:
         async def capture(executor, gui_session: GuiAutomationSession,
                           process_id: int, tracked):
             try:
-                return await ui_call(executor, gui_session.capture, process_id, tracked)
+                captured = await ui_call(
+                    executor, gui_session.capture, process_id, tracked)
+                if captured is not None:
+                    _restore_known_edit_values(known_edit_values, captured.snapshot)
+                return captured
             except GuiAutomationError as exc:
                 if str(exc) == "installer_window_not_found":
                     return None
@@ -1489,7 +1560,20 @@ class AgentClient:
                         )
                     try:
                         changed = await ui_call(
-                            executor, gui_session.apply, action, current.signature)
+                            executor, gui_session.apply, action, current.signature,
+                            password_field=(
+                                action["control_type"] == "Edit"
+                                and _is_password_edit(
+                                    current.snapshot, action["control_id"])
+                            ),
+                        )
+                        if action["control_type"] == "Edit":
+                            text_value = action.get("text_value")
+                            if isinstance(text_value, str):
+                                _remember_edit_value(
+                                    known_edit_values, current.snapshot,
+                                    action["control_id"], text_value,
+                                )
                     except GuiAutomationError as exc:
                         logger.warning(
                             "GUI interaction action failed sequence=%s type=%s control=%s error=%s",
