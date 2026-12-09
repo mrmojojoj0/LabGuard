@@ -1,6 +1,9 @@
 from contextlib import asynccontextmanager
 import asyncio
 import logging
+from logging.handlers import RotatingFileHandler
+import os
+from pathlib import Path
 from uuid import uuid4
 
 from fastapi import FastAPI, Request
@@ -24,12 +27,49 @@ from labguard_server.features.cameras.monitoring import camera_evidence_retentio
 from labguard_server.features.files.uploads import file_upload_retention_monitor
 
 
+def _configure_gui_interaction_file_logging() -> Path:
+    configured_directory = os.getenv("LABGUARD_LOG_DIR")
+    log_directory = (
+        Path(configured_directory).expanduser()
+        if configured_directory
+        else Path(__file__).resolve().parents[2] / "logs"
+    ).resolve()
+    log_directory.mkdir(parents=True, exist_ok=True)
+    log_path = log_directory / "gui-interactions.log"
+
+    logger = logging.getLogger("labguard_server.gui_interactions")
+    handler = next((item for item in logger.handlers
+                    if getattr(item, "_labguard_gui_interaction_file", False)
+                    and Path(item.baseFilename).resolve() == log_path), None)
+    if handler is None:
+        for item in tuple(logger.handlers):
+            if getattr(item, "_labguard_gui_interaction_file", False):
+                logger.removeHandler(item)
+                item.close()
+        handler = RotatingFileHandler(
+            log_path,
+            maxBytes=10 * 1024 * 1024,
+            backupCount=5,
+            encoding="utf-8",
+        )
+        handler._labguard_gui_interaction_file = True
+        handler.setLevel(logging.INFO)
+        handler.setFormatter(logging.Formatter(
+            "%(asctime)s %(levelname)s %(name)s %(message)s"))
+        logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+    logger.info("GUI interaction file logging enabled path=%s", log_path)
+    return log_path
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         settings.validate()
+        _configure_gui_interaction_file_logging()
         engine, factory = make_session_factory(settings.database_url)
         with engine.connect() as connection:
             connection.execute(text("SELECT 1"))

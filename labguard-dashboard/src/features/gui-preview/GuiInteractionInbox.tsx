@@ -388,7 +388,7 @@ function InstallerRequestWindow({
                     type={component.is_password === false ? "text" : "password"}
                     value={component.control_id && selected[component.control_id]?.action === "set_text"
                       ? selected[component.control_id]?.text_value ?? ""
-                      : ""}
+                      : component.is_password === false ? component.value ?? "" : ""}
                     maxLength={2048}
                     autoComplete={component.is_password === false ? "off" : "new-password"}
                     spellCheck={false}

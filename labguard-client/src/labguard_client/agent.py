@@ -1262,30 +1262,54 @@ class AgentClient:
                         and not response["expected_transition"]):
                     raise GuiAutomationError("button_transition_precondition_required")
 
-                # Keep the server payload in captured order for validation, but
-                # perform state selections before the potentially page-changing click.
+                # Keep the server payload in captured order for validation. Apply
+                # text fields together against the same captured controls: editing
+                # one field can rebuild the accessibility tree and invalidate the
+                # path-based selectors for later fields on the same page.
                 button_clicks = [
                     item for item in actionable
                     if item["control_type"] == "Button" and item["action"] == "click"
                 ]
                 if len(button_clicks) > 1:
                     raise GuiAutomationError("multiple_button_clicks_unsupported")
-                execution_actions = [
+                text_actions = [
                     item for item in actionable
-                    if not (item["control_type"] == "Button" and item["action"] == "click")
-                ] + button_clicks
+                    if item["control_type"] == "Edit" and item["action"] == "set_text"
+                ]
+                state_actions = [
+                    item for item in actionable
+                    if item["control_type"] not in {"Edit", "Button"}
+                ]
+                execution_actions = text_actions + state_actions + button_clicks
 
                 await transition(AutomationState.EXECUTING_INTERACTIONS, f"source={source}")
                 current = captured
                 for index, action in enumerate(execution_actions):
                     action_signature = current.signature
-                    changed = await ui_call(
-                        executor, gui_session.apply, action, current.signature)
+                    if action["control_type"] == "Edit":
+                        logger.info(
+                            "Applying GUI text field action sequence=%s control=%s",
+                            action.get("sequence", index + 1), action.get("control_id"),
+                        )
+                    try:
+                        changed = await ui_call(
+                            executor, gui_session.apply, action, current.signature)
+                    except GuiAutomationError as exc:
+                        logger.warning(
+                            "GUI interaction action failed sequence=%s type=%s control=%s error=%s",
+                            action.get("sequence", index + 1), action.get("control_type"),
+                            action.get("control_id"), str(exc),
+                        )
+                        raise
                     if action["control_type"] == "Button":
                         last_button_text = str(action.get("text") or "")
                     if not changed:
                         continue
                     await asyncio.sleep(CLICK_ACTION_DELAY)
+                    if (action["control_type"] == "Edit"
+                            and index + 1 < len(execution_actions)
+                            and execution_actions[index + 1]["control_type"] == "Edit"):
+                        continue
                     current = await capture(
                         executor, gui_session, process_id, activity.processes)
                     if (action["control_type"] == "Button"

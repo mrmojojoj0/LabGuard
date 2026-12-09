@@ -29,7 +29,7 @@ from labguard_server.core.schemas import (
 )
 
 REQUEST_TTL = timedelta(minutes=10)
-logger = logging.getLogger("labguard_server.software.gui_interactions")
+logger = logging.getLogger("labguard_server.gui_interactions")
 _INTERACTIVE_TYPES = {"button", "checkbox", "radiobutton", "edit"}
 _INSTALLER_IDENTITY_KEYS = (
     "operation", "package_id", "display_name", "publisher", "version",
@@ -40,24 +40,28 @@ _CACHE_VERSION_RE = re.compile(r"\b(?:v)?\d+(?:\.\d+){1,3}(?:[-+][a-z0-9.-]+)?\b
 _CACHE_DATE_RE = re.compile(r"\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b")
 
 
-def gui_log_safe_content(value: object) -> object:
+def _gui_log_safe_content(value: object, *, inside_edit: bool = False) -> object:
     """Copy a GUI payload into a log-safe form without typed input values."""
     if isinstance(value, dict):
-        is_edit = str(value.get("type") or "").casefold() == "edit"
+        inside_edit = inside_edit or str(value.get("type") or "").casefold() == "edit"
         safe: dict[str, object] = {}
         for key, item in value.items():
             if key == "text_value":
                 safe[key] = "<redacted>"
-            elif is_edit and key in {"name", "text", "value"}:
+            elif inside_edit and key in {"name", "text", "value"}:
                 safe[key] = "<redacted>"
             else:
-                safe[key] = gui_log_safe_content(item)
+                safe[key] = _gui_log_safe_content(item, inside_edit=inside_edit)
         return safe
     if isinstance(value, list):
-        return [gui_log_safe_content(item) for item in value]
+        return [_gui_log_safe_content(item, inside_edit=inside_edit) for item in value]
     if isinstance(value, tuple):
-        return [gui_log_safe_content(item) for item in value]
+        return [_gui_log_safe_content(item, inside_edit=inside_edit) for item in value]
     return value
+
+
+def gui_log_safe_content(value: object) -> object:
+    return _gui_log_safe_content(value)
 
 
 def gui_log_json(value: object) -> str:
