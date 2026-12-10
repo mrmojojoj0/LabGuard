@@ -235,6 +235,7 @@ export function DeviceProcesses({ deviceId, totalMemoryBytes }: { deviceId: stri
           const memoryValues = group.processes.map((process) => process.memory_bytes).filter((value): value is number => value !== null);
           const users = [...new Set(group.processes.map((process) => process.username).filter((value): value is string => Boolean(value)))];
           const paths = [...new Set(group.processes.map((process) => process.executable_path).filter((value): value is string => Boolean(value)))];
+          const killableProcesses = group.processes.filter((process) => process.created_at_us !== null && process.pid !== 0 && process.pid !== 4);
           const totalCpu = cpuValues.reduce((total, value) => total + value, 0);
           const totalMemory = memoryValues.reduce((total, value) => total + value, 0);
           return [
@@ -263,7 +264,10 @@ export function DeviceProcesses({ deviceId, totalMemoryBytes }: { deviceId: stri
             <td className="max-w-[320px] truncate p-2 font-mono" title={paths.length === 1 ? paths[0] : paths.length > 1 ? `${paths.length} executable paths` : ""}>
               {paths.length === 1 ? paths[0] : paths.length > 1 ? `${paths.length} executable paths` : "—"}
             </td>
-            <td className="p-2">{group.processes.length > 1 && <Button disabled={actionBusy} onClick={() => runGroupKill(group.processes)}>Force kill all</Button>}</td>
+            <td className="p-2">
+              {killableProcesses.length === 1 && !expanded && <Button disabled={actionBusy} onClick={() => runAction("KILL", killableProcesses[0])}>Force Kill</Button>}
+              {killableProcesses.length > 1 && <Button disabled={actionBusy} onClick={() => runGroupKill(killableProcesses)}>Force kill all</Button>}
+            </td>
           </tr>] : []),
           ...(groupSimilar && !expandedGroups.has(group.key) ? [] : group.processes).map((process) => <tr key={`${process.pid}:${process.created_at_us ?? "unknown"}`} className="border-b border-[var(--color-border)]">
           <td className="p-2 font-mono">{process.pid}</td>

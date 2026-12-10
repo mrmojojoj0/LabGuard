@@ -218,8 +218,6 @@ def gui_ui_fingerprint(identity: dict, snapshot: dict, *, log_context: dict | No
 def _compatible_cached_action(
         db: Session, observation: GuiObservationIn, context: dict) -> dict | None:
     identity = context.get("installer_identity", {})
-    if isinstance(identity, dict) and identity.get("operation") == "UNINSTALL":
-        return None
     digest = identity.get("sha256") if isinstance(identity, dict) else None
     if not digest:
         return None
@@ -532,7 +530,7 @@ def handle_observation(db: Session, device_id: UUID,
         "ui_signature": fingerprint,
         "installer_identity": identity,
     }
-    if job.action == "INSTALL" and observation.reason == "unfamiliar_ui":
+    if observation.reason == "unfamiliar_ui":
         knowledge = db.scalar(select(GuiActionKnowledge).where(
             GuiActionKnowledge.fingerprint == fingerprint,
         ).with_for_update())
@@ -827,12 +825,12 @@ def record_action_result(db: Session, device_id: UUID,
             request.status = "VALIDATED" if result.success else "FAILED"
             request.validated_at = now_utc() if result.success else None
     if result.success:
-        if request is not None and job.action == "INSTALL":
+        if request is not None:
             _save_validated_knowledge(db, request, decision)
-        elif knowledge is not None and job.action == "INSTALL":
+        elif knowledge is not None:
             knowledge.success_count += 1
             knowledge.last_used_at = now_utc()
-    elif knowledge is not None and job.action == "INSTALL":
+    elif knowledge is not None:
         knowledge.failure_count += 1
         knowledge.validation_status = "INVALID"
     db.commit()

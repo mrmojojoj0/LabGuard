@@ -58,6 +58,30 @@ from labguard_client.features.files.delivery import receive_file_delivery
 from labguard_client.features.network.events import WfpEventReader
 
 
+def _uninstaller_command_for_log(executable: str, arguments: tuple[str, ...]) -> str:
+    secret_names = r"(?:password|passwd|token|secret|api[_-]?key|client[_-]?secret)"
+    secret_key = re.compile(rf"^(?:--?|/)?{secret_names}$", re.IGNORECASE)
+    assignment = re.compile(rf"^((?:--?|/)?{secret_names})([=:]).*$", re.IGNORECASE)
+    command_parts = [str(executable)]
+    redact_next = False
+    for argument in arguments:
+        value = str(argument)
+        if redact_next:
+            command_parts.append("[redacted]")
+            redact_next = False
+            continue
+        assigned_secret = assignment.match(value)
+        if assigned_secret:
+            command_parts.append(f"{assigned_secret.group(1)}{assigned_secret.group(2)}[redacted]")
+        else:
+            command_parts.append(value)
+            redact_next = bool(secret_key.fullmatch(value))
+    command = subprocess.list2cmdline(command_parts)
+    command = re.sub(r"(?i)(https?://)[^/@\s:]+:[^/@\s]+@", r"\1[redacted]@", command)
+    command = "".join(char if char.isprintable() else " " for char in command)
+    return command[:1000]
+
+
 def _remap_pending_control_id(original_snapshot: dict, current_snapshot: dict,
                               control_id: str) -> str:
     original_controls = interactive_controls(original_snapshot.get("component_tree"))
@@ -1245,6 +1269,11 @@ class AgentClient:
                 "executable": registered.executable,
                 "arguments": list(registered.arguments),
             }
+            logger.info(
+                "Resolved registry uninstall string job_id=%s type=%s command=%s",
+                offer.job_id, registered.kind,
+                _uninstaller_command_for_log(registered.executable, registered.arguments),
+            )
             identity.update({
                 "entry_key": target["entry_key"],
                 "display_name": target["name"],
@@ -1820,8 +1849,7 @@ class AgentClient:
                     source = ""
                     request_id = None
                     fingerprint = None
-                    if (offer.action == "INSTALL" and not force_human
-                            and captured.signature not in handled_signatures):
+                    if (not force_human and captured.signature not in handled_signatures):
                         for candidate_source, cache in (
                             ("SESSION", session_cache),
                         ):
@@ -2041,14 +2069,31 @@ class AgentClient:
                 await asyncio.gather(gui_operation, return_exceptions=True)
                 raise
             except GuiAutomationError as exc:
-                code = str(exc)[:64].lower()
+                raw_code = str(exc)[:128].lower()
+                validation_detail = None
+                if raw_code.startswith("registered_uninstaller_invalid:"):
+                    code, validation_detail = raw_code.split(":", 1)
+                    if not re.fullmatch(r"[a-z0-9_:-]{1,48}", validation_detail):
+                        validation_detail = None
+                else:
+                    code = raw_code[:64]
                 if not re.fullmatch(r"[a-z0-9_:-]+", code):
                     code = "gui_automation_error"
-                logger.warning("GUI software job stopped operation=%s reason=%s", offer.action, code)
+                logger.warning(
+                    "GUI software job stopped job_id=%s operation=%s source=%s reason=%s validation_detail=%s",
+                    offer.job_id, offer.action, offer.source, code, validation_detail or "none")
                 final = {
                     "status": "FAILED",
                     "result_code": code,
-                    "result_summary": "The GUI operation stopped without repeating an uncertain action.",
+                    "result_summary": (
+                        (
+                            f"The registered uninstall command failed local validation before launch "
+                            f"(reason: {validation_detail})."
+                            if validation_detail
+                            else "The registered uninstall command failed local validation before launch."
+                        ) if code == "registered_uninstaller_invalid"
+                        else "The GUI operation stopped without repeating an uncertain action."
+                    ),
                     "error_message": code,
                 }
             except Exception as exc:
@@ -2178,7 +2223,17 @@ class AgentClient:
             result_code, error = "operation_cancelled", "Package operation was cancelled."
             state = "FAILED"
         elif result.returncode != 0:
-            result_code, error = f"package_manager_exit_{result.returncode}", "Package manager reported failure."
+            result_code = f"package_manager_exit_{result.returncode}"
+            if offer.action == "UNINSTALL":
+                command_name = "Registered silent uninstaller" if offer.source == "REGISTRY_SILENT" else "WinGet"
+                error = f"{command_name} exited with code {result.returncode}."
+                logger.warning(
+                    "Software uninstall command failed job_id=%s manager=%s source=%s exit_code=%d output=%s",
+                    offer.job_id, offer.package_manager, offer.source, result.returncode,
+                    (result.output or "<no output>")[:1000],
+                )
+            else:
+                error = "Package manager reported failure."
             state = "FAILED"
         elif not report_ok:
             result_code, error = "inventory_report_failed", "Operation completed but refreshed inventory was not accepted by the server."
@@ -2190,8 +2245,15 @@ class AgentClient:
             result_code, error, state = "verified_success", None, "SUCCEEDED"
         else:
             result_code, error, state = "inventory_verification_failed", "Package manager exited successfully, but the refreshed inventory did not confirm the requested result.", "FAILED"
+        if result.output:
+            result_summary = result.output
+        elif offer.action == "UNINSTALL" and result_code.startswith("package_manager_exit_"):
+            command_name = "Registered silent uninstaller" if offer.source == "REGISTRY_SILENT" else "WinGet"
+            result_summary = f"{command_name} exited with code {result.returncode}; it returned no diagnostic output."
+        else:
+            result_summary = "Package manager operation finished."
         final = {"status": state, "result_code": result_code,
-                 "result_summary": result.output or "Package manager operation finished.",
+                 "result_summary": result_summary,
                  "error_message": error}
         jobs[offer.job_id] = final
         self._save_job_journal(jobs)

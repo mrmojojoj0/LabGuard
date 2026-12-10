@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -176,25 +177,42 @@ def launch_uninstaller(executable: Path, arguments: tuple[str, ...]) -> Launched
             or executable.name.casefold() in {
                 "cmd.exe", "powershell.exe", "pwsh.exe", "wscript.exe", "cscript.exe",
                 "mshta.exe", "rundll32.exe", "regsvr32.exe", "bash.exe", "sh.exe",
-                "python.exe", "pythonw.exe", "msiexec.exe",
+                "python.exe", "pythonw.exe",
             }
             or len(arguments) > 64
             or any(not isinstance(value, str) or len(value) > 1024
                    or any(char in value for char in ("\x00", "\r", "\n"))
-                   for value in arguments)):
-        raise GuiAutomationError("registered_uninstaller_invalid")
+                   for value in arguments)
+            or (executable.name.casefold() == "msiexec.exe"
+                and not _is_supported_msi_uninstall(arguments))):
+        reason = (
+            "msiexec_arguments" if executable.name.casefold() == "msiexec.exe"
+            else "executable_or_arguments"
+        )
+        logging.getLogger("labguard_client").warning(
+            "Registered uninstaller validation rejected reason=%s", reason)
+        raise GuiAutomationError(f"registered_uninstaller_invalid:{reason}")
     try:
         if executable.is_symlink():
             raise GuiAutomationError("registered_uninstaller_unavailable")
         resolved = executable.resolve(strict=True)
         if not resolved.is_file():
             raise GuiAutomationError("registered_uninstaller_unavailable")
+        if resolved.name.casefold() == "msiexec.exe":
+            system_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+            expected_msiexec = (
+                system_root / "System32" / "msiexec.exe"
+            ).resolve(strict=True)
+            if os.path.normcase(str(resolved)) != os.path.normcase(str(expected_msiexec)):
+                raise GuiAutomationError("registered_uninstaller_unsupported")
         nsis_arguments = [index for index, value in enumerate(arguments)
                           if value.casefold().startswith("_?=")]
         if nsis_arguments:
             if (len(nsis_arguments) != 1 or nsis_arguments[0] != len(arguments) - 1
                     or '"' in arguments[-1]):
-                raise GuiAutomationError("registered_uninstaller_invalid")
+                logging.getLogger("labguard_client").warning(
+                    "Registered uninstaller validation rejected reason=nsis_argument_format")
+                raise GuiAutomationError("registered_uninstaller_invalid:nsis_argument_format")
             parameters = _uninstaller_parameter_string(arguments)
             # NSIS requires _?= to be the final raw command-line text with no
             # quotes, including when the install directory contains spaces.
@@ -221,6 +239,18 @@ def launch_uninstaller(executable: Path, arguments: tuple[str, ...]) -> Launched
     return LaunchedInstaller(process.pid, process)
 
 
+def _is_supported_msi_uninstall(arguments: tuple[str, ...]) -> bool:
+    return (
+        len(arguments) == 2
+        and all(isinstance(value, str) for value in arguments)
+        and arguments[0].casefold() == "/x"
+        and re.fullmatch(
+            r"\{[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\}",
+            arguments[1], re.I,
+        ) is not None
+    )
+
+
 def _uninstaller_parameter_string(arguments: tuple[str, ...]) -> str:
     """Format arguments while keeping NSIS's final _?= path unquoted."""
     nsis_arguments = [index for index, value in enumerate(arguments)
@@ -229,7 +259,9 @@ def _uninstaller_parameter_string(arguments: tuple[str, ...]) -> str:
         return subprocess.list2cmdline(list(arguments))
     if (len(nsis_arguments) != 1 or nsis_arguments[0] != len(arguments) - 1
             or '"' in arguments[-1]):
-        raise GuiAutomationError("registered_uninstaller_invalid")
+        logging.getLogger("labguard_client").warning(
+            "Registered uninstaller validation rejected reason=nsis_argument_format")
+        raise GuiAutomationError("registered_uninstaller_invalid:nsis_argument_format")
     prefix = subprocess.list2cmdline(list(arguments[:-1]))
     return f"{prefix} {arguments[-1]}".strip()
 

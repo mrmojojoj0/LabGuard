@@ -274,7 +274,9 @@ class _WorkerState:
     @staticmethod
     def _verified_uninstaller(value: Any) -> tuple[Path, tuple[str, ...]]:
         if not isinstance(value, dict) or set(value) != {"kind", "executable", "arguments"}:
-            raise GuiAutomationError("registered_uninstaller_invalid")
+            logging.getLogger("labguard_client").warning(
+                "Registered uninstaller validation rejected reason=payload_shape")
+            raise GuiAutomationError("registered_uninstaller_invalid:payload_shape")
         kind = value.get("kind")
         executable_value = value.get("executable")
         arguments = value.get("arguments")
@@ -283,7 +285,9 @@ class _WorkerState:
                 or any(not isinstance(item, str) or len(item) > 1024
                        or any(char in item for char in ("\x00", "\r", "\n"))
                        for item in arguments)):
-            raise GuiAutomationError("registered_uninstaller_invalid")
+            logging.getLogger("labguard_client").warning(
+                "Registered uninstaller validation rejected reason=payload_fields")
+            raise GuiAutomationError("registered_uninstaller_invalid:payload_fields")
         path = Path(executable_value)
         if not path.is_absolute() or path.suffix.casefold() != ".exe" or path.is_symlink():
             raise GuiAutomationError("registered_uninstaller_unavailable")
