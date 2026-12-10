@@ -94,7 +94,7 @@ def cancel_software_job(db: Session, job_id: UUID) -> SoftwareJob:
 
 
 def create_software_job(db: Session, device_id: UUID, requested_by: UUID, body: SoftwareJobCreate,
-                        *, choco_source_configured: bool, direct_winget: dict | None = None,
+                        *, direct_winget: dict | None = None,
                         live_inventory_item=None) -> SoftwareJob:
     status = db.scalar(select(DeviceStatus).where(DeviceStatus.device_id == device_id).with_for_update())
     device = db.get(Device, device_id)
@@ -131,8 +131,9 @@ def create_software_job(db: Session, device_id: UUID, requested_by: UUID, body: 
                     raise HTTPException(status_code=409, detail={"code": "installer_file_unavailable", "message": "The catalog installer file is unavailable"})
                 package_id, manager, source = package.package_id, "GUI", "UPLOADED_INSTALLER"
             else:
-                if package.package_manager == "CHOCO" and not choco_source_configured:
-                    raise HTTPException(status_code=503, detail={"code": "chocolatey_source_unconfigured", "message": "Chocolatey source is not configured"})
+                if package.package_manager != "WINGET":
+                    raise HTTPException(status_code=409, detail={"code": "unsupported_package_manager",
+                        "message": "Only WinGet packages can be installed through the catalog."})
                 if body.installation_scope not in package.supported_scopes:
                     raise HTTPException(status_code=422, detail={"code": "unsupported_scope", "message": "Package does not support that installation scope"})
                 if package.version_policy == "PINNED":
@@ -170,14 +171,45 @@ def create_software_job(db: Session, device_id: UUID, requested_by: UUID, body: 
         if (inventory_item is None or inventory_item.get("id") != str(body.inventory_item_id)
                 or inventory_item.get("device_id") != str(device_id)):
             raise HTTPException(status_code=409, detail={"code": "installation_unavailable", "message": "The selected installation is no longer present on this device"})
-        if inventory_item["source"] == "WINDOWS_REGISTRY":
-            if (inventory_item.get("uninstaller_type") not in {"MSI", "EXE"}
-                    or inventory_item.get("installation_scope") not in {"MACHINE", "USER"}):
+        item_source = inventory_item["source"]
+        discovery_sources = inventory_item.get("discovery_sources") or [item_source]
+        has_registry_entry = item_source == "WINDOWS_REGISTRY" or "WINDOWS_REGISTRY" in discovery_sources
+        has_registry_uninstaller = (
+            has_registry_entry
+            and inventory_item.get("uninstaller_type") in {"MSI", "EXE"}
+            and inventory_item.get("installation_scope") in {"MACHINE", "USER"}
+        )
+        has_silent_uninstaller = (
+            has_registry_uninstaller
+            and inventory_item.get("installation_scope") == "MACHINE"
+            and inventory_item.get("silent_uninstaller_available") is True
+        )
+        package_id_value = inventory_item.get("package_id")
+        has_exact_winget_id = (
+            item_source == "WINGET"
+            and isinstance(package_id_value, str)
+            and PACKAGE_ID_RE.fullmatch(package_id_value) is not None
+        )
+        uninstall_method = body.uninstall_method
+        if uninstall_method is None:
+            uninstall_method = "GUI" if has_registry_uninstaller else "WINGET"
+        if uninstall_method == "WINGET":
+            if not has_exact_winget_id:
                 raise HTTPException(status_code=409, detail={"code": "uninstall_unsupported",
-                    "message": "This registry entry has no supported interactive uninstaller."})
+                    "message": "This inventory entry has no exact WinGet package identity."})
+            manager = "WINGET"
+            package_id = package_id_value
+            source = "WINGET_COMMUNITY"
+        elif uninstall_method in {"SILENT", "GUI"}:
+            if uninstall_method == "SILENT" and not has_silent_uninstaller:
+                raise HTTPException(status_code=409, detail={"code": "silent_uninstall_unavailable",
+                    "message": "This installation has no supported silent registry uninstaller."})
+            if uninstall_method == "GUI" and not has_registry_uninstaller:
+                raise HTTPException(status_code=409, detail={"code": "gui_uninstall_unavailable",
+                    "message": "This installation has no supported interactive registry uninstaller."})
             manager = "GUI"
             package_id = inventory_item["entry_key"]
-            source = "REGISTRY_GUI"
+            source = "REGISTRY_SILENT" if uninstall_method == "SILENT" else "REGISTRY_GUI"
             gui_target = {
                 "entry_key": inventory_item["entry_key"],
                 "name": inventory_item["name"],
@@ -187,15 +219,11 @@ def create_software_job(db: Session, device_id: UUID, requested_by: UUID, body: 
                 "installation_scope": inventory_item["installation_scope"],
                 "uninstaller_type": inventory_item["uninstaller_type"],
             }
-        elif inventory_item["source"] not in {"WINGET", "CHOCO"} or not inventory_item.get("package_id") or not PACKAGE_ID_RE.fullmatch(inventory_item["package_id"]):
-            raise HTTPException(status_code=409, detail={"code": "uninstall_unsupported", "message": "This inventory entry does not have a safely validated package identity"})
         else:
-            manager = "WINGET" if inventory_item["source"] == "WINGET" else "CHOCO"
-            package_id = inventory_item["package_id"]
-            source = "WINGET_COMMUNITY" if manager == "WINGET" else "CHOCO_CONFIGURED"
+            raise HTTPException(status_code=422, detail={"code": "invalid_uninstall_method",
+                "message": "The requested uninstall method is not supported."})
         installation_scope = inventory_item["installation_scope"]
-        if (manager in {"WINGET", "GUI"} and installation_scope not in {"MACHINE", "USER"}
-                or manager == "CHOCO" and installation_scope != "MACHINE"):
+        if manager in {"WINGET", "GUI"} and installation_scope not in {"MACHINE", "USER"}:
             raise HTTPException(status_code=409, detail={"code": "uninstall_unsupported", "message": "This installed scope is not supported by the package manager"})
         if package is not None:
             if not package.approved or package.package_manager != manager:
@@ -204,8 +232,6 @@ def create_software_job(db: Session, device_id: UUID, requested_by: UUID, body: 
                 raise HTTPException(status_code=409, detail={"code": "catalog_identity_mismatch", "message": "Installed package does not match the catalog identity"})
             if installation_scope not in package.supported_scopes:
                 raise HTTPException(status_code=409, detail={"code": "unsupported_scope", "message": "This installed scope is not supported by the catalog package"})
-        if manager == "CHOCO" and (installation_scope != "MACHINE" or not choco_source_configured):
-            raise HTTPException(status_code=409, detail={"code": "uninstall_unsupported", "message": "Chocolatey uninstall requires a configured machine-scope installation"})
 
     active = db.scalar(select(SoftwareJob.id).where(
         SoftwareJob.device_id == device_id, SoftwareJob.status.in_(ACTIVE_JOB_STATES),
@@ -334,12 +360,14 @@ def expire_software_jobs(db: Session) -> int:
 
 def job_offer_payload(job: SoftwareJob, application, db: Session | None = None) -> dict:
     settings = application.state.settings
-    source_url = settings.chocolatey_source_url if job.package_manager == "CHOCO" else None
+    if job.package_manager not in {"WINGET", "GUI"}:
+        raise HTTPException(status_code=409, detail={"code": "unsupported_package_manager",
+            "message": "This package manager is no longer supported."})
     payload = {
         "job_id": str(job.id), "action": job.action, "package_id": job.package_id,
         "package_manager": job.package_manager, "version": job.requested_version,
         "installation_scope": job.installation_scope, "source": job.source,
-        "source_url": source_url, "expires_at": job.expires_at.isoformat(),
+        "source_url": None, "expires_at": job.expires_at.isoformat(),
         "timeout_seconds": settings.software_job_max_runtime_seconds,
     }
     if job.package_manager == "GUI":
@@ -389,6 +417,14 @@ async def dispatch_software_job(application, job_id: UUID) -> bool:
     with application.state.session_factory() as db:
         job = db.scalar(select(SoftwareJob).where(SoftwareJob.id == job_id).with_for_update())
         if job is None or job.status in TERMINAL_JOB_STATES:
+            return False
+        if job.package_manager not in {"WINGET", "GUI"}:
+            job.status = "FAILED"
+            job.completed_at = now_utc()
+            job.result_code = "unsupported_package_manager"
+            job.result_summary = "The package manager is no longer supported; this job was not delivered."
+            job.error_message = "Unsupported package manager."
+            db.commit()
             return False
         if job.package_manager == "GUI" and job.action == "INSTALL":
             delivery = db.scalar(select(FileDelivery).where(

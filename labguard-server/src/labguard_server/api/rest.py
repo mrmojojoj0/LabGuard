@@ -796,7 +796,7 @@ def software_knowledge_statistics(_admin=Depends(require_role("VIEWER"))):
 
 @router.get("/software/catalog")
 def list_software_catalog(search: str | None = Query(default=None, max_length=128),
-                          package_manager: str | None = Query(default=None, pattern=r"^(WINGET|CHOCO|GUI)$"),
+                          package_manager: str | None = Query(default=None, pattern=r"^(WINGET|GUI)$"),
                           approved: bool | None = None, admin=Depends(require_role("VIEWER")),
                           db: Session = Depends(get_db)):
     query = select(SoftwareCatalogPackage)
@@ -808,9 +808,12 @@ def list_software_catalog(search: str | None = Query(default=None, max_length=12
     if package_manager:
         query = query.where(SoftwareCatalogPackage.package_manager == package_manager)
     if admin.role != "SUPER_ADMIN":
-        query = query.where(SoftwareCatalogPackage.approved.is_(True))
+        query = query.where(SoftwareCatalogPackage.approved.is_(True),
+                            SoftwareCatalogPackage.package_manager != "CHOCO")
     elif approved is not None:
         query = query.where(SoftwareCatalogPackage.approved.is_(approved))
+        if approved:
+            query = query.where(SoftwareCatalogPackage.package_manager != "CHOCO")
     return [catalog_out(row) for row in db.scalars(query.order_by(SoftwareCatalogPackage.display_name)).all()]
 
 
@@ -901,15 +904,12 @@ def create_software_catalog_package(body: SoftwareCatalogPackageCreate,
     if body.package_manager == "GUI":
         raise HTTPException(status_code=410, detail={"code": "gui_automation_deprecated",
             "message": "GUI installer deployment is temporarily disabled."})
-    if body.package_manager == "CHOCO" and not request.app.state.settings.chocolatey_source_url:
-        raise HTTPException(status_code=503, detail={"code": "chocolatey_source_unconfigured", "message": "Configure CHOCOLATEY_SOURCE_URL before adding Chocolatey packages"})
     existing = db.scalar(select(SoftwareCatalogPackage).where(
         SoftwareCatalogPackage.package_manager == body.package_manager,
         func.lower(SoftwareCatalogPackage.package_id) == body.package_id.lower()))
     if existing is not None:
         raise HTTPException(status_code=409, detail={"code": "package_exists", "message": "This package is already in the catalog"})
-    package = SoftwareCatalogPackage(**body.model_dump(), source=(
-        "WINGET_COMMUNITY" if body.package_manager == "WINGET" else "CHOCO_CONFIGURED"),
+    package = SoftwareCatalogPackage(**body.model_dump(), source="WINGET_COMMUNITY",
         approved=False, approval_status="PENDING", created_by=admin.id)
     db.add(package)
     audit(db, admin.id, "software.catalog.create", "software_package", str(package.id),
@@ -930,8 +930,9 @@ def approve_software_catalog_package(package_id: UUID, request: Request,
     if package.package_manager == "GUI":
         raise HTTPException(status_code=410, detail={"code": "gui_automation_deprecated",
             "message": "GUI installer deployment is temporarily disabled."})
-    if package.package_manager == "CHOCO" and not package.approved and not request.app.state.settings.chocolatey_source_url:
-        raise HTTPException(status_code=503, detail={"code": "chocolatey_source_unconfigured", "message": "Configure CHOCOLATEY_SOURCE_URL before approving Chocolatey packages"})
+    if package.package_manager != "WINGET":
+        raise HTTPException(status_code=409, detail={"code": "unsupported_package_manager",
+            "message": "Only WinGet packages can be approved for deployment."})
     if not package.approved:
         package.approved = True
         package.approval_status = "APPROVED"
@@ -1114,7 +1115,6 @@ async def create_device_software_job(device_id: UUID, body: SoftwareJobCreate, r
                 live_item = item
                 break
     job = create_software_job(db, device_id, admin.id, body,
-        choco_source_configured=bool(request.app.state.settings.chocolatey_source_url),
         direct_winget=direct_winget, live_inventory_item=live_item)
     audit(db, admin.id, "software.job_requested", "software_job", str(job.id), {
         "device_id": str(device_id), "action": job.action, "package_id": job.package_id,

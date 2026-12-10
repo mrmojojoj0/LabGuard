@@ -192,8 +192,8 @@ def test_optional_package_managers_can_be_absent_or_fail_without_losing_registry
     monkeypatch.setenv("ProgramFiles", str(tmp_path))
     partial = collect_software_inventory(winreg_module=registry, which=lambda name: name,
                                           run=fail, windows=True)
-    assert partial.detected_package_managers == ["WINGET", "CHOCO"]
-    assert set(partial.errors) == {"winget_timeout", "chocolatey_timeout"}
+    assert partial.detected_package_managers == ["WINGET"]
+    assert set(partial.errors) == {"winget_timeout"}
 
 
 def test_registry_inventory_succeeds_when_winget_query_fails():

@@ -10,7 +10,7 @@ import pytest
 
 from labguard_client.features.software.management import (
     PackageManagerUnavailable, SoftwareJobOffer, UnsupportedExecutionContext,
-    build_command, discover_chocolatey, discover_winget, execute_package_job, is_administrator,
+    build_command, discover_winget, execute_package_job, is_administrator,
 )
 from labguard_client.agent import AgentClient
 from labguard_client.core.identity import DeviceIdentity
@@ -257,8 +257,6 @@ def test_package_manager_discovery_uses_known_paths_without_path(tmp_path):
     candidate.touch()
     winget = discover_winget(which=lambda _name: None, environ={"LOCALAPPDATA": str(tmp_path)})
     assert winget.endswith("WindowsApps\\winget.exe")
-    with pytest.raises(PackageManagerUnavailable):
-        discover_chocolatey(which=lambda _name: None, environ={"ProgramData": r"Z:\missing"})
 
 
 def test_winget_execution_can_find_machine_registered_app_installer(tmp_path):
@@ -360,44 +358,6 @@ def test_user_scope_runs_only_in_interactive_context_and_permission_errors_are_c
         execute_package_job(offer(), local_system=True, administrator=True, service_context=True,
             which=lambda _name: r"C:\trusted\Microsoft\WindowsApps\winget.exe",
             environ={"LOCALAPPDATA": r"C:\trusted"}, popen=lambda *_args, **_kwargs: (_ for _ in ()).throw(PermissionError()))
-
-
-def test_chocolatey_install_and_uninstall_use_only_configured_source_and_exact_id(tmp_path):
-    executable = tmp_path / "chocolatey" / "bin" / "choco.exe"
-    executable.parent.mkdir(parents=True)
-    executable.touch()
-    calls = []
-
-    class Process:
-        def __init__(self, args, **kwargs):
-            calls.append(args)
-        def poll(self):
-            return 0
-        def wait(self, **_kwargs):
-            return 0
-
-    source = "http://packages.example.test/choco/v2/"
-    install = offer(package_manager="CHOCO", source="CHOCO_CONFIGURED", source_url=source,
-        version="3.2", installation_scope="MACHINE")
-    result = execute_package_job(install, local_system=True, administrator=True, service_context=True,
-        which=lambda _name: str(executable), environ={"ProgramData": str(tmp_path)}, popen=Process)
-    assert result.returncode == 0
-    assert calls[-1] == [str(executable), "install", "Vendor.App", "--yes", "--no-progress",
-        "--limit-output", "--source", source, "--version", "3.2"]
-
-    uninstall = offer(action="UNINSTALL", package_manager="CHOCO", source="CHOCO_CONFIGURED",
-        source_url=source, installation_scope="MACHINE")
-    result = execute_package_job(uninstall, local_system=True, administrator=True, service_context=True,
-        which=lambda _name: str(executable), environ={"ProgramData": str(tmp_path)}, popen=Process)
-    assert result.returncode == 0
-    assert calls[-1] == [str(executable), "uninstall", "Vendor.App", "--yes", "--no-progress", "--limit-output"]
-
-
-@pytest.mark.parametrize("source", ["http://packages.example.test/choco", "https://packages.example.test/choco"])
-def test_chocolatey_job_accepts_configured_http_and_https_sources(source):
-    parsed = offer(package_manager="CHOCO", source="CHOCO_CONFIGURED", source_url=source,
-                   installation_scope="MACHINE")
-    assert parsed.source_url == source
 
 
 def test_package_execution_timeout_and_cancellation_are_reported(monkeypatch):

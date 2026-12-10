@@ -1,7 +1,6 @@
 from dataclasses import dataclass
 import os
 from pathlib import Path
-from urllib.parse import urlsplit
 
 
 @dataclass(frozen=True)
@@ -23,7 +22,6 @@ class Settings:
     software_inventory_min_interval_seconds: float = 10.0
     software_inventory_stale_after_seconds: int = 604800
     software_inventory_retention_days: int = 90
-    chocolatey_source_url: str | None = None
     software_job_max_runtime_seconds: int = 1800
     ipinfo_token: str | None = None
     screenshot_storage_dir: str = "data/screenshots"
@@ -54,7 +52,6 @@ class Settings:
             software_inventory_min_interval_seconds=float(os.getenv("SOFTWARE_INVENTORY_MIN_INTERVAL_SECONDS", "10")),
             software_inventory_stale_after_seconds=int(os.getenv("SOFTWARE_INVENTORY_STALE_AFTER_SECONDS", "604800")),
             software_inventory_retention_days=int(os.getenv("SOFTWARE_INVENTORY_RETENTION_DAYS", "90")),
-            chocolatey_source_url=os.getenv("CHOCOLATEY_SOURCE_URL") or None,
             software_job_max_runtime_seconds=int(os.getenv("SOFTWARE_JOB_MAX_RUNTIME_SECONDS", "1800")),
             ipinfo_token=os.getenv("IPINFO_TOKEN") or None,
             screenshot_storage_dir=os.getenv("SCREENSHOT_STORAGE_DIR",
@@ -94,8 +91,3 @@ class Settings:
             raise RuntimeError("Camera sample interval must be between 2 and 300 seconds")
         if not 1 <= self.camera_event_retention_days <= 3650:
             raise RuntimeError("Camera detection retention must be between 1 and 3650 days")
-        if self.chocolatey_source_url:
-            parsed = urlsplit(self.chocolatey_source_url)
-            if (parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password
-                    or parsed.query or parsed.fragment):
-                raise RuntimeError("CHOCOLATEY_SOURCE_URL must be an HTTP or HTTPS URL without credentials, query, or fragment")

@@ -2,7 +2,7 @@
 
 The GUI installer and uninstaller worker has been moved here and is not used by
 the active client agent. The agent rejects legacy `GUI` software jobs before
-starting a package manager. The WinGet and Chocolatey workflows remain active.
+starting a package manager. WinGet is the only active package-manager workflow.
 The deprecated package is excluded from client builds.
 
 `gui_automation.py` at the former package path remains as an import-only

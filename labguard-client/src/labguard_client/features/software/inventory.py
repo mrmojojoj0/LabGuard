@@ -118,6 +118,7 @@ def _make_entry(*, name: str, version: str | None, publisher: str | None,
         "discovery_sources": [source],
         "installation_scope": scope,
         "uninstaller_type": None,
+        "silent_uninstaller_available": False,
     }
 
 
@@ -192,7 +193,8 @@ def _resolve_uninstaller_executable(value: str, environ: dict[str, str] | None,
 
 
 def _parse_registered_uninstall_exe(command: Any, *, environ: dict[str, str] | None = None,
-                                    require_file: bool = True) -> tuple[str, tuple[str, ...]] | None:
+                                    require_file: bool = True,
+                                    strip_quiet_switches: bool = True) -> tuple[str, tuple[str, ...]] | None:
     """Extract one local EXE and its arguments from an UninstallString.
 
     The command is never passed to a shell. Ambiguous unquoted executable paths,
@@ -231,10 +233,9 @@ def _parse_registered_uninstall_exe(command: Any, *, environ: dict[str, str] | N
         if any(not isinstance(value, str) or len(value) > 1024
                or any(char in value for char in ("\x00", "\r", "\n")) for value in arguments):
             continue
-        visible_arguments = tuple(
-            value for value in arguments
-            if value.casefold() not in _QUIET_UNINSTALL_SWITCHES
-        )
+        visible_arguments = (tuple(value for value in arguments
+                                   if value.casefold() not in _QUIET_UNINSTALL_SWITCHES)
+                             if strip_quiet_switches else tuple(arguments))
         parsed.append((resolved, visible_arguments))
     unique = {(ntpath.normcase(path), args): (path, args) for path, args in parsed}
     if len(unique) != 1:
@@ -339,6 +340,12 @@ def reconcile_inventory_entries(entries: list[dict[str, Any]]) -> list[dict[str,
         for field in ("publisher", "architecture", "installation_scope", "install_date", "install_location"):
             if merged.get(field) in (None, "UNKNOWN") and reg.get(field) not in (None, "UNKNOWN"):
                 merged[field] = reg[field]
+        # A merged WinGet row can still need the registry's interactive
+        # uninstaller when WinGet exposes only an ARP inventory identifier.
+        if merged.get("uninstaller_type") is None:
+            merged["uninstaller_type"] = reg.get("uninstaller_type")
+        if not merged.get("silent_uninstaller_available"):
+            merged["silent_uninstaller_available"] = reg.get("silent_uninstaller_available", False)
         merged["discovery_sources"] = sources
         # Preserve the Windows registry key because it is the live identity used
         # to verify and launch a registry-based uninstaller.
@@ -419,11 +426,13 @@ def _registry_entries(winreg, errors: list[str], *, preserve_duplicates: bool = 
                                     source="WINDOWS_REGISTRY", scope=scope,
                                 )
                                 raw_uninstall = value("UninstallString")
+                                raw_quiet_uninstall = value("QuietUninstallString")
                                 item["_registry_owner_sid"] = owner_sid
                                 item["_registry_view"] = "64" if view_index == 0 and is_64_bit else (
                                     "32" if is_64_bit else "native")
                                 item["_registry_subkey"] = subkey
                                 item["_registry_uninstall_string"] = raw_uninstall
+                                item["_registry_quiet_uninstall_string"] = raw_quiet_uninstall
                                 # The server sees only this digest, while the endpoint
                                 # can use it to resolve one exact hive/view/subkey later.
                                 registry_identity = "\x1f".join((
@@ -436,11 +445,18 @@ def _registry_entries(winreg, errors: list[str], *, preserve_duplicates: bool = 
                                         r"\{[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}\}", subkey)):
                                     item["_msi_product_code"] = subkey
                                     item["uninstaller_type"] = "MSI"
+                                    item["silent_uninstaller_available"] = scope == "MACHINE"
                                 else:
                                     parsed = _parse_registered_uninstall_exe(
                                         raw_uninstall, environ=environ, require_file=False)
                                     if parsed is not None:
                                         item["uninstaller_type"] = "EXE"
+                                        item["silent_uninstaller_available"] = (scope == "MACHINE" and
+                                            _parse_registered_uninstall_exe(
+                                                raw_quiet_uninstall, environ=environ,
+                                                require_file=True,
+                                                strip_quiet_switches=False) is not None
+                                        )
                                 result.append(item)
                         except OSError as exc:
                             if getattr(exc, "winerror", None) == 5:
@@ -465,8 +481,12 @@ def _registry_entries(winreg, errors: list[str], *, preserve_duplicates: bool = 
         )
         if command_identity(existing) != command_identity(item):
             conflicts.add(key)
+        elif (existing.get("_registry_quiet_uninstall_string")
+              != item.get("_registry_quiet_uninstall_string")):
+            existing["silent_uninstaller_available"] = False
     for key in conflicts:
         unique[key]["uninstaller_type"] = None
+        unique[key]["silent_uninstaller_available"] = False
         unique[key].pop("_msi_product_code", None)
     return list(unique.values())
 
@@ -564,45 +584,9 @@ def _winget_entries(which, run, errors, environ=None):
     return [], True
 
 
-def _chocolatey_entries(which, run, errors):
-    executable = which("choco")
-    if not executable:
-        return [], False
-    try:
-        # Chocolatey v2 lists local packages; --local-only keeps v1 from querying sources.
-        output = run([executable, "list", "--limit-output", "--local-only", "--no-progress"])
-        entries = []
-        for line in output.splitlines():
-            if "|" not in line:
-                continue
-            package_id, version = line.split("|", 1)
-            package_id, version = package_id.strip(), version.strip()
-            if not package_id or not version or len(package_id) > 256 or len(version) > 128:
-                continue
-            entries.append(_make_entry(name=package_id, version=version, publisher=None, architecture="UNKNOWN",
-                install_date=None, install_location=None, package_id=package_id, source="CHOCO", scope="MACHINE"))
-        return entries[:2000], True
-    except subprocess.TimeoutExpired:
-        errors.append("chocolatey_timeout")
-        logging.getLogger("labguard_client").warning("Chocolatey inventory query failed reason=timeout")
-        return [], True
-    except subprocess.SubprocessError as exc:
-        errors.append("chocolatey_command_failed")
-        logging.getLogger("labguard_client").warning("Chocolatey inventory query failed reason=%s", type(exc).__name__)
-        return [], True
-    except PermissionError as exc:
-        errors.append("chocolatey_access_denied")
-        logging.getLogger("labguard_client").warning("Chocolatey inventory query failed reason=access_denied winerror=%s", getattr(exc, "winerror", None))
-        return [], True
-    except (OSError, RuntimeError) as exc:
-        errors.append("chocolatey_command_failed")
-        logging.getLogger("labguard_client").warning("Chocolatey inventory query failed reason=%s", type(exc).__name__)
-        return [], True
-
-
 def collect_software_inventory(*, winreg_module=None, which=shutil.which, run=_run_fixed_command,
                                windows: bool | None = None) -> SoftwareInventory:
-    """Read Windows uninstall metadata and optional local package-manager listings only."""
+    """Read Windows uninstall metadata and optional WinGet listings."""
     errors: list[str] = []
     detected: list[str] = []
     if windows is None:
@@ -630,13 +614,9 @@ def collect_software_inventory(*, winreg_module=None, which=shutil.which, run=_r
                 pass
             entries.extend(_registry_entries(winreg_module, errors, environ=environment))
         winget, has_winget = _winget_entries(which, run, errors)
-        choco, has_choco = _chocolatey_entries(which, run, errors)
         if has_winget:
             detected.append("WINGET")
-        if has_choco:
-            detected.append("CHOCO")
         entries.extend(winget)
-        entries.extend(choco)
     else:
         errors.append("windows_software_inventory_unavailable")
     entries = reconcile_inventory_entries(entries)
@@ -644,6 +624,7 @@ def collect_software_inventory(*, winreg_module=None, which=shutil.which, run=_r
         for private_field in (
             "_msi_product_code", "_standard_uninstaller", "_registry_owner_sid",
             "_registry_view", "_registry_subkey", "_registry_uninstall_string",
+            "_registry_quiet_uninstall_string",
             "_uninstall_executable", "_uninstall_arguments",
         ):
             item.pop(private_field, None)
@@ -677,8 +658,9 @@ def registered_msi_product_code(entry_key: str, *, winreg_module=None) -> str | 
 
 def registered_gui_uninstaller(target: dict[str, Any], *, allowed_user_sid: str | None = None,
                                environ: dict[str, str] | None = None,
-                               winreg_module=None) -> RegisteredGuiUninstaller:
-    """Resolve the selected registry entry to one interactive MSI or EXE command."""
+                               winreg_module=None,
+                               silent: bool = False) -> RegisteredGuiUninstaller:
+    """Resolve the selected registry entry to one MSI or EXE uninstall command."""
     if os.name != "nt":
         raise RuntimeError("windows_interactive_session_required")
     if winreg_module is None:
@@ -719,9 +701,12 @@ def registered_gui_uninstaller(target: dict[str, Any], *, allowed_user_sid: str 
     # Collapse only identical commands for the same owner/subkey; conflicts remain ambiguous.
     unique_matches: dict[tuple[str, str, str, str], dict[str, Any]] = {}
     for match in matches:
-        command_value = (match.get("_msi_product_code")
-                         if match.get("uninstaller_type") == "MSI"
-                         else match.get("_registry_uninstall_string"))
+        if match.get("uninstaller_type") == "MSI":
+            command_value = match.get("_msi_product_code")
+        elif silent:
+            command_value = match.get("_registry_quiet_uninstall_string")
+        else:
+            command_value = match.get("_registry_uninstall_string")
         command_identity = str(command_value or "")
         if match.get("uninstaller_type") == "MSI":
             command_identity = command_identity.casefold()
@@ -740,6 +725,8 @@ def registered_gui_uninstaller(target: dict[str, Any], *, allowed_user_sid: str 
     item = matches[0]
     if item.get("uninstaller_type") != target.get("uninstaller_type"):
         raise RuntimeError("registry_uninstaller_changed")
+    if silent and not item.get("silent_uninstaller_available"):
+        raise RuntimeError("registered_silent_uninstaller_unavailable")
     if target["uninstaller_type"] == "MSI":
         product_code = item.get("_msi_product_code")
         if not isinstance(product_code, str) or not re.fullmatch(
@@ -753,11 +740,15 @@ def registered_gui_uninstaller(target: dict[str, Any], *, allowed_user_sid: str 
             raise RuntimeError("msiexec_unavailable") from exc
         if not executable.is_file() or executable.name.casefold() != "msiexec.exe":
             raise RuntimeError("msiexec_unavailable")
-        return RegisteredGuiUninstaller("MSI", str(executable), ("/x", product_code))
+        arguments = ("/x", product_code, "/qn", "/norestart") if silent else ("/x", product_code)
+        return RegisteredGuiUninstaller("MSI", str(executable), arguments)
     if target["uninstaller_type"] != "EXE":
         raise RuntimeError("registry_uninstaller_unsupported")
+    raw_command = (item.get("_registry_quiet_uninstall_string") if silent
+                   else item.get("_registry_uninstall_string"))
     parsed = _parse_registered_uninstall_exe(
-        item.get("_registry_uninstall_string"), environ=environ, require_file=True)
+        raw_command, environ=environ, require_file=True,
+        strip_quiet_switches=not silent)
     if parsed is None:
         raise RuntimeError("registered_uninstaller_unavailable")
     executable, arguments = parsed

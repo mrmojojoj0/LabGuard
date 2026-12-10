@@ -1,8 +1,14 @@
 # LabGuard Development State and Handoff
 
-Updated: 2026-11-11
-Current baseline: existing fleet management and screenshots, plus an exam scheduling/dashboard foundation (endpoint restrictions remain incomplete)
+Updated: 2026-12-10
+Current baseline: existing fleet management and screenshots, an exam scheduling/dashboard foundation (endpoint restrictions remain incomplete), and WinGet-only package-manager support
 Next: implement authenticated exam policy delivery and reversible Windows enforcement; see `docs/LabGuard_Exam_Management.md`
+
+## Current package-manager support (2026-12-10)
+
+WinGet is the only supported package manager for inventory discovery and install/uninstall jobs. The client no longer queries or executes Chocolatey, and the server no longer accepts new Chocolatey catalog approvals or jobs. Pending legacy Chocolatey jobs are marked failed without delivery. Super Admins can still view old Chocolatey catalog rows to revoke approvals; old Chocolatey inventory source values remain accepted and visible for compatibility with older clients and stored data. Uploaded GUI installer flows remain separate from package-manager jobs.
+
+This current status supersedes the historical Chocolatey behavior described in older milestone notes below. The historical notes are retained as a record of earlier releases.
 
 ## Exam management foundation (2026-11-11)
 
@@ -52,9 +58,9 @@ The existing architecture preserves one server-side authority for device lifecyc
 - v0.2 stabilization: current code includes the accepted LAN, administrator event stream, room editor, credential revocation and security hardening work. Consult the actual tests and Git diff for details.
 - v0.3 Windows Service: pywin32 service management, startup/reconnect/stop behavior, service configuration, persistent identity state/DPAPI migration path, protected state directory, logging and same-identity process lock. Windows-only service, ACL and DPAPI behavior still needs on-device verification.
 - v0.4 telemetry: bounded system snapshot collection/transmission and live dashboard views. Current values and the most recent 120 resource reports stay in server memory for the active authenticated session; the dashboard shows them only while the device is online. The final baseline omits telemetry tables.
-- v0.5 software inventory: registry/WinGet/Chocolatey inventory, in-memory batch assembly, partial-versus-complete reconciliation, freshness, manual refresh and dashboard views. The final baseline omits peripheral and installed-software inventory tables.
-- v0.6 individual software management and corrections: approved package catalog with explicit pending/approved/rejected/revoked review status, typed persisted one-device jobs, WinGet/Chocolatey adapters, install/uninstall confirmation, progress/results, inventory verification and reconnect/deduplication. Inventory freshness treats PARTIAL as a successful snapshot while keeping last attempt, last successful, and last complete timestamps distinct. Registry view no longer determines app architecture; duplicate registry representations are normalized.
-- v0.7 centralized WinGet discovery: the server detects its WinGet executable/version and execution identity, lists configured source names, searches repository packages, retrieves metadata for exact package IDs, and adds selected results as deduplicated PENDING catalog entries. Super Admin review/approval and existing individual deployment jobs remain the authority. Clients continue collecting local installed-software inventory and executing jobs. Chocolatey implementation and behavior are unchanged.
+- v0.5 software inventory: registry/WinGet inventory, in-memory batch assembly, partial-versus-complete reconciliation, freshness, manual refresh and dashboard views. Earlier clients also reported Chocolatey inventory; current clients do not.
+- v0.6 individual software management and corrections: approved package catalog with explicit pending/approved/rejected/revoked review status, typed persisted one-device jobs, WinGet jobs, install/uninstall confirmation, progress/results, inventory verification and reconnect/deduplication. Inventory freshness treats PARTIAL as a successful snapshot while keeping last attempt, last successful, and last complete timestamps distinct. Registry view no longer determines app architecture; duplicate registry representations are normalized.
+- v0.7 centralized WinGet discovery: the server detects its WinGet executable/version and execution identity, lists configured source names, searches repository packages, retrieves metadata for exact package IDs, and adds selected results as deduplicated PENDING catalog entries. Super Admin review/approval and existing individual deployment jobs remain the authority. Clients continue collecting local installed-software inventory and executing jobs. Chocolatey was unchanged at that milestone and was retired on 2026-12-10.
 
 Do not implement telemetry expansion, bulk deployment, remote desktop, arbitrary shell, process termination, USB control or software auto-update as part of a v0.6 continuation.
 
@@ -62,7 +68,7 @@ Do not implement telemetry expansion, bulk deployment, remote desktop, arbitrary
 
 Super Admin creates catalog records and explicitly approves, rejects, or revokes them. Entries include display name, exact package ID, manager, publisher/description, version policy, scopes, source and approval metadata. Rejected entries stay available for review, but viewers and operators only receive approved catalog rows. Install/uninstall job creation is LAB_ADMIN+ with CSRF; catalog mutations are Super Admin with CSRF. Job reads are Viewer+. Server audit records catalog mutations and job requests.
 
-WinGet is fixed to the community source; Chocolatey accepts a configured `CHOCOLATEY_SOURCE_URL` using HTTP or HTTPS without embedded credentials/query/fragment. The client uses fixed argument lists and `shell=False`; no arbitrary download URL, executable path, uninstall string, shell, or PowerShell can be submitted. The server validates approved catalog identity, device availability, scope/version, uninstall inventory match, job expiry and active-job conflicts.
+WinGet is fixed to the community source. The client uses fixed argument lists and `shell=False`; no arbitrary download URL, executable path, uninstall string, shell, or PowerShell can be submitted. The server validates approved catalog identity, device availability, scope/version, uninstall inventory match, job expiry and active-job conflicts. Chocolatey support was removed on 2026-12-10; see the current support note above.
 
 The job database record is committed before dispatch. Offline requests stay PENDING. An authenticated reconnect receives nonexpired pending work; DISPATCHED/RUNNING work may be offered again. The client persists ACCEPTED/RUNNING/terminal journal state before side effects, reports accepted/started/progress/completed/failed over the existing schema_version 1 WebSocket, and refreshes inventory. Success requires manager exit success and inventory confirmation. If it reconnects with an uncertain RUNNING journal entry, it reports `agent_restart_result_unknown` and does not run it again. Server events produce `software.job` SSE invalidations; dashboard queries use real REST job data.
 
@@ -80,7 +86,7 @@ Registry view is treated only as the place metadata was read. Architecture uses 
 
 - `/software`: inventory summary, search/filter, aggregate installations and device details.
 - `/deployment`: Super Admin WinGet source search/import, catalog create/search/approve/revoke, and persisted job monitor.
-- Device details → Software: inventory freshness, approved catalog search, a separate Super Admin Search WinGet Repository action, package-manager uninstall candidates, confirmation dialogs, and per-device job monitor. Typing into approved package search continues to call only the catalog API.
+- Device details → Software: inventory freshness, approved catalog search, a separate Super Admin Search WinGet Repository action, WinGet uninstall candidates, confirmation dialogs, and per-device job monitor. Typing into approved package search continues to call only the catalog API.
 - The admin SSE bridge invalidates software inventory and job queries on `software.inventory` and `software.job` events.
 
 ## v0.6 verification record

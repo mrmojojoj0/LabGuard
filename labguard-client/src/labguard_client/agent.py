@@ -491,8 +491,44 @@ class AgentClient:
             async with send_lock:
                 envelope = self._envelope(event_type, payload)
                 encoded = json.dumps(envelope, separators=(",", ":"))
-                if len(encoded.encode("utf-8")) > 60 * 1024:
-                    raise ValueError("Telemetry/event frame exceeds the safe 60 KiB client limit")
+                encoded_size = len(encoded.encode("utf-8"))
+                max_frame_size = 60 * 1024
+                if encoded_size > max_frame_size and event_type == "client.telemetry":
+                    connections = payload.get("network_connections")
+                    if isinstance(connections, list):
+                        low, high = 0, len(connections)
+                        best_count = -1
+                        best_encoded = None
+                        while low <= high:
+                            count = (low + high) // 2
+                            candidate_payload = {**payload, "network_connections": connections[:count]}
+                            envelope["payload"] = candidate_payload
+                            candidate = json.dumps(envelope, separators=(",", ":"))
+                            if len(candidate.encode("utf-8")) <= max_frame_size:
+                                best_count = count
+                                best_encoded = candidate
+                                low = count + 1
+                            else:
+                                high = count - 1
+                        if best_encoded is None:
+                            envelope["payload"] = {
+                                key: value for key, value in payload.items()
+                                if key != "network_connections"
+                            }
+                            encoded = json.dumps(envelope, separators=(",", ":"))
+                            encoded_size = len(encoded.encode("utf-8"))
+                        else:
+                            encoded = best_encoded
+                            if best_count < len(connections):
+                                logging.getLogger("labguard_client").warning(
+                                    "Telemetry frame limit truncated network connection details (%d of %d sent)",
+                                    best_count, len(connections),
+                                )
+                            encoded_size = len(encoded.encode("utf-8"))
+                if encoded_size > max_frame_size:
+                    raise ValueError(
+                        f"Telemetry/event frame is {encoded_size} bytes; the safe limit is {max_frame_size} bytes"
+                    )
                 event_id = envelope["event_id"]
                 future = asyncio.get_running_loop().create_future()
                 pending[event_id] = future
@@ -540,7 +576,7 @@ class AgentClient:
                     raise
                 except Exception as exc:
                     # A collection or telemetry acknowledgement failure is isolated from heartbeats.
-                    logger.warning("Telemetry collection/transmission failed (%s)", type(exc).__name__)
+                    logger.warning("Telemetry collection/transmission failed (%s: %s)", type(exc).__name__, str(exc)[:160])
                 if await self._wait_or_stop(stop, self.telemetry_interval_seconds):
                     break
 
@@ -1980,7 +2016,7 @@ class AgentClient:
         jobs[offer.job_id] = {"status": "RUNNING"}
         self._save_job_journal(jobs)
 
-        if offer.package_manager == "GUI":
+        if offer.package_manager == "GUI" and offer.source != "REGISTRY_SILENT":
             gui_operation = asyncio.create_task(self._run_gui_software_job(
                 offer, ws, pending, send_lock, gui_actions or asyncio.Queue(),
                 cancellation_event))
@@ -2125,10 +2161,16 @@ class AgentClient:
             logger.exception("Post-operation software inventory failed (%s)", type(exc).__name__)
             collected = None
             report_ok = False
-        expected_source = "WINGET" if offer.package_manager == "WINGET" else "CHOCO"
-        found = bool(collected and any(item.get("package_id") and item["package_id"].casefold() == offer.package_id.casefold()
-                    and item.get("source") == expected_source for item in collected.entries)
-                    )
+        if offer.source == "REGISTRY_SILENT":
+            found = bool(collected and any(item.get("entry_key") == offer.package_id
+                                           for item in collected.entries))
+        else:
+            found = bool(collected and any(
+                item.get("package_id")
+                and item["package_id"].casefold() == offer.package_id.casefold()
+                and item.get("source") == "WINGET"
+                for item in collected.entries
+            ))
         if result.timed_out:
             result_code, error = "package_manager_timeout", "Package manager exceeded the configured operation timeout."
             state = "FAILED"

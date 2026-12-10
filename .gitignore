@@ -27,3 +27,7 @@ labguard-server/logs/
 *.msi
 *.msix
 test
+!test/
+test/*
+!test/test_gui_extractor.py
+!test/uninstall_debug.py

@@ -14,7 +14,6 @@ import sys
 import tempfile
 import time
 from typing import Callable
-from urllib.parse import urlsplit
 from uuid import uuid4
 from labguard_client.features.software.discovery import (
     WingetExecutableNotFound,
@@ -73,12 +72,6 @@ class SoftwareJobOffer:
         if manager == "WINGET":
             if source != "WINGET_COMMUNITY" or source_url is not None:
                 raise ValueError("Invalid WinGet source")
-        elif manager == "CHOCO":
-            if source != "CHOCO_CONFIGURED" or not isinstance(source_url, str):
-                raise ValueError("Invalid Chocolatey source")
-            parsed = urlsplit(source_url)
-            if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
-                raise ValueError("Chocolatey source must be a configured HTTP or HTTPS URL")
         elif manager == "GUI":
             identity = payload.get("gui_package_identity")
             target = payload.get("gui_target")
@@ -95,7 +88,7 @@ class SoftwareJobOffer:
                         or Path(filename).suffix.lower() not in {".exe", ".msi", ".msix"}
                         or any(char in filename for char in ("/", "\\", ":", "\x00"))):
                     raise ValueError("Invalid GUI installer filename")
-            elif (source != "REGISTRY_GUI" or not isinstance(target, dict)
+            elif (source not in {"REGISTRY_GUI", "REGISTRY_SILENT"} or not isinstance(target, dict)
                   or target.get("entry_key") != payload["package_id"]
                   or not isinstance(target.get("name"), str)
                   or not isinstance(identity.get("display_name"), str)
@@ -113,10 +106,12 @@ class SoftwareJobOffer:
                   or payload.get("installer_filename") is not None
                   or payload.get("installer_sha256") is not None):
                 raise ValueError("Invalid GUI uninstall target")
+            elif source == "REGISTRY_SILENT" and payload["installation_scope"] != "MACHINE":
+                raise ValueError("Silent registry uninstall requires machine scope")
         else:
             raise ValueError("Unsupported package manager")
         scope = payload["installation_scope"]
-        if scope not in {"MACHINE", "USER"} or (manager == "CHOCO" and scope != "MACHINE"):
+        if scope not in {"MACHINE", "USER"}:
             raise ValueError("Unsupported installation scope")
         version = payload["version"]
         if version is not None and (not isinstance(version, str) or not PACKAGE_VERSION.fullmatch(version)):
@@ -192,36 +187,12 @@ def running_in_service_session() -> bool:
         return True
 
 
-def _discover(name: str, known_paths: list[Path], which: Callable[[str], str | None]) -> str:
-    for path in known_paths:
-        if path.is_file():
-            return str(path)
-    found = which(name)
-    if found:
-        resolved = Path(found).resolve(strict=False)
-        if any(resolved == path.resolve(strict=False) for path in known_paths):
-            return str(resolved)
-    for path in known_paths:
-        if path.is_file():
-            return str(path)
-    raise PackageManagerUnavailable(f"{name}_not_found")
-
-
 def discover_winget(which: Callable[[str], str | None] = shutil.which,
                     environ: dict[str, str] | None = None) -> str:
     try:
         return discover_winget_executable(which=which, environ=environ)
     except WingetExecutableNotFound as exc:
         raise PackageManagerUnavailable("winget_not_found") from exc
-
-
-def discover_chocolatey(which: Callable[[str], str | None] = shutil.which,
-                        environ: dict[str, str] | None = None) -> str:
-    env = os.environ if environ is None else environ
-    program_data = env.get("ProgramData", r"C:\ProgramData")
-    expected = Path(program_data) / "chocolatey" / "bin" / "choco.exe"
-    candidates = [expected]
-    return _discover("choco", candidates, which)
 
 
 def build_command(offer: SoftwareJobOffer, executable: str) -> list[str]:
@@ -239,16 +210,6 @@ def build_command(offer: SoftwareJobOffer, executable: str) -> list[str]:
         else:
             command.extend(["--scope", "machine" if offer.installation_scope == "MACHINE" else "user"])
         return command
-    if offer.package_manager == "CHOCO":
-        if offer.installation_scope != "MACHINE" or offer.source_url is None:
-            raise UnsupportedExecutionContext("Chocolatey supports machine scope only")
-        if offer.action == "INSTALL":
-            command = [executable, "install", offer.package_id, "--yes", "--no-progress",
-                       "--limit-output", "--source", offer.source_url]
-            if offer.version:
-                command.extend(["--version", offer.version])
-            return command
-        return [executable, "uninstall", offer.package_id, "--yes", "--no-progress", "--limit-output"]
     raise ValueError("Unsupported package manager")
 
 
@@ -316,8 +277,7 @@ def _execute_user_scope_in_active_session(offer: SoftwareJobOffer, *, progress=N
         process_resumed = True
         if progress:
             progress("Running approved uninstall in active user session")
-        # Allow up to two bounded inventory scans (WinGet and Chocolatey each
-        # have their own finite query timeout) in addition to the job timeout.
+        # Allow bounded inventory scans in addition to the job timeout.
         deadline = time.monotonic() + offer.timeout_seconds + 120
         while True:
             if cancellation_event is not None and cancellation_event.is_set():
@@ -367,11 +327,6 @@ class WingetAdapter:
     build_command = staticmethod(lambda offer, executable: build_command(offer, executable))
 
 
-class ChocolateyAdapter:
-    discover = staticmethod(discover_chocolatey)
-    build_command = staticmethod(lambda offer, executable: build_command(offer, executable))
-
-
 def sanitize_output(value: str, limit: int = 1000) -> str:
     value = re.sub(r"(?i)(password|token|secret|api[_-]?key)\s*[:=]\s*[^\s,;]+", r"\1=[redacted]", value)
     value = re.sub(r"(?i)(https?://)[^/@\s:]+:[^/@\s]+@", r"\1[redacted]@", value)
@@ -404,17 +359,26 @@ def execute_package_job(offer: SoftwareJobOffer, *, which: Callable[[str], str |
     if offer.package_manager == "WINGET":
         env = os.environ if environ is None else environ
         executable = discover_winget(which=which, environ=env)
-    elif offer.package_manager == "CHOCO":
-        env = os.environ if environ is None else environ
-        paths = [Path(env.get("ProgramData", r"C:\ProgramData")) / "chocolatey" / "bin" / "choco.exe"]
-        executable = _discover("choco", paths, which)
+        command = build_command(offer, executable)
+    elif (offer.package_manager == "GUI" and offer.action == "UNINSTALL"
+          and offer.source == "REGISTRY_SILENT"):
+        if offer.installation_scope != "MACHINE" or not isinstance(offer.gui_target, dict):
+            raise UnsupportedExecutionContext("silent_registry_uninstall_requires_machine_scope")
+        from labguard_client.features.software.inventory import registered_gui_uninstaller
+
+        try:
+            registered = registered_gui_uninstaller(
+                offer.gui_target, environ=environ, silent=True)
+        except RuntimeError as exc:
+            raise PackageManagerUnavailable(str(exc)) from exc
+        command = [registered.executable, *registered.arguments]
     else:
         raise PackageManagerUnavailable("unsupported_package_manager")
-    command = build_command(offer, executable)
     if cancellation_event is not None and cancellation_event.is_set():
         return PackageResult(1, "", cancelled=True)
     if progress:
-        progress("Starting approved package manager")
+        progress("Starting registered silent uninstaller" if offer.source == "REGISTRY_SILENT"
+                 else "Starting approved package manager")
     with tempfile.TemporaryFile() as output:
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
         try:
@@ -457,4 +421,7 @@ def execute_package_job(offer: SoftwareJobOffer, *, which: Callable[[str], str |
         size = output.tell()
         output.seek(max(0, size - 16 * 1024))
         text = output.read().decode("utf-8", "replace")
+    if offer.source == "REGISTRY_SILENT" and returncode == 3010:
+        returncode = 0
+        text = f"{text}\nUninstall succeeded; Windows requires a restart."
     return PackageResult(returncode, sanitize_output(text), timed_out, cancelled)

@@ -2,6 +2,9 @@ LABGUARD TWO-PROJECT TECHNICAL SPECIFICATION Client Agent + Management
 Server Version: 1.0 Scope: Windows laboratory PC management with separately
 authorized RTSP item detection for lab monitoring.
 
+Historical planning document. Chocolatey support described below was retired;
+current package-manager inventory and jobs use WinGet only.
+
 ====================================================================== 1.
 PROJECT OVERVIEW
 ======================================================================

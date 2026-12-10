@@ -270,6 +270,7 @@ export interface SoftwareItem {
   package_id: string | null;
   source: "WINDOWS_REGISTRY" | "WINGET" | "CHOCO";
   uninstaller_type?: "MSI" | "EXE" | null;
+  silent_uninstaller_available?: boolean;
   discovery_sources?: Array<"WINDOWS_REGISTRY" | "WINGET" | "CHOCO">;
   installation_scope: "MACHINE" | "USER" | "UNKNOWN";
   first_seen_at: string;

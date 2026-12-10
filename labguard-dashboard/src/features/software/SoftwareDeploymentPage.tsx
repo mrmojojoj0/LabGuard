@@ -11,10 +11,10 @@ import { softwareApi } from "./api";
 import { displayJobProgressMessage } from "./jobProgress";
 import { SoftwareCatalogAdmin } from "./SoftwareCatalogAdmin";
 import { SoftwareJobCancelButton } from "./SoftwareJobCancelButton";
-import type { SoftwareCatalogPackage, WingetDiscoveryResult } from "../../lib/types";
+import type { WingetDiscoveryResult } from "../../lib/types";
 
 const selectClass = "h-9 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[12px] text-[var(--color-foreground)]";
-type DeploymentSelection = { kind: "WINGET"; pkg: WingetDiscoveryResult } | { kind: "CATALOG"; pkg: SoftwareCatalogPackage };
+type DeploymentSelection = { kind: "WINGET"; pkg: WingetDiscoveryResult };
 
 export function SoftwareDeploymentPage() {
   const jobs = useQuery({ queryKey: ["software-jobs"], queryFn: () => softwareApi.jobs(), refetchInterval: 3000 });
@@ -38,11 +38,6 @@ export function SoftwareDeploymentPage() {
   const roomLayout = useQuery({ queryKey: ["room-layout", roomId], queryFn: () => roomsApi.layout(roomId), enabled: Boolean(roomId) });
   const labDeviceIds = (roomLayout.data?.assignments ?? []).map((assignment) => assignment.device_id);
   const targetDeviceIds = [...new Set(targetMode === "LAB" ? eligibleDevices.filter((device) => labDeviceIds.includes(device.id)).map((device) => device.id) : selectedDeviceIds.filter((id) => eligibleDevices.some((device) => device.id === id)))];
-  const chocolatey = useQuery({
-    queryKey: ["software-catalog", "approved-chocolatey"],
-    queryFn: () => softwareApi.catalog({ package_manager: "CHOCO", approved: true }),
-    enabled: canDeploy,
-  });
   const search = useMutation({
     mutationFn: (value: string) => softwareApi.searchWingetRepository(value, "winget"),
     onError: (error: Error) => toast("WinGet search failed. " + error.message, "error"),
@@ -60,13 +55,11 @@ export function SoftwareDeploymentPage() {
       const failures: Array<{ deviceId: string; message: string }> = [];
       for (const targetId of targetDeviceIds) {
         try {
-          const job = selection.kind === "CATALOG"
-            ? await softwareApi.createJob(targetId, { action: "INSTALL", catalog_package_id: selection.pkg.id, installation_scope: "MACHINE" })
-            : await softwareApi.createJob(targetId, {
-              action: "INSTALL", package_manager: "WINGET", package_id: selection.pkg.package_id,
-              source: "winget", installation_scope: scope,
-              ...(selection.pkg.version ? { version: selection.pkg.version } : {}),
-            });
+          const job = await softwareApi.createJob(targetId, {
+            action: "INSTALL", package_manager: "WINGET", package_id: selection.pkg.package_id,
+            source: "winget", installation_scope: scope,
+            ...(selection.pkg.version ? { version: selection.pkg.version } : {}),
+          });
           queued.push({ id: job.id, deviceId: targetId });
         } catch (error) {
           failures.push({ deviceId: targetId, message: error instanceof Error ? error.message : "Request failed" });
@@ -102,7 +95,7 @@ export function SoftwareDeploymentPage() {
     }
   }, [submittedJobsReady.map((job) => job.id).join(","), qc, toast]);
   return <>
-    <PageHeader eyebrow="SOFTWARE OPERATIONS" title="Software Deployment" description="Search WinGet or choose an approved Chocolatey package, then queue it for selected PCs or an entire lab. Uploaded GUI installers are available from an individual device's Software page; GUI fleet deployment and LLM-assisted commands are unsupported." />
+    <PageHeader eyebrow="SOFTWARE OPERATIONS" title="Software Deployment" description="Search WinGet and queue package installations for selected PCs or an entire lab. Uploaded GUI installers are available from an individual device's Software page; GUI fleet deployment and LLM-assisted commands are unsupported." />
     <Panel className="mb-4">
       <PanelTitle>Search WinGet and install</PanelTitle>
       {!canDeploy ? <p className="pt-3 text-[12px] text-[var(--color-muted)]">Software installation requires lab-admin access.</p> : <>
@@ -119,17 +112,6 @@ export function SoftwareDeploymentPage() {
         </div>}
       </>}
     </Panel>
-    {canDeploy && <Panel className="mb-4">
-      <PanelTitle>Existing Chocolatey packages</PanelTitle>
-      <p className="mb-2 text-[12px] text-[var(--color-muted)]">Existing approved Chocolatey packages continue to use the configured feed and machine-scope adapter.</p>
-      {chocolatey.isError && <QueryError error={chocolatey.error} />}
-      {chocolatey.isLoading ? <Loading label="Loading configured Chocolatey packages…" /> : !chocolatey.data?.length
-        ? <p className="text-[12px] text-[var(--color-muted)]">No approved Chocolatey packages are available.</p>
-        : <div className="divide-y divide-[var(--color-border)]">{chocolatey.data.map((pkg) => <div className="flex flex-wrap items-center justify-between gap-3 py-2" key={pkg.id}>
-          <div><strong className="block text-[12px] text-[var(--color-foreground)]">{pkg.display_name}</strong><span className="text-[12px] text-[var(--color-muted)]">{pkg.package_id} · {pkg.publisher || "Publisher unavailable"} · machine scope</span></div>
-          <Button onClick={() => { setScope("MACHINE"); setSelection({ kind: "CATALOG", pkg }); }}>Install Chocolatey package</Button>
-        </div>)}</div>}
-    </Panel>}
     <Panel>
       <PanelTitle aside={admin?.role === "SUPER_ADMIN" ? <Button disabled={clearJobs.isPending || !(jobs.data?.total ?? 0)} onClick={() => { if (window.confirm("Clear finished software job history across all devices? Active jobs will remain.")) clearJobs.mutate(); }}><Trash2 size={13}/>{clearJobs.isPending ? "Clearing…" : "Clear finished jobs"}</Button> : undefined}>Deployment jobs <span className="text-[12px] font-normal text-[var(--color-muted)]">{jobs.data?.total ?? 0} recent</span></PanelTitle>
       {batchSummary && <p role="status" className="mt-2 rounded-lg bg-[var(--color-surface-subtle)] p-2 text-[12px] text-[var(--color-foreground)]">Last batch: {batchSummary}</p>}
@@ -153,9 +135,9 @@ export function SoftwareDeploymentPage() {
     {admin?.role === "SUPER_ADMIN" && <SoftwareCatalogAdmin />}
     {selection && <div className="fixed inset-0 z-[100] grid place-items-center bg-slate-950/45 p-4" role="presentation">
       <section className="w-full max-w-lg rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-2xl" role="alertdialog" aria-modal="true" aria-labelledby="direct-install-confirm-title">
-        <h2 id="direct-install-confirm-title" className="text-lg font-bold text-[var(--color-foreground)]">Confirm {selection.kind === "WINGET" ? "WinGet" : "Chocolatey"} installation</h2>
-        {selection.kind === "WINGET" && details.isLoading ? <Loading label="Verifying exact WinGet package…" /> : selection.kind === "WINGET" && details.isError ? <QueryError error={details.error} /> : <>
-          <p className="my-3 text-[11px] text-[var(--color-muted)]">{selection.kind === "WINGET" ? details.data?.display_name : selection.pkg.display_name} · {selection.pkg.package_id} · {selection.kind === "WINGET" ? selection.pkg.version || details.data?.version || "latest" : selection.pkg.version_policy} · {selection.kind === "WINGET" ? details.data?.publisher || "Publisher unavailable" : selection.pkg.publisher || "Publisher unavailable"} · {selection.kind === "WINGET" ? details.data?.source : selection.pkg.source}</p>
+        <h2 id="direct-install-confirm-title" className="text-lg font-bold text-[var(--color-foreground)]">Confirm WinGet installation</h2>
+        {details.isLoading ? <Loading label="Verifying exact WinGet package…" /> : details.isError ? <QueryError error={details.error} /> : <>
+          <p className="my-3 text-[11px] text-[var(--color-muted)]">{details.data?.display_name} · {selection.pkg.package_id} · {selection.pkg.version || details.data?.version || "latest"} · {details.data?.publisher || "Publisher unavailable"} · {details.data?.source}</p>
           <div className="grid gap-3">
             <label className="text-[12px] text-[var(--color-muted)]">Target type <select className={`${selectClass} ml-2`} aria-label="Deployment target type" value={targetMode} onChange={(event) => setTargetMode(event.target.value as "DEVICES" | "LAB")}><option value="DEVICES">Select individual PCs</option><option value="LAB">Entire lab</option></select></label>
             {targetMode === "LAB" ? <div className="grid gap-2">
@@ -169,11 +151,11 @@ export function SoftwareDeploymentPage() {
               {!eligibleDevices.length && <p className="text-[12px] text-[var(--color-muted)]">No enabled, approved devices are available.</p>}
             </div>}
             <p className="text-[12px] text-[var(--color-muted)]">Selected targets: {targetDeviceIds.length}{targetDeviceIds.length ? ` · ${targetDeviceIds.map((targetId) => names.get(targetId) ?? targetId).join(", ")}` : ""}</p>
-            {selection.kind === "WINGET" ? <label className="text-[12px] text-[var(--color-muted)]">Installation scope <select className={`${selectClass} ml-2`} aria-label="Installation scope" value={scope} onChange={(event) => setScope(event.target.value as "MACHINE" | "USER")}><option value="MACHINE">Machine</option><option value="USER">Current user (foreground agent only)</option></select></label> : <span className="text-[12px] text-[var(--color-muted)]">Installation scope: machine</span>}
+            <label className="text-[12px] text-[var(--color-muted)]">Installation scope <select className={`${selectClass} ml-2`} aria-label="Installation scope" value={scope} onChange={(event) => setScope(event.target.value as "MACHINE" | "USER")}><option value="MACHINE">Machine</option><option value="USER">Current user (foreground agent only)</option></select></label>
           </div>
         </>}
         {createJob.isError && <div role="alert" className="mt-3 text-[12px] text-red-700">{createJob.error.message}</div>}
-        <div className="mt-5 flex justify-end gap-2"><Button disabled={createJob.isPending} onClick={() => setSelection(null)}>Cancel</Button><Button className="bg-[var(--color-primary)] text-white" disabled={(selection.kind === "WINGET" && (details.isLoading || details.isError)) || targetDeviceIds.length === 0 || (targetMode === "LAB" && (roomLayout.isLoading || roomLayout.isError)) || !canDeploy || createJob.isPending} onClick={() => createJob.mutate()}>{createJob.isPending ? "Submitting jobs…" : `Confirm installation for ${targetDeviceIds.length} PC${targetDeviceIds.length === 1 ? "" : "s"}`}</Button></div>
+        <div className="mt-5 flex justify-end gap-2"><Button disabled={createJob.isPending} onClick={() => setSelection(null)}>Cancel</Button><Button className="bg-[var(--color-primary)] text-white" disabled={details.isLoading || details.isError || targetDeviceIds.length === 0 || (targetMode === "LAB" && (roomLayout.isLoading || roomLayout.isError)) || !canDeploy || createJob.isPending} onClick={() => createJob.mutate()}>{createJob.isPending ? "Submitting jobs…" : `Confirm installation for ${targetDeviceIds.length} PC${targetDeviceIds.length === 1 ? "" : "s"}`}</Button></div>
       </section>
     </div>}
   </>;

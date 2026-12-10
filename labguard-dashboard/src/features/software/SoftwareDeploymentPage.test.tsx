@@ -24,12 +24,6 @@ beforeEach(() => {
   ]);
   mocks.rooms.mockResolvedValue([{ id: "lab-a", name: "Lab A", description: null, grid_rows: 2, grid_columns: 2 }]);
   mocks.layout.mockResolvedValue({ room: { id: "lab-a", name: "Lab A", description: null, grid_rows: 2, grid_columns: 2 }, assignments: [{ device_id: "pc-1", row: 0, column: 0 }, { device_id: "pc-2", row: 0, column: 1 }] });
-  mocks.catalog.mockResolvedValue([{
-    id: "choco-package", display_name: "Existing Tool", package_id: "vendor-tool", package_manager: "CHOCO",
-    publisher: "Vendor", description: null, version_policy: "LATEST", approved_version: null,
-    supported_scopes: ["MACHINE"], source: "CHOCO_CONFIGURED", approved: true,
-    approval_status: "APPROVED", created_at: "", approved_at: "",
-  }]);
   mocks.search.mockResolvedValue({ source: "winget", winget_version: "v1.9", results: [{ name: "Vendor Editor", package_id: "Vendor.Editor", version: "1.2.3", publisher: null, source: "winget" }] });
   mocks.details.mockResolvedValue({ display_name: "Vendor Editor", package_id: "Vendor.Editor", version: "1.2.3", publisher: "Vendor Inc", description: null, source: "winget" });
   mocks.createJob.mockResolvedValue({ id: "job-new", device_id: "pc-1", status: "PENDING" });
@@ -60,18 +54,6 @@ describe("software deployment monitor", () => {
     await waitFor(() => expect(mocks.createJob).toHaveBeenCalledWith("pc-1", {
       action: "INSTALL", package_manager: "WINGET", package_id: "Vendor.Editor",
       source: "winget", installation_scope: "MACHINE", version: "1.2.3",
-    }));
-  });
-
-  it("keeps existing approved Chocolatey package installation available", async () => {
-    const { fireEvent, waitFor } = await import("@testing-library/react");
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
-    render(<QueryClientProvider client={client}><SoftwareDeploymentPage /></QueryClientProvider>);
-    fireEvent.click(await screen.findByRole("button", { name: "Install Chocolatey package" }));
-    fireEvent.click(await screen.findByLabelText("Lab PC 01"));
-    fireEvent.click(screen.getByRole("button", { name: "Confirm installation for 1 PC" }));
-    await waitFor(() => expect(mocks.createJob).toHaveBeenCalledWith("pc-1", {
-      action: "INSTALL", catalog_package_id: "choco-package", installation_scope: "MACHINE",
     }));
   });
 

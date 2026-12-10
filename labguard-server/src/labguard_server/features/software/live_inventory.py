@@ -16,7 +16,7 @@ def _device_key(device_id: UUID) -> str:
 
 
 def accept_batch(cache: dict, device_id: UUID, payload: SoftwareInventoryBatchIn) -> tuple[dict, bool]:
-    """Accumulate batches in memory and replace the device's current view on completion."""
+    """Accumulate batches in memory, then expose only the latest reported entries."""
     now = datetime.now(UTC)
     with _lock:
         pending_collections = cache.setdefault("_pending", {})
@@ -70,17 +70,15 @@ def accept_batch(cache: dict, device_id: UUID, payload: SoftwareInventoryBatchIn
             item["first_seen_at"] = now.isoformat()
             item["last_seen_at"] = now.isoformat()
         status = pending["status"]
-        if status == "PARTIAL" and current:
-            # Keep the last complete list when a partial scan cannot safely mark entries missing.
-            merged = {item["entry_key"]: item for item in current.get("items", [])}
-            merged.update({item["entry_key"]: item for item in entries})
-            entries = list(merged.values())
+        last_complete_at = now.isoformat() if status == "COMPLETE" else (
+            current.get("last_complete_at") if current else None
+        )
         cache[_device_key(device_id)] = {"items": entries, "collection_id": collection_id,
             "request_id": str(payload.request_id) if payload.request_id else None,
             "started_at": pending["started_at"].isoformat(), "completed_at": now.isoformat(),
             "last_attempt_at": pending["started_at"].isoformat(), "status": status,
             "last_attempt_status": status, "last_successful_at": now.isoformat(),
-            "last_complete_at": now.isoformat() if status == "COMPLETE" else None,
+            "last_complete_at": last_complete_at,
             "discovered_count": len(entries), "errors": pending["errors"], "stale": False,
             "inventory_digest": pending["digest"]}
         pending_collections.pop(collection_id, None)

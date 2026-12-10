@@ -1,5 +1,7 @@
 # LabGuard v0.6 Software Management
 
+Historical v0.6 documentation. Current releases support WinGet as the only package manager; the Chocolatey workflow below has been retired. See `LabGuard_Development_State.md` for current behavior.
+
 ## Review and deployment flow
 
 1. Apply `alembic upgrade head` to create the approved package catalog, explicit review status, and persistent job tables. The current head is `0006_catalog_review_status`.

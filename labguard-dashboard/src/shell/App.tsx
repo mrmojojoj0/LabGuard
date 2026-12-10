@@ -94,7 +94,7 @@ const groups: { title: string; items: Nav[] }[] = [
     title: "SYSTEM",
     items: [
       { label: "Audit Logs", path: "/audit", icon: FileClock },
-      { label: "GUI Component Preview", path: "/gui-preview", icon: Monitor },
+      { label: "GUI Interactions", path: "/gui-preview", icon: Monitor },
       { label: "Settings", path: "/settings", icon: Settings },
     ],
   },

@@ -35,7 +35,7 @@ export const softwareApi = {
       `/devices/${id}/software/refresh`,
       json("POST", {}),
     ),
-  catalog: (filters: { search?: string; package_manager?: string; approved?: boolean } = {}) =>
+  catalog: (filters: { search?: string; package_manager?: "WINGET" | "GUI"; approved?: boolean } = {}) =>
     api<SoftwareCatalogPackage[]>(`/software/catalog${query(filters)}`),
   wingetDiscoveryStatus: () => api<WingetDiscoveryStatus>("/software/discovery/status"),
   wingetSources: () => api<{ winget_version: string; sources: Array<{ name: string }> }>("/software/discovery/sources"),
@@ -48,7 +48,7 @@ export const softwareApi = {
   importWingetPackage: (body: { package_id: string; source: string; supported_scopes: Array<"MACHINE" | "USER"> }) =>
     api<{ package: SoftwareCatalogPackage; created: boolean }>("/software/discovery/import", json("POST", body)),
   createCatalogPackage: (body: {
-    display_name: string; package_id: string; package_manager: "WINGET" | "CHOCO";
+    display_name: string; package_id: string; package_manager: "WINGET";
     publisher?: string; description?: string; version_policy: "LATEST" | "PINNED" | "SELECTABLE";
     approved_version?: string; supported_scopes: Array<"MACHINE" | "USER">;
   }) => api<SoftwareCatalogPackage>("/software/catalog", json("POST", body)),
@@ -68,7 +68,7 @@ export const softwareApi = {
     action: "INSTALL"; catalog_package_id: string; installation_scope?: "MACHINE" | "USER";
     version?: string; expires_in_seconds?: number;
   } | {
-    action: "UNINSTALL"; inventory_item_id: string; catalog_package_id?: string;
+    action: "UNINSTALL"; inventory_item_id: string; uninstall_method?: "WINGET" | "SILENT" | "GUI"; catalog_package_id?: string;
     installation_scope?: "MACHINE" | "USER"; expires_in_seconds?: number;
   }) => api<SoftwareJob>(`/devices/${deviceId}/software/jobs`, json("POST", body)),
   jobs: (deviceId?: string) => api<SoftwareJobsPage>(

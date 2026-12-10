@@ -727,6 +727,7 @@ class SoftwareInventoryEntryIn(BaseModel):
     discovery_sources: list[Literal["WINDOWS_REGISTRY", "WINGET", "CHOCO"]] = Field(default_factory=list, max_length=3)
     installation_scope: Literal["MACHINE", "USER", "UNKNOWN"]
     uninstaller_type: Literal["MSI", "EXE"] | None = None
+    silent_uninstaller_available: StrictBool = False
 
     @field_validator("install_date")
     @classmethod
@@ -738,9 +739,18 @@ class SoftwareInventoryEntryIn(BaseModel):
     @model_validator(mode="after")
     def registry_uninstaller_metadata(self):
         if (self.uninstaller_type is not None
-                and (self.source != "WINDOWS_REGISTRY"
+                and (self.source not in {"WINDOWS_REGISTRY", "WINGET"}
+                     or (self.source != "WINDOWS_REGISTRY"
+                         and "WINDOWS_REGISTRY" not in self.discovery_sources)
                      or self.installation_scope == "UNKNOWN")):
-            raise ValueError("uninstaller metadata is valid only for a scoped registry entry")
+            raise ValueError("uninstaller metadata requires a scoped registry entry")
+        if (self.silent_uninstaller_available
+                and (self.source not in {"WINDOWS_REGISTRY", "WINGET"}
+                     or (self.source != "WINDOWS_REGISTRY"
+                         and "WINDOWS_REGISTRY" not in self.discovery_sources)
+                     or self.uninstaller_type not in {"MSI", "EXE"}
+                     or self.installation_scope != "MACHINE")):
+            raise ValueError("silent uninstall requires a supported machine-scope registry entry")
         return self
 
 
@@ -785,7 +795,7 @@ class SoftwareCatalogPackageCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     display_name: StrictStr = Field(min_length=1, max_length=256)
     package_id: StrictStr = Field(min_length=1, max_length=256, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$")
-    package_manager: Literal["WINGET", "CHOCO", "GUI"]
+    package_manager: Literal["WINGET", "GUI"]
     publisher: StrictStr | None = Field(default=None, max_length=256)
     description: StrictStr | None = Field(default=None, max_length=1000)
     version_policy: Literal["LATEST", "PINNED", "SELECTABLE"] = "LATEST"
@@ -801,8 +811,6 @@ class SoftwareCatalogPackageCreate(BaseModel):
             raise ValueError("pinned packages require an approved version")
         if self.version_policy != "PINNED" and self.approved_version is not None:
             raise ValueError("only pinned packages can set an approved version")
-        if self.package_manager == "CHOCO" and self.supported_scopes != ["MACHINE"]:
-            raise ValueError("Chocolatey supports machine scope only in this release")
         if self.package_manager == "GUI" and self.installer_file_id is None:
             raise ValueError("GUI packages must reference an uploaded installer")
         if self.package_manager != "GUI" and self.installer_file_id is not None:
@@ -826,6 +834,7 @@ class WingetCatalogImport(BaseModel):
 class SoftwareJobCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: Literal["INSTALL", "UNINSTALL"]
+    uninstall_method: Literal["WINGET", "SILENT", "GUI"] | None = None
     catalog_package_id: UUID | None = None
     installer_file_id: UUID | None = None
     package_manager: Literal["WINGET"] | None = None
@@ -841,6 +850,8 @@ class SoftwareJobCreate(BaseModel):
     @model_validator(mode="after")
     def action_parameters_match(self):
         if self.action == "INSTALL":
+            if self.uninstall_method is not None:
+                raise ValueError("uninstall method is only valid for uninstall jobs")
             if self.inventory_item_id is not None:
                 raise ValueError("install jobs cannot specify an inventory item")
             direct_fields = (self.package_manager, self.package_id, self.source)
