@@ -160,6 +160,16 @@ function scrollbarArrow(component: GuiComponent, horizontal: boolean) {
   return horizontal ? ArrowRight : ArrowDown;
 }
 
+function scrollbarActionArrow(component: GuiComponent) {
+  const label = componentLabel(component).toLowerCase();
+  const direction = label.match(/\b(?:line|page)\s+(up|down|left|right)\b/)?.[1];
+  if (direction === "up") return ArrowUp;
+  if (direction === "down") return ArrowDown;
+  if (direction === "left") return ArrowLeft;
+  if (direction === "right") return ArrowRight;
+  return null;
+}
+
 function ScrollbarPreview({ component }: { component: GuiComponent }) {
   const horizontal = /horizontal/i.test(`${component.name ?? ""} ${component.automation_id ?? ""}`);
   const children = component.children ?? [];
@@ -508,6 +518,20 @@ export function GuiPreviewPage() {
                         <div className="flex flex-wrap justify-end gap-2">
                           {buttons.map(({ component }, index) => {
                             const label = componentLabel(component) || `Button ${index + 1}`;
+                            const Arrow = scrollbarActionArrow(component);
+                            if (Arrow) {
+                              return (
+                                <span
+                                  className="grid h-7 w-7 place-items-center text-[#526170] dark:text-[#b4c1cf]"
+                                  key={`button-${index}`}
+                                  role="img"
+                                  aria-label={label}
+                                  title={label}
+                                >
+                                  <Arrow size={14} strokeWidth={2.25} />
+                                </span>
+                              );
+                            }
                             const primary = /^(next|install|finish|ok|continue|done)$/i.test(label.trim());
                             return <button className={`rounded-md border px-3 py-2 text-[12px] font-semibold opacity-80 ${primary ? "border-[#1675ac] bg-[#1879b9] text-white" : "border-[#cbd5e1] bg-white text-[#334155] dark:border-[#40546a] dark:bg-[#202d3c] dark:text-[#d5dfeb]"}`} disabled title="Preview only" key={`button-${index}`}>{label}</button>;
                           })}
