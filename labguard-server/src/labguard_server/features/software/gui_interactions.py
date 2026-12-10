@@ -32,7 +32,7 @@ REQUEST_TTL = timedelta(minutes=10)
 logger = logging.getLogger("labguard_server.gui_interactions")
 _INTERACTIVE_TYPES = {"button", "checkbox", "radiobutton", "edit"}
 _INSTALLER_IDENTITY_KEYS = (
-    "operation", "package_id", "display_name", "publisher", "version",
+    "operation", "display_name", "publisher", "version",
     "sha256", "entry_key", "architecture",
     "installation_scope", "uninstaller_type",
 )
@@ -185,7 +185,6 @@ def gui_ui_fingerprint(identity: dict, snapshot: dict, *, log_context: dict | No
     operation = str(identity.get("operation") or "INSTALL").casefold()
     artifact_identity = {
         "operation": operation,
-        "package_id": _normalized_cache_text(identity.get("package_id")),
         "sha256": str(identity.get("sha256") or "").casefold(),
     }
     if operation == "uninstall":
@@ -198,7 +197,7 @@ def gui_ui_fingerprint(identity: dict, snapshot: dict, *, log_context: dict | No
         })
     title = snapshot.get("title") or snapshot.get("window_title") or ""
     payload = {
-        "version": 2,
+        "version": 3,
         "artifact": artifact_identity,
         "title": _normalized_cache_text(title),
         "heading": _gui_signature_heading(component_tree, title),

@@ -810,7 +810,6 @@ def create_ui_signature(title: str, installer_identity: dict[str, Any],
     operation = _normalized_text(installer_identity.get("operation") or "INSTALL")
     artifact_identity = {
         "operation": operation,
-        "package_id": _normalized_text(installer_identity.get("package_id")),
         "sha256": str(installer_identity.get("sha256") or "").casefold(),
     }
     if operation == "uninstall":
@@ -822,7 +821,7 @@ def create_ui_signature(title: str, installer_identity: dict[str, Any],
             "uninstaller_type": _normalized_text(installer_identity.get("uninstaller_type")),
         })
     payload = {
-        "version": 1,
+        "version": 2,
         "artifact": artifact_identity,
         "title": _normalized_text(title),
         "heading": _signature_heading(component_tree, title),
