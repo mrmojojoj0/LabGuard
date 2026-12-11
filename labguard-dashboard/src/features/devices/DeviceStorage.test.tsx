@@ -34,6 +34,8 @@ const scanResult = {
   action: "SCAN" as const,
   status: "COMPLETE" as const,
   result_code: null,
+  scan_approach: "CURRENT" as const,
+  duration_ms: 0,
   collected_at: "2026-01-01T00:00:00Z",
   volumes: [{ root: "C:\\", total_bytes: 1000, used_bytes: 700, free_bytes: 300 }],
   entries: [
@@ -124,7 +126,7 @@ describe("device storage explorer", () => {
 
     await user.click(screen.getByRole("button", { name: "Refresh current folder" }));
     await waitFor(() => expect(mocks.scanStorageFolder).toHaveBeenLastCalledWith(
-      "device-1", "scan-2", "C:\\Users",
+      "device-1", "scan-2", "C:\\Users", "CURRENT",
     ));
   });
 
@@ -158,9 +160,46 @@ describe("device storage explorer", () => {
 
     expect(await screen.findByRole("button", { name: "Data" })).toBeTruthy();
     expect(mocks.scanStorageFolder).toHaveBeenCalledWith(
-      "device-1", "scan-1", "D:\\",
+      "device-1", "scan-1", "D:\\", "CURRENT",
     );
     expect(screen.getAllByText("750 B").length).toBeGreaterThan(0);
+  });
+
+  it("scans a manually selected local path", async () => {
+    const user = userEvent.setup();
+    const selectedFile: StorageEntry = {
+      path: "D:\\Data\\archive.zip",
+      parent_path: "D:\\Data",
+      volume_root: "D:\\",
+      name: "archive.zip",
+      size_bytes: 4096,
+      depth: 2,
+      kind: "FILE",
+      quarantinable: false,
+    };
+    mocks.scanStorage.mockResolvedValue({
+      ...scanResult,
+      scan_approach: "OPTIMIZED",
+      duration_ms: 1234,
+      volumes: [{ root: "D:\\", total_bytes: 2000, used_bytes: 1200, free_bytes: 800 }],
+      entries: [selectedFile],
+    });
+    renderStorage();
+
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Scanning approach" }),
+      "OPTIMIZED",
+    );
+    await user.type(
+      screen.getByRole("textbox", { name: "Scan selected local drive or folder" }),
+      "D:\\Data",
+    );
+    await user.click(screen.getByRole("button", { name: "Scan selected path" }));
+
+    expect(await screen.findByText("archive.zip")).toBeTruthy();
+    expect(mocks.scanStorage).toHaveBeenCalledWith("device-1", "D:\\Data", "OPTIMIZED");
+    expect(screen.getByText("D:\\Data")).toBeTruthy();
+    expect(screen.getByText(/Optimized · client scan 1\.23 s/)).toBeTruthy();
   });
 
   it("opens folders, lists immediate files, and offers quarantine for an eligible file", async () => {

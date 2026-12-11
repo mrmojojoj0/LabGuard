@@ -8,6 +8,7 @@ import type {
   DeviceRestartResponse,
   DeviceTelemetry,
   StorageOperationResponse,
+  StorageScanApproach,
   PeripheralActivity,
   RdpAccessRequest,
   ScreenshotCapture,
@@ -65,11 +66,31 @@ export const devicesApi = {
     api<ScreenshotCapture>(`/devices/${deviceId}/screenshots`, { method: "POST", body: "{}" }),
   deleteScreenshot: (captureId: string) =>
     api<void>(`/screenshots/${captureId}`, { method: "DELETE" }),
-  scanStorage: (deviceId: string) =>
-    api<StorageOperationResponse>(`/devices/${deviceId}/storage/scans`, { method: "POST", body: "{}" }),
-  scanStorageFolder: (deviceId: string, scanId: string, path: string) =>
+  scanStorage: (
+    deviceId: string,
+    path?: string,
+    scanApproach: StorageScanApproach = "CURRENT",
+  ) =>
+    api<StorageOperationResponse>(`/devices/${deviceId}/storage/scans`, {
+      method: "POST",
+      body: JSON.stringify({
+        ...(path ? { path } : {}),
+        scan_approach: scanApproach,
+      }),
+    }),
+  scanStorageFolder: (
+    deviceId: string,
+    scanId: string,
+    path: string,
+    scanApproach: StorageScanApproach = "CURRENT",
+  ) =>
     api<StorageOperationResponse>(`/devices/${deviceId}/storage/scans/folder`, {
-      method: "POST", body: JSON.stringify({ scan_id: scanId, path }),
+      method: "POST",
+      body: JSON.stringify({
+        scan_id: scanId,
+        path,
+        scan_approach: scanApproach,
+      }),
     }),
   quarantineStorageEntry: (deviceId: string, scanId: string, path: string) =>
     api<StorageOperationResponse>(`/devices/${deviceId}/storage/quarantine`, {

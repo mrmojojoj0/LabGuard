@@ -67,6 +67,7 @@ from labguard_client.features.storage.operations import (
     restore_quarantined,
     scan_storage,
 )
+from labguard_client.features.storage.optimized import scan_storage_optimized
 from labguard_client.features.terminal import TerminalManager
 
 GUI_UNINSTALL_VERIFICATION_TIMEOUT_SECONDS = 120
@@ -2713,15 +2714,33 @@ class AgentClient:
             "RESTORE": {"request_id", "action", "expires_at", "quarantine_id"},
             "PURGE": {"request_id", "action", "expires_at", "quarantine_ids"},
         }
-        if action not in expected_fields or set(payload) != expected_fields[action]:
+        valid_fields = [expected_fields[action]] if action in expected_fields else []
+        if action == "SCAN":
+            scan_fields = expected_fields["SCAN"]
+            valid_fields.extend([
+                scan_fields | {"path"},
+                scan_fields | {"scan_approach"},
+                scan_fields | {"path", "scan_approach"},
+            ])
+        elif action == "SCAN_FOLDER":
+            valid_fields.append(expected_fields["SCAN_FOLDER"] | {"scan_approach"})
+        if not valid_fields or set(payload) not in valid_fields:
             logger.warning("Rejected malformed storage request")
+            return
+        scan_approach = payload.get("scan_approach", "CURRENT")
+        if scan_approach not in {"CURRENT", "OPTIMIZED"}:
+            logger.warning("Rejected unknown storage scan approach")
             return
         try:
             request_id = str(UUID(payload["request_id"]))
             expires = datetime.fromisoformat(payload["expires_at"].replace("Z", "+00:00"))
+            is_long_scan = (
+                action == "SCAN_FOLDER"
+                or action == "SCAN" and "path" in payload
+            )
             maximum_expiry = (
                 timedelta(minutes=11) if action == "PURGE"
-                else timedelta(hours=1, minutes=1) if action == "SCAN_FOLDER"
+                else timedelta(hours=1, minutes=1) if is_long_scan
                 else timedelta(minutes=3)
             )
             if (expires.tzinfo is None
@@ -2748,6 +2767,8 @@ class AgentClient:
             "quarantined_at": None,
             "truncated": False,
             "partial": False,
+            "scan_approach": scan_approach,
+            "duration_ms": None,
         }
         try:
             if expires.astimezone(UTC) <= datetime.now(UTC):
@@ -2758,15 +2779,24 @@ class AgentClient:
                 state_dir = Path(state_file).parent if state_file else None
                 if action in {"SCAN", "SCAN_FOLDER"}:
                     path = None
-                    if action == "SCAN_FOLDER":
+                    if "path" in payload:
                         if not isinstance(payload["path"], str):
                             raise StorageOperationError("invalid_request")
                         path = payload["path"]
-                    if path is None:
-                        scan = await asyncio.to_thread(scan_storage)
-                    else:
-                        scan = await asyncio.to_thread(scan_storage, path)
-                    result.update(scan)
+                    scan_function = (
+                        scan_storage if scan_approach == "CURRENT"
+                        else scan_storage_optimized
+                    )
+                    scan_started_at = asyncio.get_running_loop().time()
+                    try:
+                        if path is None:
+                            scan = await asyncio.to_thread(scan_function)
+                        else:
+                            scan = await asyncio.to_thread(scan_function, path)
+                        result.update(scan)
+                    finally:
+                        result["duration_ms"] = int(
+                            (asyncio.get_running_loop().time() - scan_started_at) * 1000)
                 elif state_dir is None:
                     raise StorageOperationError("storage_state_unavailable")
                 elif action == "QUARANTINE":

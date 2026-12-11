@@ -538,10 +538,17 @@ class StorageQuarantineCreateIn(BaseModel):
     path: StrictStr = Field(min_length=1, max_length=1024)
 
 
+class StorageScanCreateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    path: StrictStr | None = Field(default=None, min_length=1, max_length=1024)
+    scan_approach: Literal["CURRENT", "OPTIMIZED"] = "CURRENT"
+
+
 class StorageFolderScanCreateIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     scan_id: UUID
     path: StrictStr = Field(min_length=1, max_length=1024)
+    scan_approach: Literal["CURRENT", "OPTIMIZED"] = "CURRENT"
 
 
 class StorageRestoreIn(BaseModel):
@@ -608,6 +615,8 @@ class StorageOperationResultIn(BaseModel):
     quarantined_at: datetime | None = None
     truncated: StrictBool = False
     partial: StrictBool = False
+    scan_approach: Literal["CURRENT", "OPTIMIZED"] = "CURRENT"
+    duration_ms: StrictInt | None = Field(default=None, ge=0)
     batch_index: StrictInt = Field(default=0, ge=0, le=999)
     batch_count: StrictInt = Field(default=1, ge=1, le=1000)
 

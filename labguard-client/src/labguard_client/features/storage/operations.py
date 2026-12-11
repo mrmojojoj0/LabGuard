@@ -9,6 +9,7 @@ import shutil
 import stat
 import tempfile
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
@@ -27,12 +28,32 @@ class StorageOperationError(ValueError):
         self.code = code
 
 
+def _windows_logical_drive_roots(drive_types: set[int]) -> list[Path]:
+    try:
+        kernel32 = ctypes.windll.kernel32
+        drive_mask = kernel32.GetLogicalDrives()
+    except (AttributeError, OSError):
+        return []
+
+    roots = []
+    for index in range(26):
+        if not drive_mask & (1 << index):
+            continue
+        root = Path(f"{chr(ord('A') + index)}:\\")
+        try:
+            if kernel32.GetDriveTypeW(str(root)) in drive_types:
+                roots.append(root)
+        except (AttributeError, OSError):
+            continue
+    return roots
+
+
 def _fixed_volume_roots() -> list[Path]:
     roots: list[Path] = []
     try:
         partitions = psutil.disk_partitions(all=False)
     except (OSError, psutil.Error):
-        return roots
+        partitions = []
     for partition in partitions[:64]:
         root = Path(partition.mountpoint)
         if platform.system() == "Windows":
@@ -47,6 +68,19 @@ def _fixed_volume_roots() -> list[Path]:
             continue
         if root not in roots:
             roots.append(root)
+    if platform.system() == "Windows":
+        for root in _windows_logical_drive_roots({3}):
+            if root not in roots:
+                roots.append(root)
+    return roots
+
+
+def _local_scan_volume_roots() -> list[Path]:
+    roots = _fixed_volume_roots()
+    if platform.system() == "Windows":
+        for root in _windows_logical_drive_roots({2, 3}):
+            if root not in roots:
+                roots.append(root)
     return roots
 
 
@@ -274,11 +308,14 @@ def _find_scan_target(path_text: str, volume_roots: list[Path]) -> tuple[Path, P
     raise StorageOperationError("path_not_allowed")
 
 
-def scan_storage(path: str | None = None) -> dict:
-    roots = _fixed_volume_roots()
+def _scan_storage(
+        path: str | None,
+        volume_scanner: Callable[..., tuple[list[dict], bool]]) -> dict:
+    fixed_roots = _fixed_volume_roots()
+    roots = fixed_roots if path is None else _local_scan_volume_roots()
     if not roots:
         raise StorageOperationError("no_fixed_volumes")
-    allowed_roots = _allowed_user_roots(roots)
+    allowed_roots = _allowed_user_roots(fixed_roots)
     deadline = time.monotonic() + MAX_SCAN_SECONDS if path is None else None
     entry_budget = [MAX_SCAN_ENTRIES] if path is None else None
     volumes: list[dict] = []
@@ -296,7 +333,7 @@ def scan_storage(path: str | None = None) -> dict:
             })
         except (OSError, psutil.Error):
             partial = True
-        folder_entries, folder_partial = _scan_volume(
+        folder_entries, folder_partial = volume_scanner(
             volume_root, allowed_roots, deadline, entry_budget,
             scan_root=scan_root, include_files=True, base_depth=1,
             max_depth=None)
@@ -331,7 +368,7 @@ def scan_storage(path: str | None = None) -> dict:
         except (OSError, psutil.Error):
             partial = True
             continue
-        volume_entries, volume_partial = _scan_volume(
+        volume_entries, volume_partial = volume_scanner(
             root, allowed_roots, deadline, entry_budget, include_files=True)
         entries.extend(volume_entries)
         partial = partial or volume_partial
@@ -351,6 +388,10 @@ def scan_storage(path: str | None = None) -> dict:
         "truncated": entry_budget[0] <= 0 or time.monotonic() >= deadline,
         "partial": partial,
     }
+
+
+def scan_storage(path: str | None = None) -> dict:
+    return _scan_storage(path, _scan_volume)
 
 
 def _index_path(state_dir: Path) -> Path:

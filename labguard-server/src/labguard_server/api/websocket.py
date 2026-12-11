@@ -325,7 +325,7 @@ def resolve_storage_request(application, device_id: UUID,
         invariant_fields = (
             "request_id", "action", "status", "result_code", "collected_at",
             "quarantine_id", "original_path", "size_bytes", "kind", "quarantined_at",
-            "truncated", "partial",
+            "truncated", "partial", "scan_approach", "duration_ms",
         )
         if any(any(batch[field] != combined[field] for field in invariant_fields)
                for batch in batches[1:]):

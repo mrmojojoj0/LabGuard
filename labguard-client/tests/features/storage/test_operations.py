@@ -1,11 +1,12 @@
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 
-from labguard_client.features.storage import operations
+from labguard_client.features.storage import operations, optimized
 
 
 @pytest.fixture
@@ -64,6 +65,29 @@ def test_folder_scan_lists_only_immediate_contents_and_aggregate_sizes(storage_t
     assert result["partial"] is False
 
 
+def test_optimized_folder_scan_preserves_results_and_quarantine_hints(storage_tree):
+    _volume, downloads, _first, _other = storage_tree
+    (downloads / "top-level.log").write_bytes(b"z" * 10)
+
+    current = operations.scan_storage(str(downloads))
+    optimized_result = optimized.scan_storage_optimized(str(downloads))
+
+    assert optimized_result["volumes"] == current["volumes"]
+    assert optimized_result["entries"] == current["entries"]
+    assert optimized_result["partial"] == current["partial"]
+    assert optimized_result["truncated"] == current["truncated"]
+
+
+def test_optimized_volume_overview_preserves_current_results(storage_tree):
+    current = operations.scan_storage()
+    optimized_result = optimized.scan_storage_optimized()
+
+    assert optimized_result["volumes"] == current["volumes"]
+    assert optimized_result["entries"] == current["entries"]
+    assert optimized_result["partial"] == current["partial"]
+    assert optimized_result["truncated"] == current["truncated"]
+
+
 def test_folder_scan_is_not_limited_by_volume_scan_bounds(storage_tree, monkeypatch):
     _volume, downloads, _first, _other = storage_tree
     monkeypatch.setattr(operations, "MAX_SCAN_DEPTH", 1)
@@ -103,6 +127,38 @@ def test_scan_marks_directory_budget_truncation(storage_tree, monkeypatch):
     assert result["truncated"] is True
     assert result["partial"] is True
     assert len(result["entries"]) <= 1
+
+
+def test_fixed_volume_roots_include_fixed_logical_drives(monkeypatch):
+    drive_types = {"C:\\": 3, "D:\\": 3, "E:\\": 2}
+    kernel32 = SimpleNamespace(
+        GetLogicalDrives=lambda: (1 << 2) | (1 << 3) | (1 << 4),
+        GetDriveTypeW=lambda root: drive_types[root],
+    )
+    monkeypatch.setattr(operations.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(operations.psutil, "disk_partitions", lambda all: [])
+    monkeypatch.setattr(operations.ctypes, "windll", SimpleNamespace(kernel32=kernel32), raising=False)
+
+    roots = operations._fixed_volume_roots()
+
+    assert roots == [Path("C:\\"), Path("D:\\")]
+
+
+def test_local_scan_roots_include_removable_but_not_network_drives(monkeypatch):
+    drive_types = {"C:\\": 3, "D:\\": 2, "E:\\": 4}
+    kernel32 = SimpleNamespace(
+        GetLogicalDrives=lambda: (1 << 2) | (1 << 3) | (1 << 4),
+        GetDriveTypeW=lambda root: drive_types[root],
+    )
+    monkeypatch.setattr(operations.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(operations.psutil, "disk_partitions", lambda all: [])
+    monkeypatch.setattr(
+        operations.ctypes, "windll", SimpleNamespace(kernel32=kernel32), raising=False,
+    )
+
+    roots = operations._local_scan_volume_roots()
+
+    assert roots == [Path("C:\\"), Path("D:\\")]
 
 
 def test_quarantine_and_restore_are_recoverable(storage_tree, tmp_path):

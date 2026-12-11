@@ -126,6 +126,7 @@ export interface StoragePurgeResult {
   status: "PURGED" | "FAILED";
   result_code: string | null;
 }
+export type StorageScanApproach = "CURRENT" | "OPTIMIZED";
 export type StorageOperation = "SCAN" | "SCAN_FOLDER" | "QUARANTINE" | "LIST_QUARANTINE" | "RESTORE" | "PURGE";
 export interface StorageOperationResponse {
   request_id: string;
@@ -145,6 +146,8 @@ export interface StorageOperationResponse {
   quarantined_at: string | null;
   truncated: boolean;
   partial: boolean;
+  scan_approach: StorageScanApproach;
+  duration_ms: number | null;
   batch_index: number;
   batch_count: number;
   scan_id?: string;

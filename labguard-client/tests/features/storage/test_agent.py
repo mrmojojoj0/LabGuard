@@ -87,6 +87,74 @@ def test_folder_scan_request_scans_only_the_requested_folder(monkeypatch):
     assert sent[0][1]["action"] == "SCAN_FOLDER"
 
 
+def test_selected_path_scan_passes_path_to_client_scanner(monkeypatch):
+    identity = DeviceIdentity.ephemeral()
+    agent = AgentClient("http://localhost", identity, allow_insecure_dev=True)
+    scanned_paths = []
+    monkeypatch.setattr("labguard_client.agent.scan_storage", lambda path: (
+        scanned_paths.append(path) or {
+            "collected_at": datetime.now(UTC).isoformat(),
+            "volumes": [],
+            "entries": [],
+            "truncated": False,
+            "partial": False,
+        }))
+    sent = []
+
+    async def send_event(_ws, event_type, payload, _pending, _send_lock):
+        sent.append((event_type, payload))
+        return {"accepted": True}
+
+    monkeypatch.setattr(agent, "_send_session_event", send_event)
+    selected_path = r"D:\Data"
+    payload = {
+        "request_id": str(uuid4()),
+        "action": "SCAN",
+        "expires_at": (datetime.now(UTC) + timedelta(minutes=60)).isoformat(),
+        "path": selected_path,
+    }
+
+    asyncio.run(agent._run_storage_request(payload, object(), {}, asyncio.Lock()))
+
+    assert scanned_paths == [selected_path]
+    assert sent[0][1]["action"] == "SCAN"
+
+
+def test_optimized_approach_dispatches_to_optimized_scanner_and_reports_duration(monkeypatch):
+    identity = DeviceIdentity.ephemeral()
+    agent = AgentClient("http://localhost", identity, allow_insecure_dev=True)
+    scanned_paths = []
+    monkeypatch.setattr("labguard_client.agent.scan_storage_optimized", lambda path: (
+        scanned_paths.append(path) or {
+            "collected_at": datetime.now(UTC).isoformat(),
+            "volumes": [],
+            "entries": [],
+            "truncated": False,
+            "partial": False,
+        }))
+    sent = []
+
+    async def send_event(_ws, event_type, payload, _pending, _send_lock):
+        sent.append((event_type, payload))
+        return {"accepted": True}
+
+    monkeypatch.setattr(agent, "_send_session_event", send_event)
+    selected_path = r"D:\Data"
+    payload = {
+        "request_id": str(uuid4()),
+        "action": "SCAN",
+        "expires_at": (datetime.now(UTC) + timedelta(minutes=60)).isoformat(),
+        "path": selected_path,
+        "scan_approach": "OPTIMIZED",
+    }
+
+    asyncio.run(agent._run_storage_request(payload, object(), {}, asyncio.Lock()))
+
+    assert scanned_paths == [selected_path]
+    assert sent[0][1]["scan_approach"] == "OPTIMIZED"
+    assert sent[0][1]["duration_ms"] >= 0
+
+
 def test_purge_request_reports_per_item_results(monkeypatch, tmp_path):
     identity = DeviceIdentity.ephemeral()
     identity.state_file = tmp_path / "identity.json"

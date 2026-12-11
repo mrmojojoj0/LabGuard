@@ -23,6 +23,7 @@ from labguard_server.core.schemas import (DeviceApproval, DeviceChallengeRequest
                                      RdpAccessRequestOut, SoftwareCatalogPackageCreate, SoftwareJobCreate,
                                      ProcessRequestCreate, ProcessRequestOut, WingetCatalogImport,
                                      LiveNetworkInterfacesOut, StorageFolderScanCreateIn,
+                                     StorageScanCreateIn,
                                      StoragePurgeCreateIn, StorageQuarantineCreateIn,
                                      StorageRestoreIn)
 from labguard_server.core.schemas import DeviceShutdownOut, DeviceRestartOut
@@ -358,9 +359,13 @@ async def _request_storage_operation(
             "message": "Too many storage requests are currently in progress"})
 
     request_id = uuid4()
+    is_selected_path_scan = (
+        action == "SCAN_FOLDER"
+        or action == "SCAN" and extra_payload is not None and "path" in extra_payload
+    )
     request_timeout = (
         600 if action == "PURGE"
-        else STORAGE_FOLDER_SCAN_TIMEOUT_SECONDS if action == "SCAN_FOLDER"
+        else STORAGE_FOLDER_SCAN_TIMEOUT_SECONDS if is_selected_path_scan
         else 100
     )
     expires_at = now_utc() + timedelta(seconds=request_timeout + 20)
@@ -458,10 +463,16 @@ async def _request_storage_operation(
 
 @router.post("/devices/{device_id}/storage/scans")
 async def scan_device_storage(device_id: UUID, request: Request,
+                              body: StorageScanCreateIn | None = None,
                               admin=Depends(require_role("SUPER_ADMIN", csrf=True)),
                               db: Session = Depends(get_db)):
+    scan_options = {}
+    if body is not None and body.scan_approach != "CURRENT":
+        scan_options["scan_approach"] = body.scan_approach
+    if body is not None and body.path is not None:
+        scan_options["path"] = body.path
     return await _request_storage_operation(
-        device_id, request, admin, db, "SCAN")
+        device_id, request, admin, db, "SCAN", scan_options)
 
 
 @router.post("/devices/{device_id}/storage/scans/folder")
@@ -482,11 +493,14 @@ async def scan_device_storage_folder(device_id: UUID, body: StorageFolderScanCre
         raise HTTPException(status_code=403, detail={
             "code": "storage_folder_not_found",
             "message": "Folder scans must target a directory from a recent scan"})
+    payload = {
+        "path": body.path,
+        "scan_id": str(body.scan_id),
+    }
+    if body.scan_approach != "CURRENT":
+        payload["scan_approach"] = body.scan_approach
     return await _request_storage_operation(
-        device_id, request, admin, db, "SCAN_FOLDER", {
-            "path": body.path,
-            "scan_id": str(body.scan_id),
-        })
+        device_id, request, admin, db, "SCAN_FOLDER", payload)
 
 
 @router.post("/devices/{device_id}/storage/quarantine")

@@ -1,10 +1,15 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { ArrowLeft, ChevronRight, HardDrive, RefreshCw, RotateCcw, ShieldCheck, Trash2 } from "lucide-react";
 import { Button, Panel, PanelTitle } from "../../components/ui";
 import { useToast } from "../../components/Toast";
 import { devicesApi } from "./api";
-import type { StorageEntry, StorageOperationResponse, StorageQuarantineItem } from "../../lib/types";
+import type {
+  StorageEntry,
+  StorageOperationResponse,
+  StorageQuarantineItem,
+  StorageScanApproach,
+} from "../../lib/types";
 
 const chartColors = ["#4a83d4", "#20a078", "#c28b26", "#9b6bd3", "#d05b65", "#318ca5", "#d57939", "#66865b"];
 
@@ -28,6 +33,12 @@ function formatBytes(bytes: number | null | undefined): string {
     unit += 1;
   }
   return `${value.toFixed(unit ? 1 : 0)} ${units[unit]}`;
+}
+
+function formatDuration(milliseconds: number): string {
+  return milliseconds < 1000
+    ? `${milliseconds} ms`
+    : `${(milliseconds / 1000).toFixed(2)} s`;
 }
 
 function resultError(result: StorageOperationResponse) {
@@ -108,10 +119,13 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
   const toast = useToast();
   const [activeVolume, setActiveVolume] = useState<string | null>(null);
   const [currentPath, setCurrentPath] = useState<string | null>(null);
+  const [selectedPath, setSelectedPath] = useState("");
+  const [scanApproach, setScanApproach] = useState<StorageScanApproach>("CURRENT");
+  const [elapsedMs, setElapsedMs] = useState(0);
   const [scanResult, setScanResult] = useState<StorageOperationResponse | null>(null);
   const [quarantineItems, setQuarantineItems] = useState<StorageOperationResponse["quarantine_items"]>([]);
   const scan = useMutation({
-    mutationFn: () => devicesApi.scanStorage(deviceId),
+    mutationFn: () => devicesApi.scanStorage(deviceId, undefined, scanApproach),
     onSuccess: (result) => {
       if (result.status !== "COMPLETE") {
         toast(resultError(result), "error");
@@ -121,12 +135,31 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
       const firstVolume = result.volumes[0]?.root ?? null;
       setActiveVolume(firstVolume);
       setCurrentPath(firstVolume);
+      setSelectedPath(firstVolume ?? "");
     },
     onError: (error: Error) => toast(`Storage scan failed. ${error.message}`, "error"),
   });
+  const selectedPathScan = useMutation({
+    mutationFn: (path: string) => devicesApi.scanStorage(deviceId, path, scanApproach),
+    onSuccess: (result, path) => {
+      if (result.status !== "COMPLETE") {
+        toast(resultError(result), "error");
+        return;
+      }
+      setScanResult(result);
+      setActiveVolume(result.volumes[0]?.root ?? result.entries[0]?.volume_root ?? null);
+      setCurrentPath(path);
+      setSelectedPath(path);
+      toast(`Scanned ${path}.`);
+    },
+    onError: (error: Error) => toast(`Selected path scan failed. ${error.message}`, "error"),
+  });
   const folderScan = useMutation({
-    mutationFn: ({ scanId, path }: { scanId: string; path: string }) =>
-      devicesApi.scanStorageFolder(deviceId, scanId, path),
+    mutationFn: ({ scanId, path, approach }: {
+      scanId: string;
+      path: string;
+      approach: StorageScanApproach;
+    }) => devicesApi.scanStorageFolder(deviceId, scanId, path, approach),
     onSuccess: (result, variables) => {
       if (result.status !== "COMPLETE") {
         toast(resultError(result), "error");
@@ -144,6 +177,7 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
         ],
       }));
       setCurrentPath(variables.path);
+      setSelectedPath(variables.path);
       toast(`Refreshed ${variables.path}.`);
     },
     onError: (error: Error) => toast(`Folder refresh failed. ${error.message}`, "error"),
@@ -213,9 +247,23 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
     .filter((item) => item.volume_root === activeVolume
       && normalizedPath(item.parent_path) === normalizedPath(currentPath ?? ""))
     .sort((a, b) => b.size_bytes - a.size_bytes), [scanResult, activeVolume, currentPath]);
-  const busy = scan.isPending || folderScan.isPending || quarantine.isPending
+  const isScanning = scan.isPending || selectedPathScan.isPending || folderScan.isPending;
+  const busy = scan.isPending || selectedPathScan.isPending || folderScan.isPending || quarantine.isPending
     || quarantineList.isPending || restore.isPending || purge.isPending;
   const canBrowse = isSuperAdmin;
+  useEffect(() => {
+    if (!isScanning) {
+      setElapsedMs(0);
+      return;
+    }
+    const startedAt = performance.now();
+    const timer = window.setInterval(
+      () => setElapsedMs(performance.now() - startedAt),
+      100,
+    );
+    return () => window.clearInterval(timer);
+  }, [isScanning]);
+
   const refreshAfterStorageChange = () => {
     void scan.mutateAsync().then(
       () => quarantineList.mutate(),
@@ -265,10 +313,52 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
             </Button>
           </div>
         </div>
+        <form
+          className="mt-3 flex flex-wrap items-end gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const path = selectedPath.trim();
+            if (path) selectedPathScan.mutate(path);
+          }}
+        >
+          <label className="grid gap-1 text-[11px] text-[var(--color-muted)]" htmlFor="storage-scan-approach">
+            Scanning approach
+            <select
+              id="storage-scan-approach"
+              className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-[12px] text-[var(--color-foreground)]"
+              disabled={!isOnline || busy}
+              onChange={(event) => setScanApproach(
+                event.target.value === "OPTIMIZED" ? "OPTIMIZED" : "CURRENT",
+              )}
+              value={scanApproach}
+            >
+              <option value="CURRENT">Current</option>
+              <option value="OPTIMIZED">Optimized</option>
+            </select>
+          </label>
+          <label className="grid min-w-[min(100%,360px)] flex-1 gap-1 text-[11px] text-[var(--color-muted)]" htmlFor="storage-selected-path">
+            Scan selected local drive or folder
+            <input
+              id="storage-selected-path"
+              className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 font-mono text-[12px] text-[var(--color-foreground)]"
+              disabled={!isOnline || busy}
+              onChange={(event) => setSelectedPath(event.target.value)}
+              placeholder="D:\\ or D:\\Data"
+              value={selectedPath}
+            />
+          </label>
+          <Button
+            disabled={!isOnline || busy || !selectedPath.trim()}
+            type="submit"
+          >
+            {selectedPathScan.isPending ? "Scanning…" : "Scan selected path"}
+          </Button>
+          <span className="text-[11px] text-[var(--color-muted)]">Mounted local drives only; network paths aren’t scanned.</span>
+        </form>
         {!isOnline && <p className="mt-3 text-[12px] text-amber-700">The device must be online to scan or manage quarantine.</p>}
-        {folderScan.isPending && (
+        {isScanning && (
           <p role="status" className="mt-3 text-[12px] text-[var(--color-muted)]">
-            Refreshing {folderScan.variables?.path}…
+            Scanning with the {scanApproach === "CURRENT" ? "current" : "optimized"} approach · {(elapsedMs / 1000).toFixed(1)} s elapsed…
           </p>
         )}
         {(scan.data?.status === "FAILED" || scan.error) && (
@@ -290,7 +380,11 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
         )}
         {scanResult && (
           <p className="mt-2 text-[11px] text-[var(--color-muted)]">
-            Scanned {new Date(scanResult.collected_at).toLocaleString()} · {scanResult.entries.length} items reported.
+            Scanned {new Date(scanResult.collected_at).toLocaleString()} · {scanResult.entries.length} items
+            {" · "}{scanResult.scan_approach === "OPTIMIZED" ? "Optimized" : "Current"}
+            {" · client scan "}{scanResult.duration_ms == null
+              ? "duration unavailable"
+              : formatDuration(scanResult.duration_ms)}.
           </p>
         )}
       </Panel>
@@ -310,8 +404,13 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
                   onClick={() => {
                     setActiveVolume(item.root);
                     setCurrentPath(item.root);
+                    setSelectedPath(item.root);
                     if (scanResult.scan_id) {
-                      folderScan.mutate({ scanId: scanResult.scan_id, path: item.root });
+                      folderScan.mutate({
+                        scanId: scanResult.scan_id,
+                        path: item.root,
+                        approach: scanApproach,
+                      });
                     }
                   }}
                   className={`rounded-lg border p-3 text-left ${activeVolume === item.root ? "border-[var(--color-primary)] bg-[var(--color-primary-soft)]" : "border-[var(--color-border)] hover:bg-[var(--color-surface-subtle)]"}`}
@@ -332,7 +431,12 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
                 <Button
                   aria-label="Go to parent folder"
                   disabled={!currentEntry || busy}
-                  onClick={() => currentEntry && setCurrentPath(currentEntry.parent_path)}
+                  onClick={() => {
+                    if (currentEntry) {
+                      setCurrentPath(currentEntry.parent_path);
+                      setSelectedPath(currentEntry.parent_path);
+                    }
+                  }}
                 >
                   <ArrowLeft size={14} />
                 </Button>
@@ -351,6 +455,7 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
                   onClick={() => currentPath && scanResult.scan_id && folderScan.mutate({
                     scanId: scanResult.scan_id,
                     path: currentPath,
+                    approach: scanApproach,
                   })}
                 >
                   <span className="inline-flex items-center gap-1.5">
@@ -380,8 +485,13 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
                               type="button"
                               onClick={() => {
                                 setCurrentPath(entry.path);
+                                setSelectedPath(entry.path);
                                 if (scanResult.scan_id) {
-                                  folderScan.mutate({ scanId: scanResult.scan_id, path: entry.path });
+                                  folderScan.mutate({
+                                    scanId: scanResult.scan_id,
+                                    path: entry.path,
+                                    approach: scanApproach,
+                                  });
                                 }
                               }}
                               className="inline-flex max-w-full items-center gap-1.5 text-left font-mono text-[var(--color-primary)] hover:underline"
