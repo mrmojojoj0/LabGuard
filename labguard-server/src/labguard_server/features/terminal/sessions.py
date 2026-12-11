@@ -12,6 +12,7 @@ MAX_SESSIONS_PER_ADMIN = 8
 MAX_BUFFER_BYTES = 512 * 1024
 MAX_INPUT_BYTES_PER_SECOND = 32 * 1024
 MAX_INPUT_MESSAGES_PER_SECOND = 120
+STARTING_SESSION_TIMEOUT_SECONDS = 330
 ACTIVE_STATUSES = {"STARTING", "RUNNING", "CLOSING"}
 TERMINAL_STATUSES = {"CLOSED", "FAILED", "EXPIRED", "DISCONNECTED"}
 
@@ -212,6 +213,8 @@ async def terminal_session_monitor(application) -> None:
                     await session.set_status("FAILED",
                                              error_code=session.error_code or "terminal_close_timeout")
                 continue
-            if session.status == "STARTING" and now - session.created_at > timedelta(seconds=20):
+            if (session.status == "STARTING"
+                    and now - session.created_at > timedelta(
+                        seconds=STARTING_SESSION_TIMEOUT_SECONDS)):
                 await session.set_status("FAILED", error_code="terminal_start_timeout")
                 continue

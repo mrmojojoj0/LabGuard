@@ -21,27 +21,6 @@ class TerminalError(Exception):
         self.code = code
 
 
-def _execution_identity() -> tuple[str, bool]:
-    import getpass
-
-    try:
-        from labguard_client.features.software.management import (
-            is_administrator,
-            running_as_local_system,
-        )
-
-        is_system = running_as_local_system()
-        is_elevated = is_system or is_administrator()
-    except Exception:
-        is_system = False
-        is_elevated = False
-    if is_system:
-        return "NT AUTHORITY\\SYSTEM (LocalSystem; elevated)", True
-    name = getpass.getuser()[:96]
-    suffix = "elevated administrator" if is_elevated else "standard user"
-    return f"{name} ({suffix})", is_elevated
-
-
 def _shell_command(shell: str) -> tuple[str, str]:
     if os.name != "nt":
         raise TerminalError("terminal_windows_required")
@@ -190,19 +169,21 @@ class TerminalManager:
             if len(self._sessions) >= MAX_TERMINAL_SESSIONS:
                 await self._failed(session_id, "terminal_session_limit")
                 return
-            identity, elevated = _execution_identity()
-            if payload["execution_mode"] == "ELEVATED" and not elevated:
-                await self._failed(session_id, "terminal_elevation_required")
-                return
             try:
+                from labguard_client.features.terminal_worker import ActiveUserTerminal
+
                 pty = await asyncio.to_thread(
-                    _create_pty, payload["shell"], payload["cols"], payload["rows"])
+                    ActiveUserTerminal.start,
+                    payload["shell"], payload["execution_mode"],
+                    payload["cols"], payload["rows"],
+                )
             except TerminalError as exc:
                 await self._failed(session_id, exc.code)
                 return
             except Exception:
                 await self._failed(session_id, "terminal_process_start_failed")
                 return
+            identity = pty.identity
 
             process = _TerminalProcess(
                 session_id=session_id,

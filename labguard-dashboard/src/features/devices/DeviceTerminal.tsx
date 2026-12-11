@@ -14,6 +14,18 @@ function shellTitle(shell: TerminalShell) {
   return shell === "CMD" ? "Command Prompt" : "PowerShell";
 }
 
+function terminalFailureMessage(errorCode: string) {
+  const messages: Record<string, string> = {
+    terminal_elevation_cancelled: "Windows elevation was cancelled. The terminal was not opened.",
+    terminal_elevation_required: "Windows did not provide an elevated user token.",
+    terminal_interactive_user_unavailable: "No active Windows desktop user session is available on this device.",
+    terminal_interactive_user_required: "The active Windows desktop session is not running as a regular user.",
+    terminal_interactive_session_privilege_missing: "The LabGuard service cannot start a process in the active Windows user session.",
+    terminal_user_worker_start_timeout: "The terminal did not start before the Windows user-session launch timed out.",
+  };
+  return messages[errorCode] ?? `Terminal failed to start (${errorCode}).`;
+}
+
 function TerminalSessionPane({
   session,
   selected,
@@ -212,12 +224,17 @@ function TerminalSessionPane({
             {currentSession.identity ? `Running as ${currentSession.identity}` : `Starting on ${currentSession.device_label}…`}
             {currentSession.expires_at
               ? ` · Expires ${new Date(currentSession.expires_at).toLocaleTimeString()}`
-              : " · No time limit"}
+              : ""}
           </p>
         </div>
       </div>
+      {currentSession.status === "FAILED" && currentSession.error_code && (
+        <p role="alert" className="border-t border-red-200 px-3 py-2 text-[11px] text-red-700 dark:border-red-900 dark:text-red-300">
+          {terminalFailureMessage(currentSession.error_code)}
+        </p>
+      )}
       {currentSession.status === "STARTING" && (
-        <p className="px-3 py-2 text-[11px] text-[var(--color-muted)]">Waiting for the endpoint agent to start the shell…</p>
+        <p className="px-3 py-2 text-[11px] text-[var(--color-muted)]">Waiting for the endpoint to start the shell. Admin mode may be waiting for a Windows UAC prompt.</p>
       )}
       <div ref={terminalHost} className="h-[390px] min-h-[240px] w-full bg-[#0b1220] p-2" />
       <p className="border-t border-[var(--color-border)] px-3 py-2 text-[10px] text-[var(--color-muted)]">
@@ -344,7 +361,7 @@ export function DeviceTerminal({ deviceId, isOnline }: { deviceId: string; isOnl
     if (!isOnline) return;
     const confirmed = window.confirm(
       `Open an unrestricted ${shellTitle(shell)} on this device? ` +
-      "Commands run as the LabGuard agent identity. If the agent is elevated, the shell may have full system control.",
+      "User mode runs as the active Windows desktop user. Admin mode asks Windows to elevate the shell and may show a UAC consent or administrator-credentials prompt.",
     );
     if (!confirmed) return;
     setTerminalError(null);
@@ -456,7 +473,7 @@ export function DeviceTerminal({ deviceId, isOnline }: { deviceId: string; isOnl
               </label>
             </div>
             <p className="text-[10px] text-[var(--color-muted)]">
-              User mode runs with the agent account's permissions. Admin mode requires the agent to already have an elevated Windows token; it does not launch a UAC prompt or switch accounts.
+              User mode runs as the active Windows desktop user. Admin mode asks Windows to elevate the shell in that session; Windows may request consent or administrator credentials. The session shows the account and elevation state it actually receives.
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <Button type="submit" className="gap-1.5" disabled={!isOnline || openMutation.isPending}>

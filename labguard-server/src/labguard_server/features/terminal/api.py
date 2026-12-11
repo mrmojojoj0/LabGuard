@@ -122,7 +122,11 @@ async def create_terminal_session(body: TerminalSessionCreate, request: Request,
             "device_id": str(body.device_id),
             "shell": body.shell,
             "execution_mode": body.execution_mode,
-            "execution_context": "verified_agent_process_token",
+            "execution_context": (
+                "active_console_user"
+                if body.execution_mode == "CURRENT"
+                else "active_console_user_uac_elevation"
+            ),
             "reason": body.reason,
             "session_lifetime": "unlimited",
         })
