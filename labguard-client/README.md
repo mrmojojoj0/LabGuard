@@ -9,7 +9,7 @@ Windows endpoint agent for authenticated device enrollment, heartbeat, telemetry
 - `platform/windows/` contains Windows Service, configuration, and security adapters.
 - `features/<feature>/` groups software, telemetry, network, peripherals, remote access, processes, files, and screenshots.
 - `tests/core/` and `tests/features/` mirror the client source areas.
-- `deprecated/` holds the disabled legacy GUI installer worker and is excluded from client builds; the current human-approved flow and active-session broker are in `features/software/gui_automation.py` and `features/software/gui_session.py`.
+- `deprecated/` holds disabled legacy code, including the GUI installer worker and previous storage scanner, and is excluded from client builds. Active storage scans use `features/storage/optimized.py`.
 
 LAB_ADMIN on-demand screenshot requests run a temporary hidden helper as LocalSystem in the active console session; it shows no window or notification and does not impersonate the logged-in user. The helper saves a downscaled JPEG to the system temporary directory, and the service uploads it in bounded chunks over the authenticated WebSocket. An active console session is required. Install updated client dependencies (including Pillow) on each endpoint. Server captures are automatically deleted after 24 hours and can be manually deleted in the dashboard.
 

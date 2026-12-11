@@ -441,16 +441,17 @@ async def _request_storage_operation(
                 if not _storage_path_is_same_or_child(path, target_path)
             })
         entries.update({item["path"]: item for item in result["entries"]})
+        volumes = (
+            source_scan["volumes"]
+            if action == "SCAN_FOLDER" and source_scan is not None
+            else result["volumes"]
+        )
         request.app.state.storage_scans[str(request_id)] = {
             "device_id": str(device_id),
             "administrator_id": str(admin.id),
             "expires_at": monotonic() + 10 * 60,
             "entries": entries,
-            "volumes": (
-                result["volumes"] if result["volumes"]
-                else source_scan["volumes"] if source_scan is not None
-                else []
-            ),
+            "volumes": volumes,
         }
         _prune_storage_scans(request.app)
     return {
