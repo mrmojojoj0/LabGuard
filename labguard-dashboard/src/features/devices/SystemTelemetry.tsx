@@ -92,6 +92,103 @@ export function OperatingSystemUptime({ data }: { data: TelemetrySnapshot | null
   );
 }
 
+export function SystemTelemetrySummary({
+  data,
+  stale,
+}: {
+  data: TelemetrySnapshot | null | undefined;
+  stale: boolean;
+}) {
+  const totalBytes =
+    data?.storage_partitions.reduce((sum, item) => sum + item.total_bytes, 0) ??
+    0;
+  const usedBytes =
+    data?.storage_partitions.reduce((sum, item) => sum + item.used_bytes, 0) ??
+    0;
+  const diskPercent = totalBytes ? (usedBytes / totalBytes) * 100 : null;
+
+  return (
+    <Panel>
+      <PanelTitle
+        aside={
+          data ? (
+            <span
+              className={`rounded-full px-2 py-1 text-[12px] font-bold tracking-[.5px] ${stale ? "bg-[var(--color-warning-soft)] text-[var(--color-warning)]" : "bg-[var(--color-success-soft)] text-[var(--color-success)]"}`}
+            >
+              {stale ? "STALE" : "CURRENT"}
+            </span>
+          ) : undefined
+        }
+      >
+        Hardware &amp; resources
+      </PanelTitle>
+      {data ? (
+        <>
+          <div className="grid gap-2 sm:grid-cols-3">
+            <div className="grid grid-cols-[20px_1fr] items-center gap-x-2 gap-y-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3">
+              <Cpu size={16} className="row-span-2 text-[var(--color-primary)]" />
+              <span className="text-[12px] text-[var(--color-muted)]">
+                CPU utilization
+              </span>
+              <strong className="col-start-2 text-xl font-bold text-[var(--color-foreground)]">
+                {data.cpu.utilization_percent.toFixed(1)}%
+              </strong>
+              <small className="col-span-2 truncate text-[12px] text-[var(--color-muted)]">
+                {data.cpu.processor_name || "Processor name unavailable"} ·{" "}
+                {data.cpu.logical_processors} logical
+                {data.cpu.physical_cores
+                  ? ` · ${data.cpu.physical_cores} cores`
+                  : ""}
+              </small>
+            </div>
+            <div className="grid grid-cols-[20px_1fr] items-center gap-x-2 gap-y-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3">
+              <MemoryStick
+                size={16}
+                className="row-span-2 text-[var(--color-success)]"
+              />
+              <span className="text-[12px] text-[var(--color-muted)]">
+                Memory utilization
+              </span>
+              <strong className="col-start-2 text-xl font-bold text-[var(--color-foreground)]">
+                {data.memory.utilization_percent.toFixed(1)}%
+              </strong>
+              <small className="col-span-2 truncate text-[12px] text-[var(--color-muted)]">
+                {formatBytes(data.memory.used_bytes)} used of{" "}
+                {formatBytes(data.memory.total_bytes)}
+              </small>
+            </div>
+            <div className="grid grid-cols-[20px_1fr] items-center gap-x-2 gap-y-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3">
+              <HardDrive
+                size={16}
+                className="row-span-2 text-[var(--color-warning)]"
+              />
+              <span className="text-[12px] text-[var(--color-muted)]">
+                Disk utilization
+              </span>
+              <strong className="col-start-2 text-xl font-bold text-[var(--color-foreground)]">
+                {diskPercent === null
+                  ? "Unavailable"
+                  : `${diskPercent.toFixed(1)}%`}
+              </strong>
+              <small className="col-span-2 truncate text-[12px] text-[var(--color-muted)]">
+                {data.storage_partitions.length} mounted volume
+                {data.storage_partitions.length === 1 ? "" : "s"}
+              </small>
+            </div>
+          </div>
+          <p className="mt-2 text-[12px] text-[var(--color-muted)]">
+            Last update received {new Date(data.received_at).toLocaleString()}
+          </p>
+        </>
+      ) : (
+        <p className="py-3 text-[12px] text-[var(--color-muted)]">
+          Resource metrics are available when the device is online.
+        </p>
+      )}
+    </Panel>
+  );
+}
+
 export function NetworkInterfaces({ deviceId, canRefresh }: { deviceId: string; canRefresh: boolean }) {
   const [result, setResult] = useState<LiveNetworkInterfacesResponse | null>(null);
   const initialRequestDeviceId = useRef<string | null>(null);
@@ -333,21 +430,21 @@ export function SystemTelemetry({ id, isOnline }: { id: string; isOnline: boolea
   if (isOnline && latest.isError)
     return (
       <Panel>
-        <PanelTitle>System overview (resource usage)</PanelTitle>
+        <PanelTitle>Performance (resource usage)</PanelTitle>
         <QueryError error={latest.error} />
       </Panel>
     );
   if (isOnline && latest.isLoading)
     return (
       <Panel>
-        <PanelTitle>System overview (resource usage)</PanelTitle>
+        <PanelTitle>Performance (resource usage)</PanelTitle>
         <Skeleton rows={4} />
       </Panel>
     );
   if (!data)
     return (
       <Panel>
-        <PanelTitle>System overview (resource usage)</PanelTitle>
+        <PanelTitle>Performance (resource usage)</PanelTitle>
         <div className="flex flex-col items-center gap-2 p-6 text-center text-[var(--color-muted)]">
           <Activity size={18} className="text-[var(--color-primary)]" />
           <strong className="text-[12px] text-[var(--color-foreground)]">
@@ -373,7 +470,7 @@ export function SystemTelemetry({ id, isOnline }: { id: string; isOnline: boolea
             </span>
           }
         >
-          System overview (resource usage)
+          Performance (resource usage)
         </PanelTitle>
         <div className="mb-3.5 mt-[-5px] text-[12px] text-[var(--color-muted)]">
           Last update received {new Date(data.received_at).toLocaleString()}

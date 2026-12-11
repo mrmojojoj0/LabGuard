@@ -12,6 +12,33 @@ export interface Device {
   enabled: boolean;
   agent_version: string | null;
 }
+export type TerminalShell = "POWERSHELL" | "CMD";
+export type TerminalExecutionMode = "CURRENT" | "ELEVATED";
+export interface TerminalGateStatus {
+  enabled: boolean;
+  reason: string | null;
+  source: string | null;
+  observed_at: string | null;
+}
+export interface TerminalSession {
+  id: string;
+  device_id: string;
+  device_label: string;
+  shell: TerminalShell;
+  execution_mode: TerminalExecutionMode;
+  reason: string;
+  status: string;
+  created_at: string;
+  expires_at: string;
+  identity: string | null;
+  error_code: string | null;
+  exit_code: number | null;
+}
+export interface TerminalSessionOutput extends TerminalSession {
+  output: string;
+  cursor: number;
+  truncated: boolean;
+}
 export interface DeviceStatus {
   device_id: string;
   agent_state: string;
@@ -75,6 +102,57 @@ export interface TelemetryPartition {
   used_bytes: number;
   free_bytes: number;
   utilization_percent: number;
+}
+export interface StorageVolume {
+  root: string;
+  total_bytes: number;
+  used_bytes: number;
+  free_bytes: number;
+}
+export interface StorageEntry {
+  path: string;
+  parent_path: string;
+  volume_root: string;
+  name: string;
+  size_bytes: number;
+  depth: number;
+  kind: "DIRECTORY" | "FILE";
+  quarantinable: boolean;
+}
+export interface StorageQuarantineItem {
+  quarantine_id: string;
+  original_path: string;
+  size_bytes: number;
+  kind: "DIRECTORY" | "FILE";
+  quarantined_at: string;
+}
+export interface StoragePurgeResult {
+  quarantine_id: string;
+  status: "PURGED" | "FAILED";
+  result_code: string | null;
+}
+export type StorageOperation = "SCAN" | "SCAN_FOLDER" | "QUARANTINE" | "LIST_QUARANTINE" | "RESTORE" | "PURGE";
+export interface StorageOperationResponse {
+  request_id: string;
+  device_id: string;
+  action: StorageOperation;
+  status: "COMPLETE" | "FAILED";
+  result_code: string | null;
+  collected_at: string;
+  volumes: StorageVolume[];
+  entries: StorageEntry[];
+  quarantine_items: StorageQuarantineItem[];
+  purge_results: StoragePurgeResult[];
+  quarantine_id: string | null;
+  original_path: string | null;
+  size_bytes: number | null;
+  kind: "DIRECTORY" | "FILE" | null;
+  quarantined_at: string | null;
+  truncated: boolean;
+  partial: boolean;
+  batch_index: number;
+  batch_count: number;
+  scan_id?: string;
 }
 export interface TelemetryInterface {
   name: string;

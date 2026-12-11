@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 from labguard_server.core.models import DeviceProcessRequest, now_utc
 from labguard_server.core.services import claim_device_ticket, record_agent_event
 from labguard_server.core.schemas import (TelemetrySnapshotIn, LiveNetworkInterfacesResultIn,
-                                     DeviceShutdownResultIn, DeviceRestartResultIn)
+                                     DeviceShutdownResultIn, DeviceRestartResultIn,
+                                     StorageOperationResultIn)
 from labguard_server.features.telemetry.service import (clear_live_telemetry, consume_rejected_telemetry_sequence,
     consume_live_report_sequence, record_telemetry)
 from labguard_server.core.schemas import SoftwareInventoryBatchIn
@@ -41,6 +42,11 @@ from labguard_server.features.screenshots.service import receive_chunk, fail_cap
 from labguard_server.core.schemas import WfpEventBatchIn
 from labguard_server.features.network.wfp import record_wfp_batch
 from labguard_server.features.exams.management import record_browser_scan, dispatch_exam_capture
+from labguard_server.features.terminal.schemas import TerminalClientEvent
+from labguard_server.features.terminal.sessions import (
+    mark_device_sessions_disconnected,
+    record_agent_event as record_terminal_agent_event,
+)
 
 router = APIRouter(prefix="/api/v1")
 gui_interaction_logger = logging.getLogger("labguard_server.gui_interactions")
@@ -282,6 +288,72 @@ async def send_live_network_interfaces_request(application, device_id: UUID, req
         return False
 
 
+async def send_storage_request(application, device_id: UUID, payload: dict) -> bool:
+    websocket = application.state.active_devices.get(device_id)
+    if websocket is None:
+        return False
+    try:
+        await _send(websocket, device_id, "server.storage.request", payload)
+        return True
+    except (RuntimeError, WebSocketDisconnect):
+        return False
+
+
+def resolve_storage_request(application, device_id: UUID,
+                            result: StorageOperationResultIn) -> bool:
+    pending = application.state.storage_requests.get(str(result.request_id))
+    if (pending is None or pending["device_id"] != str(device_id)
+            or pending["action"] != result.action):
+        return False
+    if pending["batch_count"] is not None and pending["batch_count"] != result.batch_count:
+        return False
+    if result.batch_index != 0 and result.volumes:
+        return False
+    pending["batch_count"] = result.batch_count
+    index = result.batch_index
+    batch_value = result.model_dump(mode="json")
+    previous = pending["batches"].get(index)
+    if previous is not None and previous != batch_value:
+        return False
+    pending["batches"][index] = batch_value
+    if len(pending["batches"]) == result.batch_count and not pending["future"].done():
+        batches = [pending["batches"].get(batch_index) for batch_index in range(result.batch_count)]
+        if any(batch is None for batch in batches):
+            return False
+        combined = dict(batches[0])
+        invariant_fields = (
+            "request_id", "action", "status", "result_code", "collected_at",
+            "quarantine_id", "original_path", "size_bytes", "kind", "quarantined_at",
+            "truncated", "partial",
+        )
+        if any(any(batch[field] != combined[field] for field in invariant_fields)
+               for batch in batches[1:]):
+            return False
+        combined["entries"] = [
+            item for batch in batches for item in (batch or {}).get("entries", [])
+        ]
+        combined["quarantine_items"] = [
+            item for batch in batches for item in (batch or {}).get("quarantine_items", [])
+        ]
+        combined["purge_results"] = [
+            item for batch in batches for item in (batch or {}).get("purge_results", [])
+        ]
+        if (len(combined["entries"]) > 1500
+                or len(combined["quarantine_items"]) > 1024
+                or len(combined["purge_results"]) > 1024):
+            return False
+        if len({item["path"] for item in combined["entries"]}) != len(combined["entries"]):
+            return False
+        if len({item["quarantine_id"] for item in combined["quarantine_items"]}) != len(
+                combined["quarantine_items"]):
+            return False
+        if len({item["quarantine_id"] for item in combined["purge_results"]}) != len(
+                combined["purge_results"]):
+            return False
+        pending["future"].set_result(combined)
+    return True
+
+
 async def send_device_shutdown_request(application, device_id: UUID, request_id: UUID) -> bool:
     websocket = application.state.active_devices.get(device_id)
     if websocket is None:
@@ -399,6 +471,17 @@ async def send_screenshot_request(application, device_id: UUID, payload: dict) -
         return False
 
 
+async def send_terminal_command(application, device_id: UUID, payload: dict) -> bool:
+    websocket = application.state.active_devices.get(device_id)
+    if websocket is None:
+        return False
+    try:
+        await _send(websocket, device_id, "server.terminal.command", payload)
+        return True
+    except (RuntimeError, WebSocketDisconnect):
+        return False
+
+
 @router.websocket("/agent/session")
 async def agent_session(websocket: WebSocket):
     authorization = websocket.headers.get("authorization", "")
@@ -475,9 +558,60 @@ async def agent_session(websocket: WebSocket):
                                   "client.exam.browser_scan",
                                   "client.gui.observation", "client.gui.action_result",
                                   "client.network.wfp", "client.screenshot.chunk", "client.screenshot.failed",
-                                  "client.file.delivery.result"}:
+                                  "client.file.delivery.result", "client.terminal.event",
+                                  "client.storage.result"}:
                 await websocket.close(code=4400, reason="unsupported_event")
                 return
+            if event.type == "client.terminal.event":
+                try:
+                    terminal_event = TerminalClientEvent.model_validate(event.payload)
+                except ValidationError:
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id), "accepted": False,
+                        "reason": "invalid_terminal_event",
+                    })
+                    continue
+                try:
+                    await asyncio.to_thread(_record, device_id, event.sequence, event.type, websocket)
+                    accepted = await record_terminal_agent_event(
+                        websocket.app, device_id, terminal_event.model_dump(mode="python"))
+                except HTTPException:
+                    await websocket.close(code=4401, reason="device_not_authorized_or_replayed")
+                    return
+                except Exception:
+                    logging.getLogger("labguard_server.api.websocket").exception(
+                        "Failed processing terminal event")
+                    accepted = False
+                await _send(websocket, device_id, "server.ack", {
+                    "event_id": str(event.event_id), "accepted": accepted,
+                    "reason": None if accepted else "terminal_session_not_found_or_closed",
+                })
+                continue
+            if event.type == "client.storage.result":
+                try:
+                    storage_result = StorageOperationResultIn.model_validate(event.payload)
+                except ValidationError:
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id), "accepted": False,
+                        "reason": "invalid_storage_result",
+                    })
+                    continue
+                try:
+                    await asyncio.to_thread(_record, device_id, event.sequence, event.type, websocket)
+                    accepted = resolve_storage_request(
+                        websocket.app, device_id, storage_result)
+                except HTTPException:
+                    await websocket.close(code=4401, reason="device_not_authorized_or_replayed")
+                    return
+                except Exception:
+                    logging.getLogger("labguard_server.api.websocket").exception(
+                        "Failed processing storage result")
+                    accepted = False
+                await _send(websocket, device_id, "server.ack", {
+                    "event_id": str(event.event_id), "accepted": accepted,
+                    "reason": None if accepted else "storage_request_not_found_or_invalid",
+                })
+                continue
             if event.type == "client.file.delivery.result":
                 try:
                     delivery_result = FileDeliveryResultIn.model_validate(event.payload)
@@ -1019,6 +1153,7 @@ async def agent_session(websocket: WebSocket):
         if active.get(device_id) is websocket:
             active.pop(device_id, None)
             websocket.app.state.active_device_send_locks.pop(device_id, None)
+            await mark_device_sessions_disconnected(websocket.app, device_id)
             clear_live_telemetry(websocket.app.state.live_telemetry, device_id)
             clear_live_peripherals(websocket.app.state.live_peripherals, device_id)
             clear_live_software(websocket.app.state.live_software_inventory, device_id)

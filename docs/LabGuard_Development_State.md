@@ -1,8 +1,16 @@
 # LabGuard Development State and Handoff
 
-Updated: 2026-12-10
-Current baseline: existing fleet management and screenshots, an exam scheduling/dashboard foundation (endpoint restrictions remain incomplete), and WinGet-only package-manager support
-Next: implement authenticated exam policy delivery and reversible Windows enforcement; see `docs/LabGuard_Exam_Management.md`
+Updated: 2026-12-11
+Current baseline: existing fleet management and screenshots, an exam scheduling/dashboard foundation (endpoint restrictions remain incomplete), WinGet-only package-manager support, and an authorized but incomplete remote-terminal milestone
+Next: define and verify the physical enablement gate before activating remote terminal; exam policy delivery and reversible Windows enforcement remain outstanding as described in `docs/LabGuard_Exam_Management.md`
+
+## Remote terminal support authorization (2026-12-11)
+
+An interactive PowerShell/CMD terminal is authorized as a separate manual-support milestone for cases where typed operations cannot solve a problem. It may accept unrestricted operator-entered commands only through a dedicated API and authenticated device WSS protocol; do not pass command text through software jobs or other generic job schemas. Initial access is SUPER_ADMIN-only, one enabled/approved online device per session, with an operator reason, audit trail, visible process-token identity (including LocalSystem when applicable), bounded lifetime and I/O, immediate revocation, and shell-process-tree cleanup on close, disconnect, expiry, and service stop. Do not persist raw terminal text by default. If transcript storage is enabled, encrypt it, restrict access, and set retention because terminal content can contain secrets.
+
+Production activation requires an independent physical enablement control. Document its trust boundary and implement a fresh authenticated gate signal that the server checks for each session, failing closed if the control is disabled, missing, or stale. CSRF and RBAC are still mandatory but do not replace this physical gate. Do not enable the feature in a deployment until the gate is operational and its hardware/server failure cases have been verified.
+
+The current worktree has an incomplete server-side terminal draft: its API is not mounted, and client protocol and dashboard support are absent. Treat it as unavailable until the full gated milestone is implemented and verified. This authorization updates the earlier blanket arbitrary-shell exclusion only for the dedicated terminal path.
 
 ## Current package-manager support (2026-12-10)
 
@@ -62,13 +70,13 @@ The existing architecture preserves one server-side authority for device lifecyc
 - v0.6 individual software management and corrections: approved package catalog with explicit pending/approved/rejected/revoked review status, typed persisted one-device jobs, WinGet jobs, install/uninstall confirmation, progress/results, inventory verification and reconnect/deduplication. Inventory freshness treats PARTIAL as a successful snapshot while keeping last attempt, last successful, and last complete timestamps distinct. Registry view no longer determines app architecture; duplicate registry representations are normalized.
 - v0.7 centralized WinGet discovery: the server detects its WinGet executable/version and execution identity, lists configured source names, searches repository packages, retrieves metadata for exact package IDs, and adds selected results as deduplicated PENDING catalog entries. Super Admin review/approval and existing individual deployment jobs remain the authority. Clients continue collecting local installed-software inventory and executing jobs. Chocolatey was unchanged at that milestone and was retired on 2026-12-10.
 
-Do not implement telemetry expansion, bulk deployment, remote desktop, arbitrary shell, process termination, USB control or software auto-update as part of a v0.6 continuation.
+Do not implement telemetry expansion, bulk deployment, remote desktop, process termination, USB control or software auto-update as part of a v0.6 continuation. Remote terminal is authorized only as the separate, physically gated milestone above; its commands remain outside the v0.6 job system.
 
 ## v0.6 catalog, security, and job flow
 
 Super Admin creates catalog records and explicitly approves, rejects, or revokes them. Entries include display name, exact package ID, manager, publisher/description, version policy, scopes, source and approval metadata. Rejected entries stay available for review, but viewers and operators only receive approved catalog rows. Install/uninstall job creation is LAB_ADMIN+ with CSRF; catalog mutations are Super Admin with CSRF. Job reads are Viewer+. Server audit records catalog mutations and job requests.
 
-WinGet is fixed to the community source. The client uses fixed argument lists and `shell=False`; no arbitrary download URL, executable path, uninstall string, shell, or PowerShell can be submitted. The server validates approved catalog identity, device availability, scope/version, uninstall inventory match, job expiry and active-job conflicts. Chocolatey support was removed on 2026-12-10; see the current support note above.
+WinGet is fixed to the community source. The client uses fixed argument lists and `shell=False`; no arbitrary download URL, executable path, uninstall string, shell, or PowerShell can be submitted through a software job. The server validates approved catalog identity, device availability, scope/version, uninstall inventory match, job expiry and active-job conflicts. Interactive shell access is limited to the dedicated remote-terminal milestone above. Chocolatey support was removed on 2026-12-10; see the current support note above.
 
 The job database record is committed before dispatch. Offline requests stay PENDING. An authenticated reconnect receives nonexpired pending work; DISPATCHED/RUNNING work may be offered again. The client persists ACCEPTED/RUNNING/terminal journal state before side effects, reports accepted/started/progress/completed/failed over the existing schema_version 1 WebSocket, and refreshes inventory. Success requires manager exit success and inventory confirmation. If it reconnects with an uncertain RUNNING journal entry, it reports `agent_restart_result_unknown` and does not run it again. Server events produce `software.job` SSE invalidations; dashboard queries use real REST job data.
 

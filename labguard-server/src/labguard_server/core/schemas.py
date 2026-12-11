@@ -503,6 +503,144 @@ class LiveNetworkInterfacesOut(BaseModel):
     error_code: Literal["collection_failed"] | None = None
 
 
+class StorageVolumeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    root: StrictStr = Field(min_length=1, max_length=1024)
+    total_bytes: StrictInt = Field(ge=0, le=2**63 - 1)
+    used_bytes: StrictInt = Field(ge=0, le=2**63 - 1)
+    free_bytes: StrictInt = Field(ge=0, le=2**63 - 1)
+
+
+class StorageEntryIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    path: StrictStr = Field(min_length=1, max_length=1024)
+    parent_path: StrictStr = Field(min_length=1, max_length=1024)
+    volume_root: StrictStr = Field(min_length=1, max_length=1024)
+    name: StrictStr = Field(min_length=1, max_length=256)
+    size_bytes: StrictInt = Field(ge=0, le=2**63 - 1)
+    depth: StrictInt = Field(ge=1, le=10)
+    kind: Literal["DIRECTORY", "FILE"]
+    quarantinable: StrictBool
+
+
+class StorageQuarantineItemIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    quarantine_id: UUID
+    original_path: StrictStr = Field(min_length=1, max_length=1024)
+    size_bytes: StrictInt = Field(ge=0, le=2**63 - 1)
+    kind: Literal["DIRECTORY", "FILE"]
+    quarantined_at: datetime
+
+
+class StorageQuarantineCreateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    scan_id: UUID
+    path: StrictStr = Field(min_length=1, max_length=1024)
+
+
+class StorageFolderScanCreateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    scan_id: UUID
+    path: StrictStr = Field(min_length=1, max_length=1024)
+
+
+class StorageRestoreIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    quarantine_id: UUID
+
+
+class StoragePurgeCreateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    quarantine_ids: list[UUID] = Field(min_length=1, max_length=1024)
+
+    @model_validator(mode="after")
+    def unique_quarantine_ids(self):
+        if len(set(self.quarantine_ids)) != len(self.quarantine_ids):
+            raise ValueError("Quarantine IDs must be unique")
+        return self
+
+
+class StoragePurgeResultIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    quarantine_id: UUID
+    status: Literal["PURGED", "FAILED"]
+    result_code: Literal[
+        "request_expired", "quarantine_not_found", "quarantine_path_invalid",
+        "quarantine_purge_failed", "quarantine_index_write_failed",
+        "quarantine_index_temp_cleanup_failed", "quarantine_index_invalid",
+        "quarantine_index_unavailable", "path_not_allowed",
+    ] | None = None
+
+    @model_validator(mode="after")
+    def status_matches_result(self):
+        if (self.status == "PURGED") != (self.result_code is None):
+            raise ValueError("Purge status and result code do not match")
+        return self
+
+
+class StorageOperationResultIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_id: UUID
+    action: Literal[
+        "SCAN", "SCAN_FOLDER", "QUARANTINE", "LIST_QUARANTINE", "RESTORE", "PURGE",
+    ]
+    status: Literal["COMPLETE", "FAILED"]
+    result_code: Literal[
+        "no_fixed_volumes", "path_not_allowed", "path_not_found",
+        "not_a_regular_file_or_directory", "path_type_changed",
+        "quarantine_index_unavailable", "quarantine_index_invalid", "invalid_request",
+        "storage_state_unavailable",
+        "quarantine_index_write_failed", "quarantine_index_temp_cleanup_failed",
+        "quarantine_destination_exists", "quarantine_path_invalid", "quarantine_failed", "quarantine_not_found",
+        "quarantine_purge_failed",
+        "restore_target_exists", "restore_failed", "request_expired",
+        "storage_operation_failed", "storage_result_too_large",
+    ] | None = None
+    collected_at: datetime
+    volumes: list[StorageVolumeIn] = Field(default_factory=list, max_length=64)
+    entries: list[StorageEntryIn] = Field(default_factory=list, max_length=20)
+    quarantine_items: list[StorageQuarantineItemIn] = Field(default_factory=list, max_length=20)
+    purge_results: list[StoragePurgeResultIn] = Field(default_factory=list, max_length=20)
+    quarantine_id: UUID | None = None
+    original_path: StrictStr | None = Field(default=None, max_length=1024)
+    size_bytes: StrictInt | None = Field(default=None, ge=0, le=2**63 - 1)
+    kind: Literal["DIRECTORY", "FILE"] | None = None
+    quarantined_at: datetime | None = None
+    truncated: StrictBool = False
+    partial: StrictBool = False
+    batch_index: StrictInt = Field(default=0, ge=0, le=999)
+    batch_count: StrictInt = Field(default=1, ge=1, le=1000)
+
+    @model_validator(mode="after")
+    def batch_and_action_fields_match(self):
+        if self.batch_index >= self.batch_count:
+            raise ValueError("Storage result batch index exceeds batch count")
+        if (self.status == "COMPLETE") != (self.result_code is None):
+            raise ValueError("Storage result status and result code do not match")
+        if self.action not in {"SCAN", "SCAN_FOLDER"} and (self.volumes or self.entries):
+            raise ValueError("Only storage scans can include volumes or folders")
+        if self.action != "LIST_QUARANTINE" and self.quarantine_items:
+            raise ValueError("Only quarantine listings can include quarantine items")
+        if self.action != "PURGE" and self.purge_results:
+            raise ValueError("Only purge operations can include purge results")
+        if self.action == "PURGE" and self.status == "COMPLETE" and not self.purge_results:
+            raise ValueError("Completed purge operations require per-item results")
+        if self.action not in {"QUARANTINE", "RESTORE"} and (
+                self.quarantine_id is not None or self.original_path is not None
+                or self.size_bytes is not None or self.kind is not None
+                or self.quarantined_at is not None):
+            raise ValueError("Only quarantine operations can include a target result")
+        if (self.status == "COMPLETE" and self.action in {"QUARANTINE", "RESTORE"}
+                and (self.quarantine_id is None or self.original_path is None
+                     or self.size_bytes is None or self.kind is None)):
+            raise ValueError("Completed quarantine operations require a target result")
+        if self.status == "COMPLETE" and self.action == "QUARANTINE" and self.quarantined_at is None:
+            raise ValueError("Completed quarantine operations require a timestamp")
+        if self.action == "RESTORE" and self.quarantined_at is not None:
+            raise ValueError("Restore results cannot include a quarantine timestamp")
+        return self
+
+
 class DeviceShutdownResultIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     request_id: UUID

@@ -7,11 +7,17 @@ import type {
   DeviceShutdownResponse,
   DeviceRestartResponse,
   DeviceTelemetry,
+  StorageOperationResponse,
   PeripheralActivity,
   RdpAccessRequest,
   ScreenshotCapture,
   TelemetrySample,
   TelemetrySummary,
+  TerminalExecutionMode,
+  TerminalGateStatus,
+  TerminalSession,
+  TerminalSessionOutput,
+  TerminalShell,
 } from "../../lib/types";
 export const devicesApi = {
   list: () => api<Device[]>("/devices"),
@@ -60,4 +66,52 @@ export const devicesApi = {
     api<ScreenshotCapture>(`/devices/${deviceId}/screenshots`, { method: "POST", body: "{}" }),
   deleteScreenshot: (captureId: string) =>
     api<void>(`/screenshots/${captureId}`, { method: "DELETE" }),
+  scanStorage: (deviceId: string) =>
+    api<StorageOperationResponse>(`/devices/${deviceId}/storage/scans`, { method: "POST", body: "{}" }),
+  scanStorageFolder: (deviceId: string, scanId: string, path: string) =>
+    api<StorageOperationResponse>(`/devices/${deviceId}/storage/scans/folder`, {
+      method: "POST", body: JSON.stringify({ scan_id: scanId, path }),
+    }),
+  quarantineStorageEntry: (deviceId: string, scanId: string, path: string) =>
+    api<StorageOperationResponse>(`/devices/${deviceId}/storage/quarantine`, {
+      method: "POST", body: JSON.stringify({ scan_id: scanId, path }),
+    }),
+  listStorageQuarantine: (deviceId: string) =>
+    api<StorageOperationResponse>(`/devices/${deviceId}/storage/quarantine/list`, {
+      method: "POST", body: "{}",
+    }),
+  restoreStorageQuarantine: (deviceId: string, quarantineId: string) =>
+    api<StorageOperationResponse>(`/devices/${deviceId}/storage/quarantine/restore`, {
+      method: "POST", body: JSON.stringify({ quarantine_id: quarantineId }),
+    }),
+  purgeStorageQuarantine: (deviceId: string, quarantineIds: string[]) =>
+    api<StorageOperationResponse>(`/devices/${deviceId}/storage/quarantine/purge`, {
+      method: "POST", body: JSON.stringify({ quarantine_ids: quarantineIds }),
+    }),
+  terminalGate: (deviceId: string) =>
+    api<TerminalGateStatus>(`/terminal/gate?device_id=${encodeURIComponent(deviceId)}`),
+  terminalSessions: () =>
+    api<{ sessions: TerminalSession[] }>("/terminal/sessions"),
+  openTerminal: (request: {
+    device_id: string;
+    shell: TerminalShell;
+    execution_mode: TerminalExecutionMode;
+    reason: string;
+    cols: number;
+    rows: number;
+  }) => api<TerminalSession>("/terminal/sessions", {
+    method: "POST", body: JSON.stringify(request),
+  }),
+  terminalSession: (sessionId: string, after: number) =>
+    api<TerminalSessionOutput>(`/terminal/sessions/${sessionId}?after=${after}&wait_seconds=1`),
+  sendTerminalInput: (sessionId: string, data: string) =>
+    api<{ accepted: boolean }>(`/terminal/sessions/${sessionId}/input`, {
+      method: "POST", body: JSON.stringify({ data }),
+    }),
+  resizeTerminal: (sessionId: string, cols: number, rows: number) =>
+    api<{ accepted: boolean }>(`/terminal/sessions/${sessionId}/resize`, {
+      method: "POST", body: JSON.stringify({ cols, rows }),
+    }),
+  closeTerminal: (sessionId: string) =>
+    api<TerminalSession>(`/terminal/sessions/${sessionId}/close`, { method: "POST", body: "{}" }),
 };

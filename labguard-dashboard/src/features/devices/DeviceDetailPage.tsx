@@ -20,6 +20,7 @@ import {
   NetworkInterfaces,
   OperatingSystemUptime,
   SystemTelemetry,
+  SystemTelemetrySummary,
 } from "./SystemTelemetry";
 import {
   Button,
@@ -37,6 +38,8 @@ import { useToast } from "../../components/Toast";
 import { DeviceSoftware } from "../software/DeviceSoftware";
 import { DeviceRdpAccess } from "./DeviceRdpAccess";
 import { DeviceProcesses } from "./DeviceProcesses";
+import { DeviceDiagnostics } from "./DeviceDiagnostics";
+import { DeviceStorage } from "./DeviceStorage";
 import { shortWindowsUsername } from "./username";
 import { PeripheralActivity } from "./PeripheralActivity";
 import { DeviceNetworkEvents } from "../network/DeviceNetworkEvents";
@@ -45,20 +48,24 @@ import { DeviceResourceWarnings } from "./DeviceResourceWarnings";
 
 const tabs = [
   "Overview",
-  "Hardware",
+  "Performance",
+  "Storage",
   "Software",
   "Processes",
   "Network",
   "Remote Access",
   "Peripheral activity",
   "Screenshots",
+  "Diagnostics",
 ];
 export function DeviceDetailPage() {
   const { id = "" } = useParams();
   const [searchParams] = useSearchParams();
+  const requestedTab = searchParams.get("tab");
+  const initialTab = requestedTab === "Hardware" ? "Performance" : requestedTab;
   const [tab, setTab] = useState(
-    tabs.includes(searchParams.get("tab") ?? "")
-      ? searchParams.get("tab")!
+    tabs.includes(initialTab ?? "")
+      ? initialTab!
       : "Overview",
   );
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -334,6 +341,20 @@ export function DeviceDetailPage() {
                 </Panel>
                 <OperatingSystemUptime data={liveSnapshot} />
                 <div className="min-[981px]:col-span-2">
+                  <SystemTelemetrySummary
+                    data={liveSnapshot}
+                    stale={telemetry.data?.stale ?? false}
+                  />
+                  <div className="mt-2 flex flex-wrap justify-end gap-2">
+                    <Button onClick={() => setTab("Performance")}>
+                      View performance
+                    </Button>
+                    <Button onClick={() => setTab("Storage")}>
+                      Explore storage
+                    </Button>
+                  </div>
+                </div>
+                <div className="min-[981px]:col-span-2">
                   <DeviceResourceWarnings
                     deviceId={id}
                     snapshot={liveSnapshot}
@@ -343,8 +364,18 @@ export function DeviceDetailPage() {
               </div>
             ) : tab === "Software" ? (
               <DeviceSoftware id={id} isOnline={statuses.data?.connected === true} />
-            ) : tab === "Hardware" ? (
-              <SystemTelemetry id={id} isOnline={statuses.data?.connected === true} />
+            ) : tab === "Performance" ? (
+              <SystemTelemetry
+                id={id}
+                isOnline={statuses.data?.connected === true}
+              />
+            ) : tab === "Storage" ? (
+              <DeviceStorage
+                key={id}
+                deviceId={id}
+                isOnline={statuses.data?.connected === true}
+                isSuperAdmin={admin?.role === "SUPER_ADMIN"}
+              />
             ) : tab === "Network" ? (
               <div className="grid gap-4">
                 <NetworkInterfaces
@@ -386,6 +417,27 @@ export function DeviceDetailPage() {
               <PeripheralActivity deviceId={id} isOnline={statuses.data?.connected === true} />
             ) : tab === "Screenshots" ? (
               <DeviceScreenshotPanel deviceId={id} />
+            ) : tab === "Diagnostics" ? (
+              canManageLabs(admin?.role) ? (
+                <DeviceDiagnostics
+                  key={id}
+                  deviceId={id}
+                  isOnline={statuses.data?.connected === true}
+                  snapshot={liveSnapshot}
+                  snapshotStale={telemetry.data?.stale ?? true}
+                  isSuperAdmin={admin?.role === "SUPER_ADMIN"}
+                  refreshSnapshot={async () => {
+                    const result = await telemetry.refetch();
+                    if (result.isError) throw result.error;
+                  }}
+                />
+              ) : (
+                <Panel>
+                  <p className="p-4 text-[12px] text-[var(--color-muted)]">
+                    Device diagnostics require lab-admin access.
+                  </p>
+                </Panel>
+              )
             ) : (
               <ComingSoon
                 title={`${tab} data isn’t available yet`}

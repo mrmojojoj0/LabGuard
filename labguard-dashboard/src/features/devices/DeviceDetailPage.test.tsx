@@ -25,7 +25,8 @@ vi.mock("../auth/AuthProvider", () => ({
 vi.mock("../../components/Toast", () => ({ useToast: () => mocks.toast }));
 vi.mock("./SystemTelemetry", () => ({
   OperatingSystemUptime: () => null,
-  SystemTelemetry: () => null,
+  SystemTelemetry: () => <div data-testid="performance-panel" />,
+  SystemTelemetrySummary: () => <div data-testid="telemetry-summary" />,
 }));
 vi.mock("./DeviceResourceWarnings", () => ({
   DeviceResourceWarnings: () => null,
@@ -48,12 +49,13 @@ function renderPage(
   queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   }),
+  initialEntry = "/devices/device-1",
 ) {
   return {
     queryClient,
     ...render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={["/devices/device-1"]}>
+        <MemoryRouter initialEntries={[initialEntry]}>
           <CurrentPath />
           <Routes>
             <Route path="/devices/:id" element={<DeviceDetailPage />} />
@@ -90,15 +92,29 @@ describe("device detail navigation", () => {
 
     const overviewTab = await screen.findByRole("tab", { name: "Overview" });
     expect(screen.getByRole("tab", { name: "Processes" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Storage" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Diagnostics" })).toBeTruthy();
+    expect(screen.getByTestId("telemetry-summary")).toBeTruthy();
     await user.click(overviewTab);
     await user.keyboard("{ArrowRight}");
 
-    const hardwareTab = screen.getByRole("tab", { name: "Hardware" });
-    expect(hardwareTab.getAttribute("aria-selected")).toBe("true");
-    expect(document.activeElement).toBe(hardwareTab);
+    const performanceTab = screen.getByRole("tab", { name: "Performance" });
+    expect(performanceTab.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(performanceTab);
     expect(screen.getByRole("tabpanel").getAttribute("aria-labelledby")).toBe(
-      hardwareTab.id,
+      performanceTab.id,
     );
+    expect(screen.getByTestId("performance-panel")).toBeTruthy();
+  });
+
+  it("routes legacy Hardware tab links to Performance", async () => {
+    renderPage(undefined, "/devices/device-1?tab=Hardware");
+
+    expect(
+      (await screen.findByRole("tab", { name: "Performance" })).getAttribute(
+        "aria-selected",
+      ),
+    ).toBe("true");
   });
 });
 

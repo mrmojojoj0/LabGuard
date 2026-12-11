@@ -22,7 +22,9 @@ from labguard_server.core.schemas import (DeviceApproval, DeviceChallengeRequest
                                      LayoutOut, LoginRequest, RoomCreate, RoomLayout, RoomOut, RoomPatch,
                                      RdpAccessRequestOut, SoftwareCatalogPackageCreate, SoftwareJobCreate,
                                      ProcessRequestCreate, ProcessRequestOut, WingetCatalogImport,
-                                     LiveNetworkInterfacesOut)
+                                     LiveNetworkInterfacesOut, StorageFolderScanCreateIn,
+                                     StoragePurgeCreateIn, StorageQuarantineCreateIn,
+                                     StorageRestoreIn)
 from labguard_server.core.schemas import DeviceShutdownOut, DeviceRestartOut
 from labguard_server.core.schemas import FileUploadOut, FileDeliveryCreate, FileDeliveryOut
 from labguard_server.core.schemas import FileDeliveryResultIn
@@ -65,7 +67,7 @@ from labguard_server.features.processes.management import (create_process_reques
 from labguard_server.api.websocket import send_process_request
 from labguard_server.api.websocket import send_screenshot_request
 from labguard_server.api.websocket import (send_live_network_interfaces_request,
-    send_device_shutdown_request, send_device_restart_request)
+    send_device_shutdown_request, send_device_restart_request, send_storage_request)
 from labguard_server.features.screenshots.service import (capture_out, create_capture, delete_capture,
     expired_at, list_captures, REQUEST_TTL)
 from pathlib import Path as FilePath
@@ -305,6 +307,230 @@ async def refresh_live_network_interfaces(device_id: UUID, request: Request,
         return result
     finally:
         request.app.state.live_network_interface_requests.pop(str(request_id), None)
+
+
+def _prune_storage_scans(application) -> None:
+    now = monotonic()
+    scans = application.state.storage_scans
+    for scan_id, scan in list(scans.items()):
+        if scan["expires_at"] <= now:
+            scans.pop(scan_id, None)
+    while len(scans) > 8:
+        scans.pop(next(iter(scans)))
+
+
+def _storage_path_is_same_or_child(path: str, root: str) -> bool:
+    normalized_path = path.replace("/", "\\").rstrip("\\").casefold()
+    normalized_root = root.replace("/", "\\").rstrip("\\").casefold()
+    return normalized_path == normalized_root or normalized_path.startswith(
+        normalized_root + "\\")
+
+
+async def _request_storage_operation(
+        device_id: UUID, request: Request, admin, db: Session,
+        action: str, extra_payload: dict | None = None) -> dict:
+    source_scan = None
+    if action == "SCAN_FOLDER" and extra_payload is not None:
+        source_scan = request.app.state.storage_scans.get(
+            str(extra_payload.get("scan_id")))
+    device = db.get(Device, device_id)
+    if device is None:
+        raise HTTPException(status_code=404, detail={
+            "code": "device_not_found", "message": "Device not found"})
+    if not device.enabled or device.enrollment_state != "APPROVED":
+        raise HTTPException(status_code=409, detail={
+            "code": "device_not_authorized",
+            "message": "The device must be enabled and approved"})
+    if request.app.state.active_devices.get(device_id) is None:
+        raise HTTPException(status_code=409, detail={
+            "code": "device_offline", "message": "The device must be online"})
+    if any(item["device_id"] == str(device_id)
+           for item in request.app.state.storage_requests.values()):
+        raise HTTPException(status_code=409, detail={
+            "code": "storage_request_pending",
+            "message": "A storage request is already in progress for this device"})
+    if len(request.app.state.storage_requests) >= 64:
+        raise HTTPException(status_code=503, detail={
+            "code": "storage_service_busy",
+            "message": "Too many storage requests are currently in progress"})
+
+    request_id = uuid4()
+    request_timeout = 600 if action == "PURGE" else 100
+    expires_at = now_utc() + timedelta(seconds=request_timeout + 20)
+    future = asyncio.get_running_loop().create_future()
+    request.app.state.storage_requests[str(request_id)] = {
+        "device_id": str(device_id),
+        "action": action,
+        "future": future,
+        "batch_count": None,
+        "batches": {},
+    }
+    audit(db, admin.id, f"device.storage.{action.lower()}.requested",
+          "storage_request", str(request_id), {
+              "device_id": str(device_id),
+              **({"scan_id": str(extra_payload["scan_id"])}
+                 if extra_payload and extra_payload.get("scan_id") else {}),
+              **({"quarantine_ids": extra_payload["quarantine_ids"]}
+                 if action == "PURGE" and extra_payload else {}),
+          })
+    db.commit()
+    payload = {
+        "request_id": str(request_id),
+        "action": action,
+        "expires_at": expires_at.isoformat(),
+        **({key: value for key, value in (extra_payload or {}).items()
+            if key != "scan_id"}),
+    }
+    if not await send_storage_request(request.app, device_id, payload):
+        request.app.state.storage_requests.pop(str(request_id), None)
+        audit(db, admin.id, "device.storage.dispatch_failed",
+              "storage_request", str(request_id), {
+                  "device_id": str(device_id), "action": action,
+              })
+        db.commit()
+        raise HTTPException(status_code=409, detail={
+            "code": "device_disconnected",
+            "message": "The device disconnected before the storage request started"})
+
+    try:
+        try:
+            result = await asyncio.wait_for(future, timeout=request_timeout)
+        except asyncio.TimeoutError as exc:
+            audit(db, admin.id, "device.storage.timed_out",
+                  "storage_request", str(request_id), {
+                      "device_id": str(device_id), "action": action,
+                  })
+            db.commit()
+            raise HTTPException(status_code=504, detail={
+                "code": "storage_request_timeout",
+                "message": "The device did not complete the storage request in time"}) from exc
+    finally:
+        request.app.state.storage_requests.pop(str(request_id), None)
+
+    audit(db, admin.id, f"device.storage.{action.lower()}.completed",
+          "storage_request", str(request_id), {
+              "device_id": str(device_id),
+              "status": result["status"],
+              "result_code": result["result_code"],
+              **({"purged": sum(item["status"] == "PURGED"
+                                 for item in result["purge_results"]),
+                  "purge_failed": sum(item["status"] == "FAILED"
+                                      for item in result["purge_results"])}
+                 if action == "PURGE" else {}),
+          })
+    db.commit()
+    if action in {"SCAN", "SCAN_FOLDER"} and result["status"] == "COMPLETE":
+        _prune_storage_scans(request.app)
+        entries = {}
+        if action == "SCAN_FOLDER" and source_scan is not None:
+            target_path = extra_payload["path"]
+            entries.update({
+                path: item for path, item in source_scan["entries"].items()
+                if not _storage_path_is_same_or_child(path, target_path)
+            })
+        entries.update({item["path"]: item for item in result["entries"]})
+        request.app.state.storage_scans[str(request_id)] = {
+            "device_id": str(device_id),
+            "administrator_id": str(admin.id),
+            "expires_at": monotonic() + 10 * 60,
+            "entries": entries,
+        }
+        _prune_storage_scans(request.app)
+    return {
+        **result,
+        "device_id": str(device_id),
+        **({"scan_id": str(request_id)}
+           if action in {"SCAN", "SCAN_FOLDER"} else {}),
+    }
+
+
+@router.post("/devices/{device_id}/storage/scans")
+async def scan_device_storage(device_id: UUID, request: Request,
+                              admin=Depends(require_role("SUPER_ADMIN", csrf=True)),
+                              db: Session = Depends(get_db)):
+    return await _request_storage_operation(
+        device_id, request, admin, db, "SCAN")
+
+
+@router.post("/devices/{device_id}/storage/scans/folder")
+async def scan_device_storage_folder(device_id: UUID, body: StorageFolderScanCreateIn,
+                                     request: Request,
+                                     admin=Depends(require_role("SUPER_ADMIN", csrf=True)),
+                                     db: Session = Depends(get_db)):
+    _prune_storage_scans(request.app)
+    scan = request.app.state.storage_scans.get(str(body.scan_id))
+    if (scan is None or scan["device_id"] != str(device_id)
+            or scan["administrator_id"] != str(admin.id)):
+        raise HTTPException(status_code=404, detail={
+            "code": "storage_scan_not_found",
+            "message": "Scan not found or expired; scan the device again"})
+    entry = scan["entries"].get(body.path)
+    if entry is None or entry["kind"] != "DIRECTORY":
+        raise HTTPException(status_code=403, detail={
+            "code": "storage_folder_not_found",
+            "message": "Folder scans must target a directory from a recent scan"})
+    return await _request_storage_operation(
+        device_id, request, admin, db, "SCAN_FOLDER", {
+            "path": entry["path"],
+            "scan_id": str(body.scan_id),
+        })
+
+
+@router.post("/devices/{device_id}/storage/quarantine")
+async def quarantine_device_entry(device_id: UUID, body: StorageQuarantineCreateIn,
+                                   request: Request,
+                                   admin=Depends(require_role("SUPER_ADMIN", csrf=True)),
+                                   db: Session = Depends(get_db)):
+    _prune_storage_scans(request.app)
+    scan = request.app.state.storage_scans.get(str(body.scan_id))
+    if (scan is None or scan["device_id"] != str(device_id)
+            or scan["administrator_id"] != str(admin.id)):
+        raise HTTPException(status_code=404, detail={
+            "code": "storage_scan_not_found",
+            "message": "Scan not found or expired; scan the device again"})
+    entry = scan["entries"].get(body.path)
+    if entry is None or not entry["quarantinable"]:
+        raise HTTPException(status_code=403, detail={
+            "code": "storage_path_not_allowed",
+            "message": "Only files or folders under approved user-data or temporary roots can be quarantined"})
+    return await _request_storage_operation(
+        device_id, request, admin, db, "QUARANTINE", {
+            "path": entry["path"],
+            "size_bytes": entry["size_bytes"],
+            "kind": entry["kind"],
+            "scan_id": str(body.scan_id),
+        })
+
+
+@router.post("/devices/{device_id}/storage/quarantine/list")
+async def list_device_quarantine(device_id: UUID, request: Request,
+                                 admin=Depends(require_role("SUPER_ADMIN", csrf=True)),
+                                 db: Session = Depends(get_db)):
+    return await _request_storage_operation(
+        device_id, request, admin, db, "LIST_QUARANTINE")
+
+
+@router.post("/devices/{device_id}/storage/quarantine/restore")
+async def restore_device_quarantine(device_id: UUID, body: StorageRestoreIn,
+                                    request: Request,
+                                    admin=Depends(require_role("SUPER_ADMIN", csrf=True)),
+                                    db: Session = Depends(get_db)):
+    return await _request_storage_operation(
+        device_id, request, admin, db, "RESTORE", {
+            "quarantine_id": str(body.quarantine_id),
+        })
+
+
+@router.post("/devices/{device_id}/storage/quarantine/purge")
+async def purge_device_quarantine(device_id: UUID, body: StoragePurgeCreateIn,
+                                      request: Request,
+                                      admin=Depends(require_role("SUPER_ADMIN", csrf=True)),
+                                      db: Session = Depends(get_db)):
+    return await _request_storage_operation(
+            device_id, request, admin, db, "PURGE", {
+                "quarantine_ids": [str(quarantine_id)
+                                   for quarantine_id in body.quarantine_ids],
+            })
 
 
 @router.post("/devices/{device_id}/shutdown", response_model=DeviceShutdownOut)

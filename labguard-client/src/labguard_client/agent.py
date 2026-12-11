@@ -56,6 +56,15 @@ from labguard_client.features.peripherals.collector import collect_peripherals
 from labguard_client.features.screenshots.capture import capture_screenshot
 from labguard_client.features.files.delivery import receive_file_delivery
 from labguard_client.features.network.events import WfpEventReader
+from labguard_client.features.storage.operations import (
+    StorageOperationError,
+    list_quarantined,
+    purge_quarantined,
+    quarantine_path,
+    restore_quarantined,
+    scan_storage,
+)
+from labguard_client.features.terminal import TerminalManager
 
 
 def _uninstaller_command_for_log(executable: str, arguments: tuple[str, ...]) -> str:
@@ -351,7 +360,9 @@ class AgentClient:
                                  restart_requests: asyncio.Queue | None = None,
                                  file_deliveries: asyncio.Queue | None = None,
                                  gui_actions: asyncio.Queue | None = None,
-                                 software_job_cancellations: asyncio.Queue | None = None):
+                                 software_job_cancellations: asyncio.Queue | None = None,
+                                 storage_requests: asyncio.Queue | None = None,
+                                 terminal_requests: asyncio.Queue | None = None):
         while True:
             message = json.loads(await ws.recv())
             if message.get("type") == "server.software_job.offer":
@@ -425,6 +436,32 @@ class AgentClient:
                     network_interface_requests.put_nowait(message.get("payload"))
                 except asyncio.QueueFull:
                     logging.getLogger("labguard_client").warning("Live network interface request queue is full")
+                continue
+            if message.get("type") == "server.storage.request":
+                if (message.get("protocol") != "labguard.agent"
+                        or message.get("schema_version") != 1
+                        or message.get("device_id") != self.identity.device_id
+                        or storage_requests is None):
+                    logging.getLogger("labguard_client").warning("Rejected storage request envelope")
+                    continue
+                try:
+                    storage_requests.put_nowait(message.get("payload"))
+                except asyncio.QueueFull:
+                    logging.getLogger("labguard_client").warning("Storage request queue is full")
+                continue
+            if message.get("type") == "server.terminal.command":
+                payload = message.get("payload")
+                if (message.get("protocol") != "labguard.agent"
+                        or message.get("schema_version") != 1
+                        or message.get("device_id") != self.identity.device_id
+                        or terminal_requests is None
+                        or not isinstance(payload, dict)):
+                    logging.getLogger("labguard_client").warning("Rejected terminal command envelope")
+                    continue
+                try:
+                    terminal_requests.put_nowait(payload)
+                except asyncio.QueueFull:
+                    logging.getLogger("labguard_client").warning("Terminal command queue is full")
                 continue
             if message.get("type") == "server.device.shutdown.request":
                 if (message.get("protocol") != "labguard.agent"
@@ -573,6 +610,8 @@ class AgentClient:
         rdp_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=4)
         process_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=4)
         network_interface_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=2)
+        storage_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=2)
+        terminal_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=64)
         shutdown_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=1)
         restart_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=1)
         file_deliveries: asyncio.Queue[dict] = asyncio.Queue(maxsize=4)
@@ -582,6 +621,12 @@ class AgentClient:
         pending_job_cancellations: set[str] = set()
         screenshot_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=8)
         exam_browser_scans: asyncio.Queue[dict] = asyncio.Queue(maxsize=1)
+
+        async def send_terminal_event(payload: dict) -> dict:
+            return await self._send_session_event(
+                ws, "client.terminal.event", payload, pending, send_lock)
+
+        terminal_manager = TerminalManager(send_terminal_event)
 
         async def heartbeat_loop():
             while not await self._wait_or_stop(stop, self.heartbeat_interval):
@@ -731,6 +776,26 @@ class AgentClient:
                     logger.warning("Rejected invalid live network interface request")
                 except Exception as exc:
                     logger.exception("Live network interface request failed (%s)", type(exc).__name__)
+
+        async def storage_request_loop():
+            while not stop.is_set():
+                payload = await storage_requests.get()
+                try:
+                    await self._run_storage_request(payload, ws, pending, send_lock)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    logger.exception("Storage request failed (%s)", type(exc).__name__)
+
+        async def terminal_command_loop():
+            while not stop.is_set():
+                payload = await terminal_requests.get()
+                try:
+                    await terminal_manager.handle_command(payload)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    logger.warning("Terminal command failed (%s)", type(exc).__name__)
 
         async def power_request_loop(requests: asyncio.Queue, command_switch: str,
                                     result_event: str, unavailable_code: str,
@@ -884,7 +949,7 @@ class AgentClient:
                 if await self._wait_or_stop(stop, 5):
                     break
 
-        tasks = [asyncio.create_task(self._read_session_acks(ws, pending, inventory_requests, job_offers, rdp_requests, process_requests, screenshot_requests, exam_browser_scans, network_interface_requests, shutdown_requests, restart_requests, file_deliveries, gui_actions, software_job_cancellations)),
+        tasks = [asyncio.create_task(self._read_session_acks(ws, pending, inventory_requests, job_offers, rdp_requests, process_requests, screenshot_requests, exam_browser_scans, network_interface_requests, shutdown_requests, restart_requests, file_deliveries, gui_actions, software_job_cancellations, storage_requests, terminal_requests)),
                  asyncio.create_task(heartbeat_loop()), asyncio.create_task(telemetry_loop()),
                  asyncio.create_task(software_inventory_loop()),
                  asyncio.create_task(software_job_loop()), asyncio.create_task(software_job_cancel_loop()),
@@ -896,6 +961,8 @@ class AgentClient:
                  asyncio.create_task(peripheral_snapshot_loop()), asyncio.create_task(wfp_event_loop())]
         tasks.append(asyncio.create_task(screenshot_request_loop()))
         tasks.append(asyncio.create_task(exam_browser_scan_loop()))
+        tasks.append(asyncio.create_task(storage_request_loop()))
+        tasks.append(asyncio.create_task(terminal_command_loop()))
         try:
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             if tasks[8] in done:
@@ -910,6 +977,7 @@ class AgentClient:
                 if not task.done():
                     task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
+            await terminal_manager.close_all()
 
     def _inventory_digest_path(self):
         state_file = getattr(self.identity, "state_file", None)
@@ -2355,6 +2423,164 @@ class AgentClient:
                     break
         except Exception as exc:
             logger.warning("Could not report process result (%s)", type(exc).__name__)
+
+    async def _run_storage_request(self, payload: dict, ws, pending, send_lock):
+        logger = logging.getLogger("labguard_client")
+        if not isinstance(payload, dict):
+            logger.warning("Rejected malformed storage request")
+            return
+        action = payload.get("action")
+        expected_fields = {
+            "SCAN": {"request_id", "action", "expires_at"},
+            "SCAN_FOLDER": {"request_id", "action", "expires_at", "path"},
+            "QUARANTINE": {"request_id", "action", "expires_at", "path", "size_bytes", "kind"},
+            "LIST_QUARANTINE": {"request_id", "action", "expires_at"},
+            "RESTORE": {"request_id", "action", "expires_at", "quarantine_id"},
+            "PURGE": {"request_id", "action", "expires_at", "quarantine_ids"},
+        }
+        if action not in expected_fields or set(payload) != expected_fields[action]:
+            logger.warning("Rejected malformed storage request")
+            return
+        try:
+            request_id = str(UUID(payload["request_id"]))
+            expires = datetime.fromisoformat(payload["expires_at"].replace("Z", "+00:00"))
+            maximum_expiry = timedelta(minutes=11 if action == "PURGE" else 3)
+            if (expires.tzinfo is None
+                    or expires.astimezone(UTC) > datetime.now(UTC) + maximum_expiry):
+                raise ValueError("invalid expiry")
+        except (TypeError, ValueError, AttributeError):
+            logger.warning("Rejected invalid storage request identity or expiry")
+            return
+
+        result = {
+            "request_id": request_id,
+            "action": action,
+            "status": "COMPLETE",
+            "result_code": None,
+            "collected_at": datetime.now(UTC).isoformat(),
+            "volumes": [],
+            "entries": [],
+            "quarantine_items": [],
+            "purge_results": [],
+            "quarantine_id": None,
+            "original_path": None,
+            "size_bytes": None,
+            "kind": None,
+            "quarantined_at": None,
+            "truncated": False,
+            "partial": False,
+        }
+        try:
+            if expires.astimezone(UTC) <= datetime.now(UTC):
+                result["status"] = "FAILED"
+                result["result_code"] = "request_expired"
+            else:
+                state_file = self.identity.state_file
+                state_dir = Path(state_file).parent if state_file else None
+                if action in {"SCAN", "SCAN_FOLDER"}:
+                    path = None
+                    if action == "SCAN_FOLDER":
+                        if not isinstance(payload["path"], str):
+                            raise StorageOperationError("invalid_request")
+                        path = payload["path"]
+                    if path is None:
+                        scan = await asyncio.to_thread(scan_storage)
+                    else:
+                        scan = await asyncio.to_thread(scan_storage, path)
+                    result.update(scan)
+                elif state_dir is None:
+                    raise StorageOperationError("storage_state_unavailable")
+                elif action == "QUARANTINE":
+                    if (not isinstance(payload["path"], str)
+                            or not isinstance(payload["size_bytes"], int)
+                            or isinstance(payload["size_bytes"], bool)
+                            or payload["size_bytes"] < 0
+                            or not isinstance(payload["kind"], str)
+                            or payload["kind"] not in {"DIRECTORY", "FILE"}):
+                        raise StorageOperationError("invalid_request")
+                    item = await asyncio.to_thread(
+                        quarantine_path, payload["path"], request_id,
+                        payload["size_bytes"], payload["kind"], state_dir)
+                    result.update(item)
+                elif action == "LIST_QUARANTINE":
+                    result["quarantine_items"] = await asyncio.to_thread(
+                        list_quarantined, state_dir)
+                elif action == "PURGE":
+                    if (not isinstance(payload["quarantine_ids"], list)
+                            or len(payload["quarantine_ids"]) > 1024
+                            or any(not isinstance(item, str)
+                                   for item in payload["quarantine_ids"])):
+                        raise StorageOperationError("invalid_request")
+                    result["purge_results"] = await asyncio.to_thread(
+                        purge_quarantined, payload["quarantine_ids"], state_dir, expires)
+                else:
+                    if not isinstance(payload["quarantine_id"], str):
+                        raise StorageOperationError("invalid_request")
+                    restored = await asyncio.to_thread(
+                        restore_quarantined, payload["quarantine_id"], state_dir)
+                    result.update(restored)
+        except StorageOperationError as exc:
+            result["status"] = "FAILED"
+            result["result_code"] = exc.code
+        except OSError:
+            logger.exception("Storage request failed at the operating-system boundary")
+            result["status"] = "FAILED"
+            result["result_code"] = "storage_operation_failed"
+        except Exception:
+            logger.exception("Unexpected storage request failure")
+            result["status"] = "FAILED"
+            result["result_code"] = "storage_operation_failed"
+
+        item_key = ("entries" if action in {"SCAN", "SCAN_FOLDER"}
+                    else "quarantine_items" if action == "LIST_QUARANTINE"
+                    else "purge_results" if action == "PURGE" else None)
+        chunks: list[list[dict]] = []
+        if item_key is None:
+            chunks = [[]]
+        else:
+            remaining = list(result[item_key])
+            while remaining:
+                candidate = remaining[:20]
+                probe = {
+                    **result,
+                    "batch_index": 999,
+                    "batch_count": 1000,
+                    item_key: candidate,
+                    "volumes": result["volumes"] if not chunks else [],
+                }
+                while (len(candidate) > 1
+                       and len(json.dumps(probe, separators=(",", ":")).encode("utf-8")) > 48 * 1024):
+                    candidate = candidate[:-1]
+                    probe[item_key] = candidate
+                if len(json.dumps(probe, separators=(",", ":")).encode("utf-8")) > 48 * 1024:
+                    logger.error("Storage result contains an item too large for the protocol frame")
+                    result["status"] = "FAILED"
+                    result["result_code"] = "storage_result_too_large"
+                    result[item_key] = []
+                    chunks = [[]]
+                    break
+                chunks.append(candidate)
+                remaining = remaining[len(candidate):]
+            if not chunks:
+                chunks = [[]]
+
+        batch_count = len(chunks)
+        for batch_index, chunk in enumerate(chunks):
+            batch_payload = {
+                **result,
+                "batch_index": batch_index,
+                "batch_count": batch_count,
+                "volumes": result["volumes"] if batch_index == 0 else [],
+                "entries": chunk if item_key == "entries" else [],
+                "quarantine_items": chunk if item_key == "quarantine_items" else [],
+                "purge_results": chunk if item_key == "purge_results" else [],
+            }
+            ack = await self._send_session_event(
+                ws, "client.storage.result", batch_payload, pending, send_lock)
+            if not ack.get("accepted"):
+                logger.warning("Storage result was rejected by server (%s)",
+                               ack.get("reason", "unknown"))
+                return
 
     async def _run_screenshot_request(self, payload: dict, ws, pending, send_lock):
         logger = logging.getLogger("labguard_client")

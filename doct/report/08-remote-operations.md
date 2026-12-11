@@ -4,6 +4,18 @@
 
 LabGuard exposes two narrowly scoped remote operations: a time-limited Windows Remote Desktop preparation lease and PID-bound process inspection/termination. Both require an online, authenticated endpoint for immediate delivery. They are typed requests with durable server records and audit history, not an interactive remote-control channel.
 
+## Device diagnostics
+
+The device detail Diagnostics tab provides fixed, read-only checks for system summary, reported disk usage, live network interfaces and process listing. System and storage details are sourced from the latest telemetry snapshot and show its receipt time and stale state. Network and process checks reuse the existing authenticated typed APIs; process diagnostics issue LIST only and expose no termination controls.
+
+The tab has no shell, arbitrary command input, or executable selection. Its available checks are a dashboard allowlist, and the server's existing role and CSRF checks remain authoritative.
+
+## Storage explorer
+
+The device detail Storage tab scans fixed volumes for directory sizes and displays a proportional folder chart with a path-and-size list. Each listed directory can be rescanned to show its bounded subfolders and files. Scans are read-only, skip reparse points, and are bounded by a 30-second deadline and depth 10. Full-volume scans report up to 1,500 directories; folder scans report up to 1,500 files and directories. Inaccessible or omitted content is reported as partial/truncated.
+
+Only SUPER_ADMIN can request scans or quarantine/restore/purge items. The server binds folder scans and quarantine requests to recent scan results and audits them. The agent permits quarantine moves only beneath discovered user-profile Desktop, Documents, Downloads and per-profile Temp roots; file and folder contents are stored in a same-volume `.labguard-quarantine` directory with an agent-state index. Purge accepts only indexed quarantine IDs, never arbitrary paths. Per-item and bulk purge require dashboard confirmation, are audited, and permanently delete the quarantined contents to reclaim disk space.
+
 ## RDP preparation pipeline
 
 1. A LAB_ADMIN submits a CSRF-protected request for an enabled, approved, online device with an acceptable hostname.

@@ -4,7 +4,8 @@ import logging
 from logging.handlers import RotatingFileHandler
 import os
 from pathlib import Path
-from uuid import uuid4
+from collections.abc import Awaitable, Callable
+from uuid import UUID, uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -25,6 +26,12 @@ from labguard_server.features.screenshots.service import screenshot_retention_mo
 from labguard_server.features.exams.management import exam_monitor, exam_evidence_monitor
 from labguard_server.features.cameras.monitoring import camera_evidence_retention_monitor, lab_camera_monitor
 from labguard_server.features.files.uploads import file_upload_retention_monitor
+from labguard_server.features.terminal.api import router as terminal_router
+from labguard_server.features.terminal.gate import TerminalGateReading
+from labguard_server.features.terminal.sessions import (
+    shutdown_terminal_sessions,
+    terminal_session_monitor,
+)
 
 
 def _configure_gui_interaction_file_logging() -> Path:
@@ -63,7 +70,13 @@ def _configure_gui_interaction_file_logging() -> Path:
     return log_path
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    terminal_physical_gate_provider: (
+        Callable[[UUID], TerminalGateReading | Awaitable[TerminalGateReading]] | None
+    ) = None,
+) -> FastAPI:
     settings = settings or Settings.from_env()
 
     @asynccontextmanager
@@ -79,12 +92,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         application.state.admin_events.bind(asyncio.get_running_loop())
         application.state.active_devices = {}
         application.state.active_device_send_locks = {}
+        application.state.terminal_sessions = {}
         application.state.transient_gui_decisions = {}
         application.state.software_refresh_requests = {}
         application.state.live_telemetry = {}
         application.state.live_peripherals = {}
         application.state.live_software_inventory = {}
         application.state.live_network_interface_requests = {}
+        application.state.storage_requests = {}
+        application.state.storage_scans = {}
         application.state.device_shutdown_requests = {}
         application.state.device_restart_requests = {}
         application.state.camera_frames = {}
@@ -98,9 +114,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         camera_monitor_task = asyncio.create_task(lab_camera_monitor(application))
         camera_evidence_retention_task = asyncio.create_task(camera_evidence_retention_monitor(application))
         file_upload_monitor = asyncio.create_task(file_upload_retention_monitor(application))
+        terminal_monitor = asyncio.create_task(terminal_session_monitor(application))
         try:
             yield
         finally:
+            await shutdown_terminal_sessions(application)
             monitor.cancel()
             transient_gui_monitor.cancel()
             software_monitor.cancel()
@@ -110,6 +128,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             camera_monitor_task.cancel()
             camera_evidence_retention_task.cancel()
             file_upload_monitor.cancel()
+            terminal_monitor.cancel()
             try:
                 await monitor
             except asyncio.CancelledError:
@@ -146,12 +165,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await file_upload_monitor
             except asyncio.CancelledError:
                 pass
+            try:
+                await terminal_monitor
+            except asyncio.CancelledError:
+                pass
             engine.dispose()
 
     application = FastAPI(title="LabGuard Server", version="0.1.0", lifespan=lifespan)
     application.state.settings = settings
+    application.state.terminal_physical_gate_provider = terminal_physical_gate_provider
     application.include_router(router)
     application.include_router(websocket_router)
+    application.include_router(terminal_router, prefix="/api/v1")
 
     @application.middleware("http")
     async def request_id_middleware(request: Request, call_next):

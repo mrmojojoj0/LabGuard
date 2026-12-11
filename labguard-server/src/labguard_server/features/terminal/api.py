@@ -1,0 +1,255 @@
+from __future__ import annotations
+
+from typing import Literal
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy.orm import Session
+
+from labguard_server.core.db import get_db
+from labguard_server.core.models import Device
+from labguard_server.core.security import require_role
+from labguard_server.core.services import audit
+from labguard_server.features.terminal.sessions import (
+    ACTIVE_STATUSES,
+    MAX_SESSION_SECONDS,
+    MAX_SESSIONS_PER_ADMIN,
+    MAX_SESSIONS_PER_DEVICE,
+    TerminalSession,
+    active_sessions,
+    get_owned_session,
+)
+from labguard_server.features.terminal.gate import physical_gate_status
+from labguard_server.api.websocket import send_terminal_command
+
+router = APIRouter(prefix="/terminal", tags=["terminal"])
+
+
+class TerminalSessionCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    device_id: UUID
+    shell: Literal["POWERSHELL", "CMD"]
+    execution_mode: Literal["CURRENT", "ELEVATED"]
+    reason: str = Field(min_length=10, max_length=500)
+    cols: int = Field(default=100, ge=20, le=240)
+    rows: int = Field(default=30, ge=5, le=100)
+
+    @field_validator("reason")
+    @classmethod
+    def validate_reason(cls, value: str) -> str:
+        value = value.strip()
+        if len(value) < 10:
+            raise ValueError("Provide a reason of at least 10 non-space characters")
+        return value
+
+
+class TerminalInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    data: str = Field(min_length=1, max_length=8192)
+
+    @field_validator("data")
+    @classmethod
+    def validate_input_size(cls, value: str) -> str:
+        if len(value.encode("utf-8")) > 8192:
+            raise ValueError("Terminal input exceeds 8192 UTF-8 bytes")
+        return value
+
+
+class TerminalResize(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    cols: int = Field(ge=20, le=240)
+    rows: int = Field(ge=5, le=100)
+
+
+def _session_or_404(request: Request, session_id: UUID, administrator_id: UUID) -> TerminalSession:
+    session = get_owned_session(request.app, session_id, administrator_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail={
+            "code": "terminal_session_not_found", "message": "Terminal session not found",
+        })
+    return session
+
+
+async def _require_physical_gate(request: Request, device_id: UUID) -> dict:
+    gate = await physical_gate_status(request.app, device_id)
+    if not gate["enabled"]:
+        raise HTTPException(status_code=409, detail={
+            "code": "terminal_physical_gate_disabled",
+            "message": "The physical terminal enablement gate is not positively enabled",
+            "details": {"reason": gate["reason"]},
+        })
+    return gate
+
+
+@router.get("/sessions")
+def list_terminal_sessions(request: Request,
+                           admin=Depends(require_role("SUPER_ADMIN"))):
+    sessions = [session.summary() for session in active_sessions(request.app).values()
+                if session.administrator_id == admin.id and session.status in ACTIVE_STATUSES]
+    sessions.sort(key=lambda item: item["created_at"])
+    return {"sessions": sessions}
+
+
+@router.get("/gate")
+async def get_terminal_gate(device_id: UUID, request: Request,
+                            _admin=Depends(require_role("SUPER_ADMIN"))):
+    return await physical_gate_status(request.app, device_id)
+
+
+@router.post("/sessions")
+async def create_terminal_session(body: TerminalSessionCreate, request: Request,
+                                  admin=Depends(require_role("SUPER_ADMIN", csrf=True)),
+                                  db: Session = Depends(get_db)):
+    device = db.get(Device, body.device_id)
+    if device is None:
+        raise HTTPException(status_code=404, detail={
+            "code": "device_not_found", "message": "Device not found",
+        })
+    if not device.enabled or device.enrollment_state != "APPROVED":
+        raise HTTPException(status_code=409, detail={
+            "code": "device_not_authorized", "message": "The device must be enabled and approved",
+        })
+    if request.app.state.active_devices.get(body.device_id) is None:
+        raise HTTPException(status_code=409, detail={
+            "code": "device_offline", "message": "The device must be online to open a terminal",
+        })
+
+    gate = await physical_gate_status(request.app, body.device_id)
+    if not gate["enabled"]:
+        audit(db, admin.id, "terminal.session.denied", "device", str(body.device_id), {
+            "shell": body.shell,
+            "execution_mode": body.execution_mode,
+            "reason": body.reason,
+            "physical_gate_reason": gate["reason"],
+            "physical_gate_source": gate["source"],
+            "physical_gate_observed_at": gate["observed_at"],
+        })
+        db.commit()
+        raise HTTPException(status_code=409, detail={
+            "code": "terminal_physical_gate_disabled",
+            "message": "The physical terminal enablement gate is not positively enabled",
+            "details": {"reason": gate["reason"]},
+        })
+
+    all_sessions = active_sessions(request.app)
+    if sum(session.device_id == body.device_id and session.status in ACTIVE_STATUSES
+           for session in all_sessions.values()) >= MAX_SESSIONS_PER_DEVICE:
+        raise HTTPException(status_code=409, detail={
+            "code": "terminal_device_session_limit", "message": "This device already has the maximum number of active terminal sessions",
+        })
+    if sum(session.administrator_id == admin.id and session.status in ACTIVE_STATUSES
+           for session in all_sessions.values()) >= MAX_SESSIONS_PER_ADMIN:
+        raise HTTPException(status_code=409, detail={
+            "code": "terminal_admin_session_limit", "message": "You already have the maximum number of active terminal sessions",
+        })
+
+    label = device.assigned_name or device.hostname
+    session = TerminalSession(
+        id=uuid4(), device_id=body.device_id, device_label=label,
+        administrator_id=admin.id, shell=body.shell,
+        execution_mode=body.execution_mode, reason=body.reason,
+    )
+    all_sessions[session.id] = session
+    audit(db, admin.id, "terminal.session.opened", "terminal_session", str(session.id), {
+        "device_id": str(body.device_id),
+        "shell": body.shell,
+        "execution_mode": body.execution_mode,
+        "execution_context": "verified_agent_process_token",
+        "reason": body.reason,
+        "physical_gate_source": gate["source"],
+        "physical_gate_observed_at": gate["observed_at"],
+        "maximum_lifetime_seconds": MAX_SESSION_SECONDS,
+    })
+    db.commit()
+    sent = await send_terminal_command(request.app, body.device_id, {
+        "operation": "start", "session_id": str(session.id), "shell": body.shell,
+        "execution_mode": body.execution_mode,
+        "cols": body.cols, "rows": body.rows,
+        "expires_at": session.expires_at.isoformat(),
+        "gate_observed_at": gate["observed_at"],
+    })
+    if not sent:
+        all_sessions.pop(session.id, None)
+        audit(db, admin.id, "terminal.session.dispatch_failed", "terminal_session", str(session.id), {
+            "device_id": str(body.device_id),
+        })
+        db.commit()
+        raise HTTPException(status_code=409, detail={
+            "code": "device_disconnected", "message": "The device disconnected before the terminal could start",
+        })
+    return session.summary()
+
+
+@router.get("/sessions/{session_id}")
+async def get_terminal_session(session_id: UUID, request: Request,
+                               after: int = Query(default=0, ge=0),
+                               wait_seconds: float = Query(default=0, ge=0, le=2),
+                               admin=Depends(require_role("SUPER_ADMIN"))):
+    session = _session_or_404(request, session_id, admin.id)
+    return await session.read_output(after, wait_seconds)
+
+
+@router.post("/sessions/{session_id}/input", status_code=202)
+async def send_terminal_input(session_id: UUID, body: TerminalInput, request: Request,
+                              admin=Depends(require_role("SUPER_ADMIN", csrf=True))):
+    session = _session_or_404(request, session_id, admin.id)
+    if session.status != "RUNNING":
+        raise HTTPException(status_code=409, detail={
+            "code": "terminal_not_running", "message": "The terminal is not accepting input",
+        })
+    await _require_physical_gate(request, session.device_id)
+    if not session.accept_input(body.data):
+        raise HTTPException(status_code=429, detail={
+            "code": "terminal_input_rate_limited", "message": "Terminal input rate limit exceeded",
+        })
+    sent = await send_terminal_command(request.app, session.device_id, {
+        "operation": "input", "session_id": str(session.id), "data": body.data,
+    })
+    if not sent:
+        raise HTTPException(status_code=409, detail={
+            "code": "device_disconnected", "message": "The device disconnected",
+        })
+    return {"accepted": True}
+
+
+@router.post("/sessions/{session_id}/resize", status_code=202)
+async def resize_terminal(session_id: UUID, body: TerminalResize, request: Request,
+                          admin=Depends(require_role("SUPER_ADMIN", csrf=True))):
+    session = _session_or_404(request, session_id, admin.id)
+    if session.status != "RUNNING":
+        raise HTTPException(status_code=409, detail={
+            "code": "terminal_not_running", "message": "The terminal is not running",
+        })
+    await _require_physical_gate(request, session.device_id)
+    sent = await send_terminal_command(request.app, session.device_id, {
+        "operation": "resize", "session_id": str(session.id),
+        "cols": body.cols, "rows": body.rows,
+    })
+    if not sent:
+        raise HTTPException(status_code=409, detail={
+            "code": "device_disconnected", "message": "The device disconnected",
+        })
+    return {"accepted": True}
+
+
+@router.post("/sessions/{session_id}/close", status_code=202)
+async def close_terminal_session(session_id: UUID, request: Request,
+                                 admin=Depends(require_role("SUPER_ADMIN", csrf=True)),
+                                 db: Session = Depends(get_db)):
+    session = _session_or_404(request, session_id, admin.id)
+    if session.status not in ACTIVE_STATUSES:
+        return session.summary()
+    await session.set_status("CLOSING")
+    sent = await send_terminal_command(request.app, session.device_id, {
+        "operation": "close", "session_id": str(session.id),
+    })
+    audit(db, admin.id, "terminal.session.closed", "terminal_session", str(session.id), {
+        "device_id": str(session.device_id),
+        "shell": session.shell,
+        "dispatch_accepted": sent,
+    })
+    db.commit()
+    if not sent:
+        await session.set_status("DISCONNECTED", error_code="agent_disconnected")
+    return session.summary()
