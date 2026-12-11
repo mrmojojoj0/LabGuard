@@ -225,7 +225,7 @@ export function DeviceTerminal({ deviceId, isOnline }: { deviceId: string; isOnl
         <div className="flex min-w-0 gap-2">
           <AlertTriangle className="mt-0.5 shrink-0" size={16} />
           <p>
-            Unrestricted shell access can change or remove anything available to the agent account. Sessions require SUPER_ADMIN access and are limited to 20 minutes.
+            Unrestricted shell access can change or remove anything available to the agent account. Sessions require SUPER_ADMIN access and are limited to 20 minutes. In this test build, closing the terminal may leave child processes running.
           </p>
         </div>
       </div>

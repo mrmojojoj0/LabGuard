@@ -9,6 +9,7 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), tailwindcss()],
     server: {
       host: env.LABGUARD_DASHBOARD_HOST || '127.0.0.1',
+      allowedHosts: ['.jurs.info'],
       port: Number(env.LABGUARD_DASHBOARD_PORT || 5173),
       proxy: {
         '/api': {

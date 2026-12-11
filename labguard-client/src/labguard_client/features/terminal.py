@@ -74,84 +74,17 @@ def _create_pty(shell: str, cols: int, rows: int):
         raise TerminalError("terminal_pty_dependency_missing") from exc
 
     executable, command_line = _shell_command(shell)
+    pty = None
     try:
         pty = PTY(cols, rows)
         pty.spawn(executable, cmdline=command_line or None)
     except Exception as exc:
+        _close_pty(pty)
         raise TerminalError("terminal_process_start_failed") from exc
-
-    job = process = None
-    stage = "windows_api_import"
-    try:
-        import win32api
-        import win32con
-        import win32job
-
-        stage = "process_handle_open"
-        process = win32api.OpenProcess(
-            win32con.PROCESS_SET_QUOTA | win32con.PROCESS_TERMINATE
-            | getattr(win32con, "PROCESS_QUERY_LIMITED_INFORMATION", win32con.PROCESS_QUERY_INFORMATION),
-            False,
-            int(pty.pid),
-        )
-        stage = "job_object_create"
-        job = win32job.CreateJobObject(None, None)
-        stage = "job_object_configure"
-        limits = win32job.QueryInformationJobObject(
-            job, win32job.JobObjectExtendedLimitInformation)
-        limits["BasicLimitInformation"]["LimitFlags"] |= win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-        win32job.SetInformationJobObject(
-            job, win32job.JobObjectExtendedLimitInformation, limits)
-        stage = "process_job_assignment"
-        win32job.AssignProcessToJobObject(job, process)
-        return pty, job, process
-    except Exception as exc:
-        winerror = getattr(exc, "winerror", None)
-        if not isinstance(winerror, int) and exc.args and isinstance(exc.args[0], int):
-            winerror = exc.args[0]
-        logging.getLogger("labguard_client").warning(
-            "Terminal process-tree protection failed at stage=%s winerror=%s exception=%s",
-            stage,
-            winerror,
-            type(exc).__name__,
-        )
-        if process is not None:
-            try:
-                import win32api
-                win32api.TerminateProcess(process, 1)
-            except Exception:
-                pass
-            try:
-                process.Close()
-            except Exception:
-                pass
-        if job is not None:
-            try:
-                job.Close()
-            except Exception:
-                pass
-        try:
-            close = getattr(pty, "close", None)
-            if callable(close):
-                close()
-            else:
-                del pty
-        except Exception:
-            pass
-        raise TerminalError(f"terminal_{stage}_failed") from exc
+    return pty
 
 
-def _close_pty(pty, job, process) -> None:
-    if job is not None:
-        try:
-            job.Close()
-        except Exception:
-            pass
-    if process is not None:
-        try:
-            process.Close()
-        except Exception:
-            pass
+def _close_pty(pty) -> None:
     if pty is not None:
         try:
             close = getattr(pty, "close", None)
@@ -184,8 +117,6 @@ class _TerminalProcess:
     execution_mode: str
     identity: str
     pty: object
-    job: object
-    process_handle: object
     expires_at: float
     closed: bool = False
     output_task: asyncio.Task | None = None
@@ -261,7 +192,7 @@ class TerminalManager:
                 await self._failed(session_id, "terminal_elevation_required")
                 return
             try:
-                pty, job, process_handle = await asyncio.to_thread(
+                pty = await asyncio.to_thread(
                     _create_pty, payload["shell"], payload["cols"], payload["rows"])
             except TerminalError as exc:
                 await self._failed(session_id, exc.code)
@@ -276,8 +207,6 @@ class TerminalManager:
                 execution_mode=payload["execution_mode"],
                 identity=identity,
                 pty=pty,
-                job=job,
-                process_handle=process_handle,
                 expires_at=time.monotonic() + remaining,
             )
             self._sessions[session_id] = process
@@ -381,10 +310,8 @@ class TerminalManager:
         for task in (process.output_task, process.expiry_task):
             if task is not None and task is not current and not task.done():
                 task.cancel()
-        await asyncio.to_thread(_close_pty, process.pty, process.job, process.process_handle)
+        await asyncio.to_thread(_close_pty, process.pty)
         process.pty = None
-        process.job = None
-        process.process_handle = None
         if notify:
             await self._send({"session_id": str(session_id), "event": "closed", "exit_code": 0})
 
