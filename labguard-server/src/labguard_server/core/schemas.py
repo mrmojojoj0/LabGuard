@@ -506,9 +506,9 @@ class LiveNetworkInterfacesOut(BaseModel):
 class StorageVolumeIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     root: StrictStr = Field(min_length=1, max_length=1024)
-    total_bytes: StrictInt = Field(ge=0, le=2**63 - 1)
-    used_bytes: StrictInt = Field(ge=0, le=2**63 - 1)
-    free_bytes: StrictInt = Field(ge=0, le=2**63 - 1)
+    total_bytes: StrictInt | None = Field(default=None, ge=0, le=2**63 - 1)
+    used_bytes: StrictInt | None = Field(default=None, ge=0, le=2**63 - 1)
+    free_bytes: StrictInt | None = Field(default=None, ge=0, le=2**63 - 1)
 
 
 class StorageEntryIn(BaseModel):
@@ -593,7 +593,7 @@ class StorageOperationResultIn(BaseModel):
     ]
     status: Literal["COMPLETE", "FAILED"]
     result_code: Literal[
-        "no_fixed_volumes", "path_not_allowed", "path_not_found",
+        "no_fixed_volumes", "no_mounted_volumes", "path_not_allowed", "path_not_found",
         "not_a_regular_file_or_directory", "path_type_changed",
         "quarantine_index_unavailable", "quarantine_index_invalid", "invalid_request",
         "storage_state_unavailable",

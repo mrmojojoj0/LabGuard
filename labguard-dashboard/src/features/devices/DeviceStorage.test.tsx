@@ -118,7 +118,7 @@ describe("device storage explorer", () => {
       .mockResolvedValueOnce(folderResult("scan-3", [users, alice, note]));
     renderStorage();
 
-    await user.click(screen.getByRole("button", { name: "Scan fixed volumes" }));
+    await user.click(screen.getByRole("button", { name: "Scan mounted volumes" }));
     await user.click(await screen.findByRole("button", { name: "Users" }));
     expect(await screen.findByText("readme.txt")).toBeTruthy();
     expect(screen.getByText("24 B")).toBeTruthy();
@@ -130,7 +130,7 @@ describe("device storage explorer", () => {
     ));
   });
 
-  it("selects and scans another detected fixed volume", async () => {
+  it("selects and scans another detected mounted volume", async () => {
     const user = userEvent.setup();
     const secondVolume = {
       root: "D:\\",
@@ -155,7 +155,7 @@ describe("device storage explorer", () => {
     mocks.scanStorageFolder.mockResolvedValue(folderResult("scan-2", [dataFolder]));
     renderStorage();
 
-    await user.click(screen.getByRole("button", { name: "Scan fixed volumes" }));
+    await user.click(screen.getByRole("button", { name: "Scan mounted volumes" }));
     await user.click(screen.getByRole("button", { name: "Select volume D:\\" }));
 
     expect(await screen.findByRole("button", { name: "Data" })).toBeTruthy();
@@ -165,24 +165,35 @@ describe("device storage explorer", () => {
     expect(screen.getAllByText("750 B").length).toBeGreaterThan(0);
   });
 
-  it("scans a manually selected local path", async () => {
+  it("lists and scans mounted volumes even when capacity is unavailable", async () => {
     const user = userEvent.setup();
-    const selectedFile: StorageEntry = {
-      path: "D:\\Data\\archive.zip",
-      parent_path: "D:\\Data",
+    const mountedVolume = {
+      root: "D:\\",
+      total_bytes: null,
+      used_bytes: null,
+      free_bytes: null,
+    };
+    const dataFolder: StorageEntry = {
+      path: "D:\\Data",
+      parent_path: "D:\\",
       volume_root: "D:\\",
-      name: "archive.zip",
+      name: "Data",
       size_bytes: 4096,
-      depth: 2,
-      kind: "FILE",
+      depth: 1,
+      kind: "DIRECTORY",
       quarantinable: false,
     };
     mocks.scanStorage.mockResolvedValue({
       ...scanResult,
       scan_approach: "OPTIMIZED",
       duration_ms: 1234,
-      volumes: [{ root: "D:\\", total_bytes: 2000, used_bytes: 1200, free_bytes: 800 }],
-      entries: [selectedFile],
+      volumes: [...scanResult.volumes, mountedVolume],
+      entries: rootScanResult.entries,
+    });
+    mocks.scanStorageFolder.mockResolvedValue({
+      ...folderResult("scan-2", [dataFolder]),
+      scan_approach: "OPTIMIZED",
+      duration_ms: 1234,
     });
     renderStorage();
 
@@ -190,15 +201,16 @@ describe("device storage explorer", () => {
       screen.getByRole("combobox", { name: "Scanning approach" }),
       "OPTIMIZED",
     );
-    await user.type(
-      screen.getByRole("textbox", { name: "Scan selected local drive or folder" }),
-      "D:\\Data",
-    );
-    await user.click(screen.getByRole("button", { name: "Scan selected path" }));
+    await user.click(screen.getByRole("button", { name: "Scan mounted volumes" }));
+    await user.click(await screen.findByRole("button", { name: "Select volume D:\\" }));
 
-    expect(await screen.findByText("archive.zip")).toBeTruthy();
-    expect(mocks.scanStorage).toHaveBeenCalledWith("device-1", "D:\\Data", "OPTIMIZED");
-    expect(screen.getByText("D:\\Data")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Data" })).toBeTruthy();
+    expect(mocks.scanStorage).toHaveBeenCalledWith("device-1", "OPTIMIZED");
+    expect(mocks.scanStorageFolder).toHaveBeenCalledWith(
+      "device-1", "scan-1", "D:\\", "OPTIMIZED",
+    );
+    expect(screen.queryByRole("textbox", { name: "Scan selected local drive or folder" })).toBeNull();
+    expect(screen.getByText(/Unavailable free · Unavailable used/)).toBeTruthy();
     expect(screen.getByText(/Optimized · client scan 1\.23 s/)).toBeTruthy();
   });
 
@@ -252,7 +264,7 @@ describe("device storage explorer", () => {
     });
     renderStorage();
 
-    await user.click(screen.getByRole("button", { name: "Scan fixed volumes" }));
+    await user.click(screen.getByRole("button", { name: "Scan mounted volumes" }));
     await user.click(await screen.findByRole("button", { name: "Users" }));
     await user.click(await screen.findByRole("button", { name: "alice" }));
     await user.click(await screen.findByRole("button", { name: "Downloads" }));
@@ -355,6 +367,6 @@ describe("device storage explorer", () => {
   it("does not expose storage operations to non-super-admins", () => {
     renderStorage(false);
     expect(screen.getByText(/require Super Admin access/i)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Scan fixed volumes" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Scan mounted volumes" })).toBeNull();
   });
 });

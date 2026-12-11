@@ -44,6 +44,7 @@ function formatDuration(milliseconds: number): string {
 function resultError(result: StorageOperationResponse) {
   const messages: Record<string, string> = {
     no_fixed_volumes: "No fixed storage volumes were found.",
+    no_mounted_volumes: "No mounted storage volumes were found.",
     path_not_allowed: "That path is outside the allowed storage scope or contains a link.",
     path_not_found: "That path no longer exists. Run a new scan.",
     not_a_regular_file_or_directory: "Only regular files and folders can be quarantined.",
@@ -100,7 +101,7 @@ function PieChart({ entries }: { entries: StorageEntry[] }) {
           <li className="flex items-center justify-between gap-3" key={item.label}>
             <span className="flex min-w-0 items-center gap-2 text-[var(--color-muted)]">
               <i className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ backgroundColor: item.color }} />
-              <span className="truncate">{item.label}</span>
+              <span className="truncate">{item.label.slice(0, 20)}{item.label.length > 20 ? "..." : ""}</span>
             </span>
             <strong className="shrink-0 text-[var(--color-foreground)]">{formatBytes(item.value)}</strong>
           </li>
@@ -119,13 +120,12 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
   const toast = useToast();
   const [activeVolume, setActiveVolume] = useState<string | null>(null);
   const [currentPath, setCurrentPath] = useState<string | null>(null);
-  const [selectedPath, setSelectedPath] = useState("");
   const [scanApproach, setScanApproach] = useState<StorageScanApproach>("CURRENT");
   const [elapsedMs, setElapsedMs] = useState(0);
   const [scanResult, setScanResult] = useState<StorageOperationResponse | null>(null);
   const [quarantineItems, setQuarantineItems] = useState<StorageOperationResponse["quarantine_items"]>([]);
   const scan = useMutation({
-    mutationFn: () => devicesApi.scanStorage(deviceId, undefined, scanApproach),
+    mutationFn: () => devicesApi.scanStorage(deviceId, scanApproach),
     onSuccess: (result) => {
       if (result.status !== "COMPLETE") {
         toast(resultError(result), "error");
@@ -135,24 +135,8 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
       const firstVolume = result.volumes[0]?.root ?? null;
       setActiveVolume(firstVolume);
       setCurrentPath(firstVolume);
-      setSelectedPath(firstVolume ?? "");
     },
     onError: (error: Error) => toast(`Storage scan failed. ${error.message}`, "error"),
-  });
-  const selectedPathScan = useMutation({
-    mutationFn: (path: string) => devicesApi.scanStorage(deviceId, path, scanApproach),
-    onSuccess: (result, path) => {
-      if (result.status !== "COMPLETE") {
-        toast(resultError(result), "error");
-        return;
-      }
-      setScanResult(result);
-      setActiveVolume(result.volumes[0]?.root ?? result.entries[0]?.volume_root ?? null);
-      setCurrentPath(path);
-      setSelectedPath(path);
-      toast(`Scanned ${path}.`);
-    },
-    onError: (error: Error) => toast(`Selected path scan failed. ${error.message}`, "error"),
   });
   const folderScan = useMutation({
     mutationFn: ({ scanId, path, approach }: {
@@ -177,7 +161,6 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
         ],
       }));
       setCurrentPath(variables.path);
-      setSelectedPath(variables.path);
       toast(`Refreshed ${variables.path}.`);
     },
     onError: (error: Error) => toast(`Folder refresh failed. ${error.message}`, "error"),
@@ -247,8 +230,8 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
     .filter((item) => item.volume_root === activeVolume
       && normalizedPath(item.parent_path) === normalizedPath(currentPath ?? ""))
     .sort((a, b) => b.size_bytes - a.size_bytes), [scanResult, activeVolume, currentPath]);
-  const isScanning = scan.isPending || selectedPathScan.isPending || folderScan.isPending;
-  const busy = scan.isPending || selectedPathScan.isPending || folderScan.isPending || quarantine.isPending
+  const isScanning = scan.isPending || folderScan.isPending;
+  const busy = scan.isPending || folderScan.isPending || quarantine.isPending
     || quarantineList.isPending || restore.isPending || purge.isPending;
   const canBrowse = isSuperAdmin;
   useEffect(() => {
@@ -301,11 +284,26 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
               Browse direct folders and files with aggregate folder sizes. Opening or refreshing a path checks its full contents and may take a while; inaccessible or linked paths can still make sizes partial. Quarantine is limited to items beneath user Desktop, Documents, Downloads, and per-profile Temp roots.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="grid gap-1 text-[11px] text-[var(--color-muted)]" htmlFor="storage-scan-approach">
+              Scanning approach
+              <select
+                id="storage-scan-approach"
+                className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-[12px] text-[var(--color-foreground)]"
+                disabled={!isOnline || busy}
+                onChange={(event) => setScanApproach(
+                  event.target.value === "OPTIMIZED" ? "OPTIMIZED" : "CURRENT",
+                )}
+                value={scanApproach}
+              >
+                <option value="CURRENT">Current</option>
+                <option value="OPTIMIZED">Optimized</option>
+              </select>
+            </label>
             <Button disabled={!isOnline || busy} onClick={() => scan.mutate()}>
               <span className="inline-flex items-center gap-1.5">
                 {scan.isPending ? <RefreshCw size={14} className="animate-spin" /> : <HardDrive size={14} />}
-                {scan.isPending ? "Scanning…" : "Scan fixed volumes"}
+                {scan.isPending ? "Scanning…" : "Scan mounted volumes"}
               </span>
             </Button>
             <Button disabled={!isOnline || busy} onClick={() => quarantineList.mutate()}>
@@ -313,48 +311,6 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
             </Button>
           </div>
         </div>
-        <form
-          className="mt-3 flex flex-wrap items-end gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const path = selectedPath.trim();
-            if (path) selectedPathScan.mutate(path);
-          }}
-        >
-          <label className="grid gap-1 text-[11px] text-[var(--color-muted)]" htmlFor="storage-scan-approach">
-            Scanning approach
-            <select
-              id="storage-scan-approach"
-              className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-[12px] text-[var(--color-foreground)]"
-              disabled={!isOnline || busy}
-              onChange={(event) => setScanApproach(
-                event.target.value === "OPTIMIZED" ? "OPTIMIZED" : "CURRENT",
-              )}
-              value={scanApproach}
-            >
-              <option value="CURRENT">Current</option>
-              <option value="OPTIMIZED">Optimized</option>
-            </select>
-          </label>
-          <label className="grid min-w-[min(100%,360px)] flex-1 gap-1 text-[11px] text-[var(--color-muted)]" htmlFor="storage-selected-path">
-            Scan selected local drive or folder
-            <input
-              id="storage-selected-path"
-              className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 font-mono text-[12px] text-[var(--color-foreground)]"
-              disabled={!isOnline || busy}
-              onChange={(event) => setSelectedPath(event.target.value)}
-              placeholder="D:\\ or D:\\Data"
-              value={selectedPath}
-            />
-          </label>
-          <Button
-            disabled={!isOnline || busy || !selectedPath.trim()}
-            type="submit"
-          >
-            {selectedPathScan.isPending ? "Scanning…" : "Scan selected path"}
-          </Button>
-          <span className="text-[11px] text-[var(--color-muted)]">Mounted local drives only; network paths aren’t scanned.</span>
-        </form>
         {!isOnline && <p className="mt-3 text-[12px] text-amber-700">The device must be online to scan or manage quarantine.</p>}
         {isScanning && (
           <p role="status" className="mt-3 text-[12px] text-[var(--color-muted)]">
@@ -404,7 +360,6 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
                   onClick={() => {
                     setActiveVolume(item.root);
                     setCurrentPath(item.root);
-                    setSelectedPath(item.root);
                     if (scanResult.scan_id) {
                       folderScan.mutate({
                         scanId: scanResult.scan_id,
@@ -422,7 +377,7 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
                 </button>
               ))}
             </div>
-            {!volumes.length && <p className="mt-3 text-[12px] text-[var(--color-muted)]">No volume data returned.</p>}
+            {!volumes.length && <p className="mt-3 text-[12px] text-[var(--color-muted)]">No mounted volumes found.</p>}
           </Panel>
 
           <Panel className="min-w-0">
@@ -434,7 +389,6 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
                   onClick={() => {
                     if (currentEntry) {
                       setCurrentPath(currentEntry.parent_path);
-                      setSelectedPath(currentEntry.parent_path);
                     }
                   }}
                 >
@@ -485,7 +439,6 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
                               type="button"
                               onClick={() => {
                                 setCurrentPath(entry.path);
-                                setSelectedPath(entry.path);
                                 if (scanResult.scan_id) {
                                   folderScan.mutate({
                                     scanId: scanResult.scan_id,

@@ -17,6 +17,7 @@ from uuid import UUID
 MAX_SCAN_DEPTH = 10
 MAX_SCAN_ENTRIES = 1500
 MAX_SCAN_SECONDS = 30
+MAX_STORAGE_VOLUMES = 64
 QUARANTINE_DIRECTORY = ".labguard-quarantine"
 PROFILE_EXCLUSIONS = {"all users", "default", "default user", "public", "defaultuser0"}
 USER_DATA_DIRECTORIES = ("Desktop", "Documents", "Downloads", "Users")
@@ -75,12 +76,24 @@ def _fixed_volume_roots() -> list[Path]:
     return roots
 
 
-def _local_scan_volume_roots() -> list[Path]:
-    roots = _fixed_volume_roots()
+def _mounted_volume_roots() -> list[Path]:
+    roots: list[Path] = []
+
+    def add_root(root: Path) -> None:
+        if root.is_absolute() and root not in roots and len(roots) < MAX_STORAGE_VOLUMES:
+            roots.append(root)
+
     if platform.system() == "Windows":
-        for root in _windows_logical_drive_roots({2, 3}):
-            if root not in roots:
-                roots.append(root)
+        for root in _fixed_volume_roots():
+            add_root(root)
+        for root in _windows_logical_drive_roots({0, 2, 3, 4, 5, 6}):
+            add_root(root)
+    try:
+        partitions = psutil.disk_partitions(all=True)
+    except (OSError, psutil.Error):
+        partitions = []
+    for partition in partitions:
+        add_root(Path(partition.mountpoint))
     return roots
 
 
@@ -312,9 +325,9 @@ def _scan_storage(
         path: str | None,
         volume_scanner: Callable[..., tuple[list[dict], bool]]) -> dict:
     fixed_roots = _fixed_volume_roots()
-    roots = fixed_roots if path is None else _local_scan_volume_roots()
+    roots = _mounted_volume_roots()
     if not roots:
-        raise StorageOperationError("no_fixed_volumes")
+        raise StorageOperationError("no_mounted_volumes")
     allowed_roots = _allowed_user_roots(fixed_roots)
     deadline = time.monotonic() + MAX_SCAN_SECONDS if path is None else None
     entry_budget = [MAX_SCAN_ENTRIES] if path is None else None
@@ -325,14 +338,21 @@ def _scan_storage(
         scan_root, volume_root = _find_scan_target(path, roots)
         try:
             usage = psutil.disk_usage(str(volume_root))
-            volumes.append({
+            volume = {
                 "root": str(volume_root),
                 "total_bytes": int(usage.total),
                 "used_bytes": int(usage.used),
                 "free_bytes": int(usage.free),
-            })
+            }
         except (OSError, psutil.Error):
             partial = True
+            volume = {
+                "root": str(volume_root),
+                "total_bytes": None,
+                "used_bytes": None,
+                "free_bytes": None,
+            }
+        volumes.append(volume)
         folder_entries, folder_partial = volume_scanner(
             volume_root, allowed_roots, deadline, entry_budget,
             scan_root=scan_root, include_files=True, base_depth=1,
@@ -367,7 +387,17 @@ def _scan_storage(
             })
         except (OSError, psutil.Error):
             partial = True
-            continue
+            volumes.append({
+                "root": str(root),
+                "total_bytes": None,
+                "used_bytes": None,
+                "free_bytes": None,
+            })
+
+    for root in roots:
+        if time.monotonic() >= deadline:
+            partial = True
+            break
         volume_entries, volume_partial = volume_scanner(
             root, allowed_roots, deadline, entry_budget, include_files=True)
         entries.extend(volume_entries)

@@ -66,17 +66,10 @@ export const devicesApi = {
     api<ScreenshotCapture>(`/devices/${deviceId}/screenshots`, { method: "POST", body: "{}" }),
   deleteScreenshot: (captureId: string) =>
     api<void>(`/screenshots/${captureId}`, { method: "DELETE" }),
-  scanStorage: (
-    deviceId: string,
-    path?: string,
-    scanApproach: StorageScanApproach = "CURRENT",
-  ) =>
+  scanStorage: (deviceId: string, scanApproach: StorageScanApproach = "CURRENT") =>
     api<StorageOperationResponse>(`/devices/${deviceId}/storage/scans`, {
       method: "POST",
-      body: JSON.stringify({
-        ...(path ? { path } : {}),
-        scan_approach: scanApproach,
-      }),
+      body: JSON.stringify({ scan_approach: scanApproach }),
     }),
   scanStorageFolder: (
     deviceId: string,

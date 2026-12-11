@@ -22,6 +22,7 @@ def storage_tree(tmp_path, monkeypatch):
     (nested / "data.bin").write_bytes(b"x" * 123)
     (other / "app.bin").write_bytes(b"y" * 456)
     monkeypatch.setattr(operations, "_fixed_volume_roots", lambda: [volume])
+    monkeypatch.setattr(operations, "_mounted_volume_roots", lambda: [volume])
     monkeypatch.setattr(operations.psutil, "disk_usage", lambda _path: type(
         "Usage", (), {"total": 1000, "used": 700, "free": 300})())
     return volume, downloads, first, other
@@ -144,21 +145,57 @@ def test_fixed_volume_roots_include_fixed_logical_drives(monkeypatch):
     assert roots == [Path("C:\\"), Path("D:\\")]
 
 
-def test_local_scan_roots_include_removable_but_not_network_drives(monkeypatch):
-    drive_types = {"C:\\": 3, "D:\\": 2, "E:\\": 4}
+def test_mounted_roots_include_all_logical_drive_types_and_mountpoints(monkeypatch):
+    drive_types = {"C:\\": 3, "D:\\": 2, "E:\\": 4, "F:\\": 5}
     kernel32 = SimpleNamespace(
-        GetLogicalDrives=lambda: (1 << 2) | (1 << 3) | (1 << 4),
+        GetLogicalDrives=lambda: (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5),
         GetDriveTypeW=lambda root: drive_types[root],
     )
     monkeypatch.setattr(operations.platform, "system", lambda: "Windows")
-    monkeypatch.setattr(operations.psutil, "disk_partitions", lambda all: [])
+    mounted_path = Path("C:\\MountedVolume")
+    monkeypatch.setattr(
+        operations.psutil,
+        "disk_partitions",
+        lambda all: [SimpleNamespace(mountpoint=str(mounted_path))] if all else [],
+    )
     monkeypatch.setattr(
         operations.ctypes, "windll", SimpleNamespace(kernel32=kernel32), raising=False,
     )
 
-    roots = operations._local_scan_volume_roots()
+    roots = operations._mounted_volume_roots()
 
-    assert roots == [Path("C:\\"), Path("D:\\")]
+    assert roots == [
+        Path("C:\\"), Path("D:\\"), Path("E:\\"), Path("F:\\"), mounted_path,
+    ]
+
+
+def test_volume_overview_keeps_mounted_roots_when_capacity_is_unavailable(
+        storage_tree, tmp_path, monkeypatch):
+    volume, _downloads, _first, _other = storage_tree
+    read_only_volume = tmp_path / "read-only"
+    read_only_volume.mkdir()
+    monkeypatch.setattr(
+        operations, "_mounted_volume_roots", lambda: [volume, read_only_volume])
+
+    def disk_usage(path):
+        if Path(path) == read_only_volume:
+            raise OSError("capacity unavailable")
+        return SimpleNamespace(total=1000, used=700, free=300)
+
+    monkeypatch.setattr(operations.psutil, "disk_usage", disk_usage)
+
+    result = operations.scan_storage()
+
+    assert [item["root"] for item in result["volumes"]] == [
+        str(volume), str(read_only_volume),
+    ]
+    assert result["volumes"][1] == {
+        "root": str(read_only_volume),
+        "total_bytes": None,
+        "used_bytes": None,
+        "free_bytes": None,
+    }
+    assert result["partial"] is True
 
 
 def test_quarantine_and_restore_are_recoverable(storage_tree, tmp_path):

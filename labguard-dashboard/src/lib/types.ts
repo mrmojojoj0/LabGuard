@@ -100,9 +100,9 @@ export interface TelemetryPartition {
 }
 export interface StorageVolume {
   root: string;
-  total_bytes: number;
-  used_bytes: number;
-  free_bytes: number;
+  total_bytes: number | null;
+  used_bytes: number | null;
+  free_bytes: number | null;
 }
 export interface StorageEntry {
   path: string;

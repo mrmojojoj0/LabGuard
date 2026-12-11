@@ -65,6 +65,9 @@ def test_storage_requests_are_superadmin_only_and_bound_to_scanned_paths(client,
             response["volumes"] = [{
                 "root": "C:\\", "total_bytes": 1000,
                 "used_bytes": 700, "free_bytes": 300,
+            }, {
+                "root": "D:\\", "total_bytes": None,
+                "used_bytes": None, "free_bytes": None,
             }]
             response["entries"] = [{
                 "path": allowed_path, "parent_path": r"C:\Users\alice\Downloads",
@@ -142,6 +145,12 @@ def test_storage_requests_are_superadmin_only_and_bound_to_scanned_paths(client,
         f"/api/v1/devices/{device_id}/storage/scans", headers=headers, json={})
     assert scanned.status_code == 200, scanned.text
     scan_id = scanned.json()["scan_id"]
+    assert scanned.json()["volumes"][1] == {
+        "root": "D:\\",
+        "total_bytes": None,
+        "used_bytes": None,
+        "free_bytes": None,
+    }
 
     selected_scan = client.post(
         f"/api/v1/devices/{device_id}/storage/scans",
