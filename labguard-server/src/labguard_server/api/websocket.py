@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from labguard_server.core.models import DeviceProcessRequest, now_utc
-from labguard_server.core.services import claim_device_ticket, record_agent_event
+from labguard_server.core.services import audit, claim_device_ticket, record_agent_event
 from labguard_server.core.schemas import (TelemetrySnapshotIn, LiveNetworkInterfacesResultIn,
                                      DeviceShutdownResultIn, DeviceRestartResultIn,
                                      StorageOperationResultIn)
@@ -44,6 +44,7 @@ from labguard_server.features.network.wfp import record_wfp_batch
 from labguard_server.features.exams.management import record_browser_scan, dispatch_exam_capture
 from labguard_server.features.terminal.schemas import TerminalClientEvent
 from labguard_server.features.terminal.sessions import (
+    active_sessions as terminal_sessions,
     mark_device_sessions_disconnected,
     record_agent_event as record_terminal_agent_event,
 )
@@ -482,6 +483,24 @@ async def send_terminal_command(application, device_id: UUID, payload: dict) -> 
         return False
 
 
+def _audit_terminal_session_event(application, administrator_id: UUID, session_id: UUID,
+                                  device_id: UUID, shell: str, execution_mode: str,
+                                  event: str, status: str, identity: str | None,
+                                  error_code: str | None, exit_code: int | None) -> None:
+    with application.state.session_factory() as db:
+        audit(db, administrator_id, f"terminal.session.{event}", "terminal_session",
+              str(session_id), {
+                  "device_id": str(device_id),
+                  "shell": shell,
+                  "execution_mode": execution_mode,
+                  "status": status,
+                  "identity": identity,
+                  "error_code": error_code,
+                  "exit_code": exit_code,
+              })
+        db.commit()
+
+
 @router.websocket("/agent/session")
 async def agent_session(websocket: WebSocket):
     authorization = websocket.headers.get("authorization", "")
@@ -582,6 +601,35 @@ async def agent_session(websocket: WebSocket):
                     logging.getLogger("labguard_server.api.websocket").exception(
                         "Failed processing terminal event")
                     accepted = False
+                if accepted and terminal_event.event in {"started", "closed", "failed"}:
+                    session = terminal_sessions(websocket.app).get(terminal_event.session_id)
+                    if session is not None:
+                        try:
+                            await asyncio.to_thread(
+                                _audit_terminal_session_event,
+                                websocket.app,
+                                session.administrator_id,
+                                session.id,
+                                session.device_id,
+                                session.shell,
+                                session.execution_mode,
+                                terminal_event.event,
+                                session.status,
+                                session.identity,
+                                session.error_code,
+                                session.exit_code,
+                            )
+                        except Exception:
+                            logging.getLogger("labguard_server.api.websocket").exception(
+                                "Failed auditing terminal session outcome")
+                            if terminal_event.event == "started":
+                                await session.set_status(
+                                    "FAILED", error_code="terminal_audit_failed")
+                                await send_terminal_command(websocket.app, device_id, {
+                                    "operation": "close",
+                                    "session_id": str(session.id),
+                                })
+                                accepted = False
                 await _send(websocket, device_id, "server.ack", {
                     "event_id": str(event.event_id), "accepted": accepted,
                     "reason": None if accepted else "terminal_session_not_found_or_closed",

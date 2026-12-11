@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from collections.abc import Callable
 import concurrent.futures
 import functools
 import hashlib
@@ -23,6 +24,7 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import UUID, uuid4
 
 from websockets.asyncio.client import ClientConnection, connect
@@ -31,6 +33,7 @@ from labguard_client.core.identity import DeviceIdentity
 from labguard_client.core.instance import IdentityProcessLock
 from labguard_client.features.telemetry.collector import active_windows_username, collect_network_interfaces, collect_system_telemetry
 from labguard_client.features.software.inventory import (
+    SoftwareInventory,
     batch_entries,
     collect_software_inventory,
     inventory_digest,
@@ -65,6 +68,9 @@ from labguard_client.features.storage.operations import (
     scan_storage,
 )
 from labguard_client.features.terminal import TerminalManager
+
+GUI_UNINSTALL_VERIFICATION_TIMEOUT_SECONDS = 120
+GUI_UNINSTALL_VERIFICATION_RETRY_SECONDS = 5
 
 
 def _uninstaller_command_for_log(executable: str, arguments: tuple[str, ...]) -> str:
@@ -127,6 +133,54 @@ def _remap_pending_control_id(original_snapshot: dict, current_snapshot: dict,
             and current_control["current_state"] != "enabled"):
         raise GuiAutomationError("interaction_sequence_interrupted")
     return current_control["control_id"]
+
+
+def _gui_uninstall_inventory_contains_target(identity: dict, entries: list[dict]) -> bool:
+    expected = identity.get("display_name")
+    if not isinstance(expected, str) or not expected.strip():
+        return False
+    return any(
+        str(item.get("name", "")).casefold() == expected.casefold()
+        and (item.get("publisher") or "").casefold()
+        == (identity.get("publisher") or "").casefold()
+        and (item.get("version") or "").casefold()
+        == (identity.get("version") or "").casefold()
+        and (item.get("architecture") or "").casefold()
+        == (identity.get("architecture") or "").casefold()
+        and item.get("installation_scope") == identity.get("installation_scope")
+        for item in entries
+    )
+
+
+async def _wait_for_gui_uninstall_inventory(identity: dict,
+                                             timeout_seconds: float,
+                                             on_scan: Callable[
+                                                 [int, SoftwareInventory, bool], None
+                                             ] | None = None) -> SoftwareInventory:
+    loop = asyncio.get_running_loop()
+    timeout = min(
+        GUI_UNINSTALL_VERIFICATION_TIMEOUT_SECONDS,
+        max(0, timeout_seconds),
+    )
+    verification_deadline = loop.time() + timeout
+    attempt = 0
+    while True:
+        inventory = await asyncio.to_thread(collect_software_inventory)
+        target_present = _gui_uninstall_inventory_contains_target(identity, inventory.entries)
+        attempt += 1
+        if on_scan is not None:
+            on_scan(attempt, inventory, target_present)
+        if not inventory.complete or not target_present:
+            return inventory
+
+        remaining = verification_deadline - loop.time()
+        if remaining <= 0:
+            return inventory
+        logging.getLogger("labguard_client").info(
+            "GUI uninstall target remains in inventory; retrying verification attempt=%d",
+            attempt,
+        )
+        await asyncio.sleep(min(GUI_UNINSTALL_VERIFICATION_RETRY_SECONDS, remaining))
 
 
 def _remap_pending_actions(original_snapshot: dict, current_snapshot: dict,
@@ -288,6 +342,51 @@ class AgentClient:
         }
         action_logger.info("%s", json.dumps(
             record, ensure_ascii=False, separators=(",", ":"), sort_keys=True))
+
+    def _log_software_uninstall_diagnostic(self, job_id: str, event: str,
+                                           details: dict[str, Any]) -> None:
+        identity_state = getattr(self.identity, "state_file", None)
+        if identity_state is None:
+            logging.getLogger("labguard_client").warning(
+                "Software uninstall diagnostic log unavailable (persistent state path missing)")
+            return
+
+        log_path = Path(identity_state).parent / "labguard-software-uninstall.log"
+        try:
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            logger_key = hashlib.sha256(str(log_path.resolve()).encode("utf-8")).hexdigest()
+            diagnostic_logger = logging.getLogger(
+                f"labguard_client.software_uninstall.{logger_key}")
+            diagnostic_logger.setLevel(logging.INFO)
+            diagnostic_logger.propagate = False
+            resolved_path = str(log_path.resolve())
+            handler_added = not any(
+                getattr(handler, "baseFilename", None) == resolved_path
+                for handler in diagnostic_logger.handlers
+            )
+            if handler_added:
+                handler = RotatingFileHandler(
+                    log_path, maxBytes=2_000_000, backupCount=4,
+                    encoding="utf-8", delay=True)
+                handler.setFormatter(logging.Formatter("%(message)s"))
+                diagnostic_logger.addHandler(handler)
+        except OSError as exc:
+            logging.getLogger("labguard_client").warning(
+                "Software uninstall diagnostic log unavailable (%s)", type(exc).__name__)
+            return
+
+        if handler_added:
+            logging.getLogger("labguard_client").info(
+                "Software uninstall diagnostics file=%s", log_path)
+        record = {
+            "schema_version": 1,
+            "recorded_at": datetime.now(UTC).isoformat(),
+            "job_id": job_id,
+            "event": event,
+            "details": details,
+        }
+        diagnostic_logger.info("%s", json.dumps(
+            record, ensure_ascii=True, separators=(",", ":"), sort_keys=True))
 
     def _post(self, path: str, data: dict) -> dict:
         url = self.server_url + path
@@ -1288,6 +1387,17 @@ class AgentClient:
                                     send_lock, gui_actions: asyncio.Queue,
                                     cancellation_event: asyncio.Event | None = None) -> dict:
         logger = logging.getLogger("labguard_client")
+        def diagnostic(event: str, **details: Any) -> None:
+            if offer.action == "UNINSTALL":
+                self._log_software_uninstall_diagnostic(
+                    offer.job_id, event, details)
+
+        diagnostic(
+            "job_started",
+            source=offer.source,
+            entry_key=offer.package_id,
+            installation_scope=offer.installation_scope,
+        )
         if offer.action not in {"INSTALL", "UNINSTALL"}:
             raise GuiAutomationError("gui_operation_unsupported")
         if os.name != "nt":
@@ -1331,6 +1441,7 @@ class AgentClient:
                 code = str(exc)
                 if not re.fullmatch(r"[a-z0-9_:-]+", code):
                     code = "registered_uninstaller_unavailable"
+                diagnostic("uninstaller_resolution_failed", result_code=code)
                 raise GuiAutomationError(code) from exc
             uninstaller_command = {
                 "kind": registered.kind,
@@ -1341,6 +1452,12 @@ class AgentClient:
                 "Resolved registry uninstall string job_id=%s type=%s command=%s",
                 offer.job_id, registered.kind,
                 _uninstaller_command_for_log(registered.executable, registered.arguments),
+            )
+            diagnostic(
+                "uninstaller_resolved",
+                uninstaller_type=registered.kind,
+                command=_uninstaller_command_for_log(
+                    registered.executable, registered.arguments),
             )
             identity.update({
                 "entry_key": target["entry_key"],
@@ -1354,6 +1471,17 @@ class AgentClient:
                 "installation_scope": target["installation_scope"],
                 "uninstaller_type": registered.kind,
             })
+            diagnostic(
+                "target_identity",
+                identity={
+                    key: identity.get(key)
+                    for key in (
+                        "entry_key", "display_name", "publisher", "version",
+                        "architecture", "installation_scope", "uninstaller_type",
+                    )
+                },
+                executable_sha256=identity["sha256"],
+            )
         session_id = str(uuid4())
         session_cache: dict[str, dict] = {}
         known_edit_values: dict[tuple[str, int], str] = {}
@@ -1393,6 +1521,11 @@ class AgentClient:
             progress_percent = max(progress_percent, progress_for_state[state])
             logger.info("GUI installer state=%s at=%s evidence=%s",
                         state.value, datetime.now(UTC).isoformat(), evidence[:200])
+            diagnostic(
+                "state_transition",
+                state=state.value,
+                evidence=evidence[:200],
+            )
             try:
                 ack = await self._send_session_event(ws, "client.job.progress", {
                     "job_id": offer.job_id,
@@ -1443,6 +1576,14 @@ class AgentClient:
                 "snapshot": snapshot,
                 "reason": reason,
             }
+            diagnostic(
+                "ui_observed",
+                capture_id=capture_id,
+                reason=reason,
+                signature=captured.signature,
+                interactive_control_count=len(
+                    interactive_controls(captured.snapshot.get("component_tree"))),
+            )
             last_server_request_at = loop.time()
             logger.info("GUI interaction request reason=%s signature=%s capture=%s",
                         reason, captured.signature, capture_id)
@@ -1455,6 +1596,12 @@ class AgentClient:
             action_info = ack.get("gui_action")
             if not isinstance(action_info, dict):
                 raise GuiAutomationError("gui_action_response_missing")
+            diagnostic(
+                "server_action_received",
+                capture_id=capture_id,
+                action_kind=action_info.get("kind"),
+                request_id=action_info.get("request_id"),
+            )
             fingerprint = action_info.get("fingerprint")
             if not isinstance(fingerprint, str) or not re.fullmatch(r"[0-9a-f]{64}", fingerprint):
                 raise GuiAutomationError("invalid_server_gui_fingerprint")
@@ -1463,6 +1610,12 @@ class AgentClient:
                 if (not isinstance(interaction, dict)
                         or interaction.get("ui_signature") != fingerprint):
                     raise GuiAutomationError("invalid_global_cache_response")
+                diagnostic(
+                    "interaction_selected",
+                    capture_id=capture_id,
+                    source="CACHED",
+                    fingerprint=fingerprint,
+                )
                 if offer.action == "INSTALL":
                     self._log_received_software_install_action(
                         job_id=offer.job_id, session_id=session_id,
@@ -1477,6 +1630,13 @@ class AgentClient:
                 if (not isinstance(interaction, dict) or not isinstance(request_id, str)
                         or interaction.get("ui_signature") != fingerprint):
                     raise GuiAutomationError("invalid_replayed_gui_decision")
+                diagnostic(
+                    "interaction_selected",
+                    capture_id=capture_id,
+                    request_id=request_id,
+                    source="DECISION",
+                    fingerprint=fingerprint,
+                )
                 if offer.action == "INSTALL":
                     self._log_received_software_install_action(
                         job_id=offer.job_id, session_id=session_id,
@@ -1487,6 +1647,13 @@ class AgentClient:
             if action_info.get("kind") != "MANUAL" or not isinstance(action_info.get("request_id"), str):
                 raise GuiAutomationError("invalid_gui_action_response")
             request_id = action_info["request_id"]
+            diagnostic(
+                "interaction_requested",
+                capture_id=capture_id,
+                request_id=request_id,
+                fingerprint=fingerprint,
+                reason=reason,
+            )
             await transition(AutomationState.USER_INTERACTION_REQUIRED, reason)
             response_deadline = min(deadline, loop.time() + USER_INTERACTION_TIMEOUT)
             while True:
@@ -1508,6 +1675,13 @@ class AgentClient:
                 if (not isinstance(interaction, dict)
                         or interaction.get("ui_signature") != fingerprint):
                     raise GuiAutomationError("invalid_gui_action_response")
+                diagnostic(
+                    "interaction_selected",
+                    capture_id=capture_id,
+                    request_id=request_id,
+                    source="MANUAL",
+                    fingerprint=fingerprint,
+                )
                 if offer.action == "INSTALL":
                     self._log_received_software_install_action(
                         job_id=offer.job_id, session_id=session_id,
@@ -1533,6 +1707,14 @@ class AgentClient:
                 ),
                 "error_code": error_code,
             }
+            diagnostic(
+                "gui_action_result",
+                request_id=request_id,
+                fingerprint=fingerprint,
+                success=success,
+                expected_transition=expected_transition,
+                error_code=error_code,
+            )
             try:
                 result_ack = await self._send_session_event(
                     ws, "client.gui.action_result", payload, pending, send_lock)
@@ -1561,6 +1743,8 @@ class AgentClient:
             return bool(re.search(pattern, " ".join(terms), re.I))
 
         async def completed_result(exit_code: int | None):
+            if offer.action == "UNINSTALL":
+                diagnostic("process_exited", exit_code=exit_code)
             if exit_code not in {0, 3010}:
                 raise GuiAutomationError(
                     f"software_process_exit_{exit_code if exit_code is not None else 'unknown'}")
@@ -1569,7 +1753,24 @@ class AgentClient:
                 await transition(AutomationState.VALIDATING, "verifying installed software removal")
                 if not isinstance(expected, str) or not expected.strip():
                     raise GuiAutomationError("inventory_identity_missing")
-                inventory = await asyncio.to_thread(collect_software_inventory)
+
+                def log_inventory_scan(attempt: int, inventory: SoftwareInventory,
+                                       target_present: bool) -> None:
+                    diagnostic(
+                        "inventory_scan",
+                        attempt=attempt,
+                        complete=inventory.complete,
+                        entries=len(inventory.entries),
+                        errors=inventory.errors,
+                        detected_package_managers=inventory.detected_package_managers,
+                        target_present=target_present,
+                    )
+
+                inventory = await _wait_for_gui_uninstall_inventory(
+                    identity,
+                    timeout_seconds=max(0, deadline - loop.time()),
+                    on_scan=log_inventory_scan,
+                )
                 report_ok = await self._collect_and_send_software_inventory(
                     ws, pending, send_lock, request_id=None, force=True,
                     collected=inventory, job_id=offer.job_id,
@@ -1577,20 +1778,12 @@ class AgentClient:
                 if not report_ok:
                     raise GuiAutomationError("inventory_report_failed")
                 if not inventory.complete:
+                    diagnostic("verification_failed", result_code="inventory_verification_incomplete")
                     raise GuiAutomationError("inventory_verification_incomplete")
-                still_present = any(
-                    str(item.get("name", "")).casefold() == expected.casefold()
-                    and (item.get("publisher") or "").casefold()
-                    == (identity.get("publisher") or "").casefold()
-                    and (item.get("version") or "").casefold()
-                    == (identity.get("version") or "").casefold()
-                    and (item.get("architecture") or "").casefold()
-                    == (identity.get("architecture") or "").casefold()
-                    and item.get("installation_scope") == identity.get("installation_scope")
-                    for item in inventory.entries
-                )
-                if still_present:
+                if _gui_uninstall_inventory_contains_target(identity, inventory.entries):
+                    diagnostic("verification_failed", result_code="inventory_verification_failed")
                     raise GuiAutomationError("inventory_verification_failed")
+                diagnostic("verification_succeeded", exit_code=exit_code)
                 await transition(AutomationState.COMPLETED, "uninstallation verified by a complete inventory scan")
                 return {
                     "status": "SUCCEEDED",
@@ -1646,6 +1839,21 @@ class AgentClient:
                     raise GuiAutomationError("manual_interaction_required")
                 sequence = response["interaction_sequence"]
                 actionable = [item for item in sequence if item["action"] != "none"]
+                diagnostic(
+                    "interaction_plan",
+                    source=source,
+                    request_id=request_id,
+                    fingerprint=fingerprint,
+                    expected_transition=response["expected_transition"],
+                    actions=[
+                        {
+                            "sequence": item["sequence"],
+                            "control_type": item["control_type"],
+                            "action": item["action"],
+                        }
+                        for item in actionable
+                    ],
+                )
                 if not actionable:
                     if waiting:
                         await report_action_result(
@@ -1699,6 +1907,13 @@ class AgentClient:
                                     current.snapshot, action["control_id"])
                             ),
                         )
+                        diagnostic(
+                            "interaction_action_applied",
+                            sequence=action.get("sequence", index + 1),
+                            control_type=action.get("control_type"),
+                            action=action.get("action"),
+                            changed=changed,
+                        )
                         if action["control_type"] == "Edit":
                             text_value = action.get("text_value")
                             if isinstance(text_value, str):
@@ -1707,6 +1922,12 @@ class AgentClient:
                                     action["control_id"], text_value,
                                 )
                     except GuiAutomationError as exc:
+                        diagnostic(
+                            "interaction_action_failed",
+                            sequence=action.get("sequence", index + 1),
+                            control_type=action.get("control_type"),
+                            result_code=str(exc)[:128],
+                        )
                         logger.warning(
                             "GUI interaction action failed sequence=%s type=%s control=%s error=%s",
                             action.get("sequence", index + 1), action.get("control_type"),
@@ -1823,6 +2044,11 @@ class AgentClient:
             )
             try:
                 process_id = await ui_call(executor, gui_session.launch)
+                diagnostic(
+                    "process_started",
+                    process_id=process_id,
+                    session_mode="active_console" if use_active_session else "current_session",
+                )
                 activity = await ui_call(executor, gui_session.sample, process_id)
                 await transition(AutomationState.INITIAL_DELAY, f"{INITIAL_LAUNCH_DELAY}s")
                 startup_deadline = min(deadline, loop.time() + INITIAL_LAUNCH_DELAY)
@@ -1965,6 +2191,10 @@ class AgentClient:
                     except GuiAutomationError as exc:
                         if str(exc) in {"manual_interaction_required", "no_interaction_selected"}:
                             raise
+                        diagnostic(
+                            "interaction_validation_failed",
+                            result_code=str(exc)[:128],
+                        )
                         logger.warning("GUI interaction validation failed; requesting human review (%s)",
                                        str(exc))
                         fresh_capture = await capture(
@@ -2135,6 +2365,12 @@ class AgentClient:
             except asyncio.CancelledError:
                 gui_operation.cancel()
                 await asyncio.gather(gui_operation, return_exceptions=True)
+                if offer.action == "UNINSTALL":
+                    self._log_software_uninstall_diagnostic(
+                        offer.job_id,
+                        "job_interrupted",
+                        {"reason": "task_cancelled"},
+                    )
                 raise
             except GuiAutomationError as exc:
                 raw_code = str(exc)[:128].lower()
@@ -2147,6 +2383,16 @@ class AgentClient:
                     code = raw_code[:64]
                 if not re.fullmatch(r"[a-z0-9_:-]+", code):
                     code = "gui_automation_error"
+                if offer.action == "UNINSTALL":
+                    self._log_software_uninstall_diagnostic(
+                        offer.job_id,
+                        "job_error",
+                        {
+                            "error_type": "GuiAutomationError",
+                            "result_code": code,
+                            "validation_detail": validation_detail,
+                        },
+                    )
                 logger.warning(
                     "GUI software job stopped job_id=%s operation=%s source=%s reason=%s validation_detail=%s",
                     offer.job_id, offer.action, offer.source, code, validation_detail or "none")
@@ -2166,6 +2412,15 @@ class AgentClient:
                 }
             except Exception as exc:
                 logger.exception("GUI software job failed unexpectedly (%s)", type(exc).__name__)
+                if offer.action == "UNINSTALL":
+                    self._log_software_uninstall_diagnostic(
+                        offer.job_id,
+                        "job_error",
+                        {
+                            "error_type": type(exc).__name__,
+                            "result_code": "gui_automation_error",
+                        },
+                    )
                 final = {
                     "status": "FAILED",
                     "result_code": "gui_automation_error",
@@ -2175,6 +2430,16 @@ class AgentClient:
             finally:
                 cancel_wait.cancel()
                 await asyncio.gather(cancel_wait, return_exceptions=True)
+            if offer.action == "UNINSTALL" and offer.package_manager == "GUI":
+                self._log_software_uninstall_diagnostic(
+                    offer.job_id,
+                    "job_finished",
+                    {
+                        "status": final.get("status"),
+                        "result_code": final.get("result_code"),
+                        "error_message": final.get("error_message"),
+                    },
+                )
             if final.get("status") == "FAILED":
                 logger.info("GUI installer state=%s at=%s evidence=%s",
                             AutomationState.FAILED.value, datetime.now(UTC).isoformat(),

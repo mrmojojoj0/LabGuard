@@ -4,8 +4,7 @@ import logging
 from logging.handlers import RotatingFileHandler
 import os
 from pathlib import Path
-from collections.abc import Awaitable, Callable
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -27,7 +26,6 @@ from labguard_server.features.exams.management import exam_monitor, exam_evidenc
 from labguard_server.features.cameras.monitoring import camera_evidence_retention_monitor, lab_camera_monitor
 from labguard_server.features.files.uploads import file_upload_retention_monitor
 from labguard_server.features.terminal.api import router as terminal_router
-from labguard_server.features.terminal.gate import TerminalGateReading
 from labguard_server.features.terminal.sessions import (
     shutdown_terminal_sessions,
     terminal_session_monitor,
@@ -70,13 +68,7 @@ def _configure_gui_interaction_file_logging() -> Path:
     return log_path
 
 
-def create_app(
-    settings: Settings | None = None,
-    *,
-    terminal_physical_gate_provider: (
-        Callable[[UUID], TerminalGateReading | Awaitable[TerminalGateReading]] | None
-    ) = None,
-) -> FastAPI:
+def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
 
     @asynccontextmanager
@@ -93,6 +85,7 @@ def create_app(
         application.state.active_devices = {}
         application.state.active_device_send_locks = {}
         application.state.terminal_sessions = {}
+        application.state.terminal_session_lock = asyncio.Lock()
         application.state.transient_gui_decisions = {}
         application.state.software_refresh_requests = {}
         application.state.live_telemetry = {}
@@ -173,7 +166,6 @@ def create_app(
 
     application = FastAPI(title="LabGuard Server", version="0.1.0", lifespan=lifespan)
     application.state.settings = settings
-    application.state.terminal_physical_gate_provider = terminal_physical_gate_provider
     application.include_router(router)
     application.include_router(websocket_router)
     application.include_router(terminal_router, prefix="/api/v1")

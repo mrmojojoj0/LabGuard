@@ -1,14 +1,16 @@
-# Remote Operations: RDP Preparation and Process Control
+# Remote Operations: RDP, Process Control and Terminal
 
 ## Overview
 
-LabGuard exposes two narrowly scoped remote operations: a time-limited Windows Remote Desktop preparation lease and PID-bound process inspection/termination. Both require an online, authenticated endpoint for immediate delivery. They are typed requests with durable server records and audit history, not an interactive remote-control channel.
+LabGuard exposes a time-limited Windows Remote Desktop preparation lease, PID-bound process inspection/termination, and a separately gated interactive terminal for manual repair. RDP and process operations use durable records; terminal sessions are bounded in-memory sessions over the authenticated endpoint WebSocket. The browser communicates only with same-origin REST endpoints.
 
 ## Device diagnostics
 
 The device detail Diagnostics tab provides fixed, read-only checks for system summary, reported disk usage, live network interfaces and process listing. System and storage details are sourced from the latest telemetry snapshot and show its receipt time and stale state. Network and process checks reuse the existing authenticated typed APIs; process diagnostics issue LIST only and expose no termination controls.
 
-The tab has no shell, arbitrary command input, or executable selection. Its available checks are a dashboard allowlist, and the server's existing role and CSRF checks remain authoritative.
+The available read-only checks remain a dashboard allowlist. SUPER_ADMIN also sees a separate Remote terminal option for unrestricted CMD or PowerShell when typed diagnostics are insufficient. It requires a reason, confirmation, CSRF-protected REST mutations, and a fresh physical enablement signal checked by the server. The server fails closed when no trusted provider is configured; the default app has no provider, so terminal access is disabled until the site's physical control is integrated. Elevated mode verifies the existing agent token and does not invoke UAC or switch accounts. Sessions expire within 20 minutes, show the actual process-token identity, and keep bounded output in memory without storing a transcript. Terminal input never uses software jobs or other generic job APIs.
+
+The server factory integration point is `create_app(terminal_physical_gate_provider=...)`, which accepts a trusted provider returning `TerminalGateReading(enabled, observed_at, source)`. The provider's physical trust boundary and hardware failure behavior must be established by the deployment before enabling the feature.
 
 ## Storage explorer
 

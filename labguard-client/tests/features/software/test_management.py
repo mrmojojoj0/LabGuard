@@ -1,6 +1,8 @@
 from datetime import UTC, datetime, timedelta
 import asyncio
+import hashlib
 import json
+import logging
 import sys
 import threading
 import types
@@ -12,7 +14,11 @@ from labguard_client.features.software.management import (
     PackageManagerUnavailable, SoftwareJobOffer, UnsupportedExecutionContext,
     build_command, discover_winget, execute_package_job, is_administrator,
 )
-from labguard_client.agent import AgentClient
+from labguard_client.agent import (
+    AgentClient,
+    _gui_uninstall_inventory_contains_target,
+    _wait_for_gui_uninstall_inventory,
+)
 from labguard_client.core.identity import DeviceIdentity
 from labguard_client.features.software.management import PackageResult
 from labguard_client.gui_automation import (
@@ -85,6 +91,104 @@ def test_gui_uninstall_offer_accepts_exact_registry_target():
     })
     assert parsed.action == "UNINSTALL"
     assert parsed.gui_target == target
+
+
+def test_gui_uninstall_inventory_verification_waits_for_delayed_removal(monkeypatch):
+    identity = {
+        "display_name": "Adobe Illustrator",
+        "publisher": "Adobe",
+        "version": "26.1",
+        "architecture": "x64",
+        "installation_scope": "MACHINE",
+    }
+    installed = {
+        "name": "Adobe Illustrator",
+        "publisher": "Adobe",
+        "version": "26.1",
+        "architecture": "x64",
+        "installation_scope": "MACHINE",
+    }
+
+    class Inventory:
+        complete = True
+
+        def __init__(self, entries):
+            self.entries = entries
+
+    snapshots = iter([Inventory([installed]), Inventory([])])
+    monkeypatch.setattr(
+        "labguard_client.agent.collect_software_inventory",
+        lambda: next(snapshots),
+    )
+    monkeypatch.setattr(
+        "labguard_client.agent.GUI_UNINSTALL_VERIFICATION_RETRY_SECONDS",
+        0,
+    )
+
+    result = asyncio.run(_wait_for_gui_uninstall_inventory(identity, timeout_seconds=1))
+
+    assert result.entries == []
+    assert not _gui_uninstall_inventory_contains_target(identity, result.entries)
+
+
+def test_gui_uninstall_inventory_verification_stays_bounded(monkeypatch):
+    identity = {
+        "display_name": "Adobe Illustrator",
+        "publisher": "Adobe",
+        "version": "26.1",
+        "architecture": "x64",
+        "installation_scope": "MACHINE",
+    }
+    installed = {
+        "name": "Adobe Illustrator",
+        "publisher": "Adobe",
+        "version": "26.1",
+        "architecture": "x64",
+        "installation_scope": "MACHINE",
+    }
+
+    class Inventory:
+        complete = True
+        entries = [installed]
+
+    calls = []
+
+    def collect():
+        calls.append(True)
+        return Inventory()
+
+    monkeypatch.setattr("labguard_client.agent.collect_software_inventory", collect)
+
+    result = asyncio.run(_wait_for_gui_uninstall_inventory(identity, timeout_seconds=0))
+
+    assert len(calls) == 1
+    assert _gui_uninstall_inventory_contains_target(identity, result.entries)
+
+
+def test_gui_uninstall_diagnostics_are_written_to_separate_local_file(tmp_path):
+    identity = DeviceIdentity.ephemeral()
+    identity.state_file = tmp_path / "identity.json"
+    client = AgentClient("https://server.example.test", identity)
+    log_path = tmp_path / "labguard-software-uninstall.log"
+    logger_key = hashlib.sha256(str(log_path.resolve()).encode("utf-8")).hexdigest()
+    diagnostic_logger = logging.getLogger(
+        f"labguard_client.software_uninstall.{logger_key}")
+    try:
+        client._log_software_uninstall_diagnostic(
+            "job-123",
+            "inventory_scan",
+            {"attempt": 2, "complete": True, "target_present": False},
+        )
+
+        record = json.loads(log_path.read_text(encoding="utf-8"))
+        assert record["event"] == "inventory_scan"
+        assert record["job_id"] == "job-123"
+        assert record["details"]["attempt"] == 2
+        assert record["details"]["target_present"] is False
+    finally:
+        for handler in diagnostic_logger.handlers[:]:
+            handler.close()
+            diagnostic_logger.removeHandler(handler)
 
 
 def test_gui_worker_button_allowlist_is_operation_specific():

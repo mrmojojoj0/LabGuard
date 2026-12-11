@@ -14,7 +14,6 @@ import type {
   TelemetrySample,
   TelemetrySummary,
   TerminalExecutionMode,
-  TerminalGateStatus,
   TerminalSession,
   TerminalSessionOutput,
   TerminalShell,
@@ -88,8 +87,6 @@ export const devicesApi = {
     api<StorageOperationResponse>(`/devices/${deviceId}/storage/quarantine/purge`, {
       method: "POST", body: JSON.stringify({ quarantine_ids: quarantineIds }),
     }),
-  terminalGate: (deviceId: string) =>
-    api<TerminalGateStatus>(`/terminal/gate?device_id=${encodeURIComponent(deviceId)}`),
   terminalSessions: () =>
     api<{ sessions: TerminalSession[] }>("/terminal/sessions"),
   openTerminal: (request: {

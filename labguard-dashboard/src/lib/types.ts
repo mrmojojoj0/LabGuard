@@ -14,12 +14,6 @@ export interface Device {
 }
 export type TerminalShell = "POWERSHELL" | "CMD";
 export type TerminalExecutionMode = "CURRENT" | "ELEVATED";
-export interface TerminalGateStatus {
-  enabled: boolean;
-  reason: string | null;
-  source: string | null;
-  observed_at: string | null;
-}
 export interface TerminalSession {
   id: string;
   device_id: string;

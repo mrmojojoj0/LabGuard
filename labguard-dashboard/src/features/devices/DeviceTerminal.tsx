@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
-import { AlertTriangle, LockKeyhole, Play, RefreshCw, ShieldCheck, Square } from "lucide-react";
+import { AlertTriangle, Play, RefreshCw, Square } from "lucide-react";
 import "@xterm/xterm/css/xterm.css";
 import { Button } from "../../components/ui";
 import type { TerminalExecutionMode, TerminalSession, TerminalShell } from "../../lib/types";
@@ -22,13 +22,6 @@ export function DeviceTerminal({ deviceId, isOnline }: { deviceId: string; isOnl
   const cursor = useRef(0);
   const sessionStatus = useRef("");
 
-  const gateQuery = useQuery({
-    queryKey: ["terminal-gate", deviceId],
-    queryFn: () => devicesApi.terminalGate(deviceId),
-    enabled: isOnline,
-    refetchInterval: 1500,
-    retry: false,
-  });
   const sessionsQuery = useQuery({
     queryKey: ["terminal-sessions"],
     queryFn: devicesApi.terminalSessions,
@@ -44,18 +37,14 @@ export function DeviceTerminal({ deviceId, isOnline }: { deviceId: string; isOnl
   }, [activeSessions, sessionId]);
 
   const openMutation = useMutation({
-    mutationFn: async (request: {
+    mutationFn: (request: {
       device_id: string;
       shell: TerminalShell;
       execution_mode: TerminalExecutionMode;
       reason: string;
       cols: number;
       rows: number;
-    }) => {
-      const gate = await devicesApi.terminalGate(deviceId);
-      if (!gate.enabled) throw new Error("The physical terminal enablement gate is not active.");
-      return devicesApi.openTerminal(request);
-    },
+    }) => devicesApi.openTerminal(request),
     onSuccess: (session) => {
       setTerminalError(null);
       setSessionId(session.id);
@@ -220,11 +209,6 @@ export function DeviceTerminal({ deviceId, isOnline }: { deviceId: string; isOnl
     );
     if (!confirmed) return;
 
-    const refreshedGate = await gateQuery.refetch();
-    if (!refreshedGate.data?.enabled) {
-      setTerminalError("The physical terminal enablement gate is not active.");
-      return;
-    }
     openMutation.mutate({
       device_id: deviceId,
       shell,
@@ -235,49 +219,15 @@ export function DeviceTerminal({ deviceId, isOnline }: { deviceId: string; isOnl
     });
   };
 
-  const unavailableReason = !isOnline
-    ? "The device must be online before a terminal can start."
-    : gateQuery.data?.enabled
-      ? null
-      : gateQuery.data?.reason === "physical_gate_not_configured"
-        ? "No trusted physical enablement provider is configured on this server."
-        : gateQuery.data?.reason === "physical_gate_stale"
-          ? "The physical enablement signal is stale. Re-enable it at the device."
-          : gateQuery.data?.reason === "physical_gate_unavailable"
-            ? "The server could not read the physical enablement signal."
-            : gateQuery.data?.reason === "physical_gate_invalid"
-              ? "The physical enablement provider returned an invalid signal."
-              : "The physical terminal enablement control is off.";
-
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-[12px] text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
         <div className="flex min-w-0 gap-2">
           <AlertTriangle className="mt-0.5 shrink-0" size={16} />
           <p>
-            Unrestricted shell access can change or remove anything available to the agent account. Every session requires a fresh physical enablement signal and is limited to 20 minutes.
+            Unrestricted shell access can change or remove anything available to the agent account. Sessions require SUPER_ADMIN access and are limited to 20 minutes.
           </p>
         </div>
-        <Button
-          type="button"
-          className="shrink-0 gap-1.5"
-          disabled={!isOnline || gateQuery.isFetching}
-          onClick={() => void gateQuery.refetch()}
-        >
-          {gateQuery.isFetching ? <RefreshCw size={13} className="animate-spin" /> : <LockKeyhole size={13} />}
-          Refresh gate
-        </Button>
-      </div>
-
-      <div className={`rounded-lg border p-3 text-[12px] ${gateQuery.data?.enabled ? "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-100" : "border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-[var(--color-muted)]"}`}>
-        <div className="flex items-center gap-2 font-semibold">
-          <ShieldCheck size={15} />
-          {gateQuery.data?.enabled ? "Physical enablement is active" : "Physical enablement is not active"}
-        </div>
-        {unavailableReason && <p className="mt-1">{unavailableReason}</p>}
-        {gateQuery.data?.source && <p className="mt-1">Signal source: {gateQuery.data.source}</p>}
-        {gateQuery.data?.observed_at && <p className="mt-1">Observed {new Date(gateQuery.data.observed_at).toLocaleTimeString()}.</p>}
-        {gateQuery.error && <p role="alert" className="mt-1">{gateQuery.error.message}</p>}
       </div>
 
       {activeSessions.length > 1 && (
@@ -381,12 +331,12 @@ export function DeviceTerminal({ deviceId, isOnline }: { deviceId: string; isOnl
           <Button
             type="submit"
             className="gap-1.5"
-            disabled={!isOnline || !gateQuery.data?.enabled || openMutation.isPending || reason.trim().length < 10}
+            disabled={!isOnline || openMutation.isPending || reason.trim().length < 10}
           >
             {openMutation.isPending ? <RefreshCw size={14} className="animate-spin" /> : <Play size={14} />}
             {openMutation.isPending ? "Opening terminal…" : "Open unrestricted terminal"}
           </Button>
-          {!gateQuery.data?.enabled && <span className="ml-3 text-[11px] text-[var(--color-muted)]">Physical enablement is required.</span>}
+          {!isOnline && <span className="ml-3 text-[11px] text-[var(--color-muted)]">The device must be online before a terminal can start.</span>}
         </form>
       )}
     </div>

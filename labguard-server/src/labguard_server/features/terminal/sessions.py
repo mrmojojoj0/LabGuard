@@ -66,7 +66,8 @@ class TerminalSession:
             self.status = status
             if identity is not None:
                 self.identity = identity[:128]
-            self.error_code = error_code
+            if error_code is not None:
+                self.error_code = error_code
             self.exit_code = exit_code
             if status == "CLOSING" and self.closing_at is None:
                 self.closing_at = datetime.now(UTC)
@@ -150,11 +151,6 @@ async def record_agent_event(application, device_id: UUID, payload: dict) -> boo
             return False
         if payload.get("execution_mode") != session.execution_mode:
             return False
-        from labguard_server.features.terminal.gate import physical_gate_status
-
-        gate = await physical_gate_status(application, device_id)
-        if not gate["enabled"]:
-            return False
         await session.set_status("RUNNING", identity=payload.get("identity"))
         return True
     if event == "output":
@@ -168,7 +164,12 @@ async def record_agent_event(application, device_id: UUID, payload: dict) -> boo
     if event == "closed":
         if session.status not in ACTIVE_STATUSES:
             return False
-        await session.set_status("CLOSED", exit_code=payload.get("exit_code"))
+        expired = session.error_code == "session_expired" or datetime.now(UTC) >= session.expires_at
+        await session.set_status(
+            "EXPIRED" if expired else "CLOSED",
+            error_code="session_expired" if expired else None,
+            exit_code=payload.get("exit_code"),
+        )
         return True
     if event == "failed":
         if session.status not in ACTIVE_STATUSES:
@@ -198,7 +199,6 @@ async def shutdown_terminal_sessions(application) -> None:
 
 async def terminal_session_monitor(application) -> None:
     from labguard_server.api.websocket import send_terminal_command
-    from labguard_server.features.terminal.gate import physical_gate_status
 
     while True:
         await asyncio.sleep(1)
@@ -217,15 +217,6 @@ async def terminal_session_monitor(application) -> None:
                     final_status = "EXPIRED" if session.error_code == "session_expired" else "FAILED"
                     await session.set_status(final_status,
                                              error_code=session.error_code or "terminal_close_timeout")
-                continue
-            gate = await physical_gate_status(application, session.device_id)
-            if not gate["enabled"]:
-                await session.set_status("CLOSING", error_code="terminal_physical_gate_lost")
-                sent = await send_terminal_command(application, session.device_id, {
-                    "operation": "close", "session_id": str(session.id),
-                })
-                if not sent:
-                    await session.set_status("FAILED", error_code="terminal_physical_gate_lost")
                 continue
             if session.status == "STARTING" and now - session.created_at > timedelta(seconds=20):
                 await session.set_status("FAILED", error_code="terminal_start_timeout")

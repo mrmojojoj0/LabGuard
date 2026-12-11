@@ -138,7 +138,7 @@ export function DeviceDiagnostics({
           </nav>
           <p className="mt-4 px-2 text-[11px] leading-relaxed text-[var(--color-muted)]">
             {isSuperAdmin
-              ? "Read-only checks plus a physically gated terminal for authorized repair work."
+              ? "Read-only checks plus a SUPER_ADMIN terminal for authorized repair work."
               : "Fixed, read-only diagnostic checks."}
           </p>
         </aside>

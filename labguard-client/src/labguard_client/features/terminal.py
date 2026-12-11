@@ -86,18 +86,18 @@ def _create_pty(shell: str, cols: int, rows: int):
         import win32con
         import win32job
 
-        job = win32job.CreateJobObject(None, None)
-        limits = win32job.QueryInformationJobObject(
-            job, win32job.JobObjectExtendedLimitInformation)
-        limits["BasicLimitInformation"]["LimitFlags"] |= win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-        win32job.SetInformationJobObject(
-            job, win32job.JobObjectExtendedLimitInformation, limits)
         process = win32api.OpenProcess(
             win32con.PROCESS_SET_QUOTA | win32con.PROCESS_TERMINATE
             | getattr(win32con, "PROCESS_QUERY_LIMITED_INFORMATION", win32con.PROCESS_QUERY_INFORMATION),
             False,
             int(pty.pid),
         )
+        job = win32job.CreateJobObject(None, None)
+        limits = win32job.QueryInformationJobObject(
+            job, win32job.JobObjectExtendedLimitInformation)
+        limits["BasicLimitInformation"]["LimitFlags"] |= win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        win32job.SetInformationJobObject(
+            job, win32job.JobObjectExtendedLimitInformation, limits)
         win32job.AssignProcessToJobObject(job, process)
         return pty, job, process
     except Exception as exc:
@@ -211,7 +211,7 @@ class TerminalManager:
     async def _start(self, session_id: UUID, payload: dict) -> None:
         expected = {
             "operation", "session_id", "shell", "execution_mode", "cols", "rows",
-            "expires_at", "gate_observed_at",
+            "expires_at",
         }
         if set(payload) != expected:
             return
@@ -232,14 +232,8 @@ class TerminalManager:
             remaining = (expires_at.astimezone(UTC) - datetime.now(UTC)).total_seconds()
             if not 0 < remaining <= MAX_SESSION_SECONDS:
                 raise ValueError("terminal expiry is outside the permitted lifetime")
-            gate_observed_at = datetime.fromisoformat(payload["gate_observed_at"])
-            if gate_observed_at.tzinfo is None:
-                raise ValueError("physical gate timestamp must include a timezone")
-            gate_age = (datetime.now(UTC) - gate_observed_at.astimezone(UTC)).total_seconds()
-            if gate_age < -2 or gate_age > 5:
-                raise ValueError("physical gate observation is stale")
         except (TypeError, ValueError, OverflowError):
-            await self._failed(session_id, "terminal_expiry_or_gate_invalid")
+            await self._failed(session_id, "terminal_expiry_invalid")
             return
 
         async with self._lock:
