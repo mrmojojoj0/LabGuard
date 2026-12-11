@@ -93,7 +93,6 @@ export const devicesApi = {
     device_id: string;
     shell: TerminalShell;
     execution_mode: TerminalExecutionMode;
-    reason: string;
     cols: number;
     rows: number;
   }) => api<TerminalSession>("/terminal/sessions", {

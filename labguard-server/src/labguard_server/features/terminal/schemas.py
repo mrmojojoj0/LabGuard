@@ -11,6 +11,7 @@ class TerminalClientEvent(BaseModel):
     data: str | None = Field(default=None, max_length=12_288)
     identity: str | None = Field(default=None, max_length=128)
     execution_mode: Literal["CURRENT", "ELEVATED"] | None = None
+    pid: int | None = Field(default=None, ge=1, le=4_294_967_295)
     error_code: str | None = Field(default=None, pattern=r"^terminal_[a-z_]{1,48}$")
     exit_code: int | None = Field(default=None, ge=-32_768, le=32_767)
 
@@ -30,6 +31,8 @@ class TerminalClientEvent(BaseModel):
             raise ValueError("identity is valid only for started terminal events")
         if self.event != "started" and self.execution_mode is not None:
             raise ValueError("execution_mode is valid only for started terminal events")
+        if self.event != "started" and self.pid is not None:
+            raise ValueError("pid is valid only for started terminal events")
         if self.event != "failed" and self.error_code is not None:
             raise ValueError("error_code is valid only for failed terminal events")
         if self.event != "closed" and self.exit_code is not None:

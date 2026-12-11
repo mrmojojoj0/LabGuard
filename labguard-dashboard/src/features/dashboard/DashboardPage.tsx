@@ -106,7 +106,7 @@ export function DashboardPage() {
         action={
           <span className="inline-flex items-center gap-2 text-[12px] text-[var(--color-muted)]">
             <span className="h-2 w-2 rounded-full bg-emerald-500 shadow-[0_0_0_3px_rgb(16_185_129/.12)]" />{" "}
-            Live status events Get-CimInstance Win32_Process -Filter "ProcessId=3688 OR ProcessId=5472" | Select-Object ProcessId,ParentProcessId,Name,ExecutablePath | Format-Table -AutoSize.
+            Live status events.
           </span>
         }
       />

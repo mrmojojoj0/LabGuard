@@ -20,11 +20,12 @@ export interface TerminalSession {
   device_label: string;
   shell: TerminalShell;
   execution_mode: TerminalExecutionMode;
-  reason: string;
+  reason: string | null;
   status: string;
   created_at: string;
-  expires_at: string;
+  expires_at: string | null;
   identity: string | null;
+  pid: number | null;
   error_code: string | null;
   exit_code: number | null;
 }

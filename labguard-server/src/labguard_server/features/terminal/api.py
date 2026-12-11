@@ -13,7 +13,6 @@ from labguard_server.core.security import require_role
 from labguard_server.core.services import audit
 from labguard_server.features.terminal.sessions import (
     ACTIVE_STATUSES,
-    MAX_SESSION_SECONDS,
     MAX_SESSIONS_PER_ADMIN,
     MAX_SESSIONS_PER_DEVICE,
     TerminalSession,
@@ -30,17 +29,17 @@ class TerminalSessionCreate(BaseModel):
     device_id: UUID
     shell: Literal["POWERSHELL", "CMD"]
     execution_mode: Literal["CURRENT", "ELEVATED"]
-    reason: str = Field(min_length=10, max_length=500)
+    reason: str | None = Field(default=None, max_length=500)
     cols: int = Field(default=100, ge=20, le=240)
     rows: int = Field(default=30, ge=5, le=100)
 
     @field_validator("reason")
     @classmethod
-    def validate_reason(cls, value: str) -> str:
+    def validate_reason(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
         value = value.strip()
-        if len(value) < 10:
-            raise ValueError("Provide a reason of at least 10 non-space characters")
-        return value
+        return value or None
 
 
 class TerminalInput(BaseModel):
@@ -125,7 +124,7 @@ async def create_terminal_session(body: TerminalSessionCreate, request: Request,
             "execution_mode": body.execution_mode,
             "execution_context": "verified_agent_process_token",
             "reason": body.reason,
-            "maximum_lifetime_seconds": MAX_SESSION_SECONDS,
+            "session_lifetime": "unlimited",
         })
         db.commit()
     except Exception:
@@ -141,7 +140,7 @@ async def create_terminal_session(body: TerminalSessionCreate, request: Request,
         "operation": "start", "session_id": str(session.id), "shell": body.shell,
         "execution_mode": body.execution_mode,
         "cols": body.cols, "rows": body.rows,
-        "expires_at": session.expires_at.isoformat(),
+        "expires_at": None,
     })
     if not sent:
         all_sessions.pop(session.id, None)

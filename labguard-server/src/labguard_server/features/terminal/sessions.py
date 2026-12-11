@@ -7,7 +7,6 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-MAX_SESSION_SECONDS = 20 * 60
 MAX_SESSIONS_PER_DEVICE = 4
 MAX_SESSIONS_PER_ADMIN = 8
 MAX_BUFFER_BYTES = 512 * 1024
@@ -25,13 +24,12 @@ class TerminalSession:
     administrator_id: UUID
     shell: str
     execution_mode: str
-    reason: str
+    reason: str | None
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
-    expires_at: datetime = field(
-        default_factory=lambda: datetime.now(UTC) + timedelta(seconds=MAX_SESSION_SECONDS)
-    )
+    expires_at: datetime | None = None
     status: str = "STARTING"
     identity: str | None = None
+    pid: int | None = None
     error_code: str | None = None
     exit_code: int | None = None
     closing_at: datetime | None = None
@@ -54,18 +52,22 @@ class TerminalSession:
             "reason": self.reason,
             "status": self.status,
             "created_at": self.created_at.isoformat(),
-            "expires_at": self.expires_at.isoformat(),
+            "expires_at": self.expires_at.isoformat() if self.expires_at else None,
             "identity": self.identity,
+            "pid": self.pid,
             "error_code": self.error_code,
             "exit_code": self.exit_code,
         }
 
     async def set_status(self, status: str, *, identity: str | None = None,
-                         error_code: str | None = None, exit_code: int | None = None) -> None:
+                         pid: int | None = None, error_code: str | None = None,
+                         exit_code: int | None = None) -> None:
         async with self.changed:
             self.status = status
             if identity is not None:
                 self.identity = identity[:128]
+            if pid is not None:
+                self.pid = pid
             if error_code is not None:
                 self.error_code = error_code
             self.exit_code = exit_code
@@ -151,7 +153,7 @@ async def record_agent_event(application, device_id: UUID, payload: dict) -> boo
             return False
         if payload.get("execution_mode") != session.execution_mode:
             return False
-        await session.set_status("RUNNING", identity=payload.get("identity"))
+        await session.set_status("RUNNING", identity=payload.get("identity"), pid=payload.get("pid"))
         return True
     if event == "output":
         if session.status not in {"RUNNING", "CLOSING"}:
@@ -164,12 +166,7 @@ async def record_agent_event(application, device_id: UUID, payload: dict) -> boo
     if event == "closed":
         if session.status not in ACTIVE_STATUSES:
             return False
-        expired = session.error_code == "session_expired" or datetime.now(UTC) >= session.expires_at
-        await session.set_status(
-            "EXPIRED" if expired else "CLOSED",
-            error_code="session_expired" if expired else None,
-            exit_code=payload.get("exit_code"),
-        )
+        await session.set_status("CLOSED", exit_code=payload.get("exit_code"))
         return True
     if event == "failed":
         if session.status not in ACTIVE_STATUSES:
@@ -198,8 +195,6 @@ async def shutdown_terminal_sessions(application) -> None:
 
 
 async def terminal_session_monitor(application) -> None:
-    from labguard_server.api.websocket import send_terminal_command
-
     while True:
         await asyncio.sleep(1)
         sessions = active_sessions(application)
@@ -214,17 +209,9 @@ async def terminal_session_monitor(application) -> None:
                 continue
             if session.status == "CLOSING":
                 if session.closing_at and now - session.closing_at > timedelta(seconds=10):
-                    final_status = "EXPIRED" if session.error_code == "session_expired" else "FAILED"
-                    await session.set_status(final_status,
+                    await session.set_status("FAILED",
                                              error_code=session.error_code or "terminal_close_timeout")
                 continue
             if session.status == "STARTING" and now - session.created_at > timedelta(seconds=20):
                 await session.set_status("FAILED", error_code="terminal_start_timeout")
                 continue
-            if now >= session.expires_at and session.status in {"STARTING", "RUNNING"}:
-                await session.set_status("CLOSING", error_code="session_expired")
-                sent = await send_terminal_command(application, session.device_id, {
-                    "operation": "close", "session_id": str(session.id),
-                })
-                if not sent:
-                    await session.set_status("EXPIRED", error_code="session_expired")

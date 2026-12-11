@@ -146,10 +146,11 @@ export function DeviceDiagnostics({
         <div className="min-w-0 flex-1 p-4">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border)] pb-3">
             <div>
-              <PanelTitle>{selectedLabel}</PanelTitle>
-              <p className="mt-1 font-mono text-[11px] text-[var(--color-muted)]">
+              {/* <PanelTitle>{selectedLabel}</PanelTitle> */}
+              {/* <p className="mt-1 font-mono text-[11px] text-[var(--color-muted)]">
                 devices/{deviceId}/diagnostics/{selectedTool}
-              </p>
+              </p> */}
+              {selectedLabel}
             </div>
             {selectedTool !== "terminal" && (
               <Button

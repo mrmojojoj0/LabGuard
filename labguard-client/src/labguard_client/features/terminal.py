@@ -11,7 +11,6 @@ from typing import Awaitable, Callable
 from uuid import UUID
 
 MAX_TERMINAL_SESSIONS = 4
-MAX_SESSION_SECONDS = 20 * 60
 MAX_INPUT_BYTES = 8 * 1024
 MAX_OUTPUT_CHUNK_BYTES = 6 * 1024
 
@@ -117,7 +116,7 @@ class _TerminalProcess:
     execution_mode: str
     identity: str
     pty: object
-    expires_at: float
+    expires_at: float | None
     closed: bool = False
     output_task: asyncio.Task | None = None
     expiry_task: asyncio.Task | None = None
@@ -171,12 +170,16 @@ class TerminalManager:
             await self._failed(session_id, "terminal_dimensions_invalid")
             return
         try:
-            expires_at = datetime.fromisoformat(payload["expires_at"])
-            if expires_at.tzinfo is None:
-                raise ValueError("terminal expiry must include a timezone")
-            remaining = (expires_at.astimezone(UTC) - datetime.now(UTC)).total_seconds()
-            if not 0 < remaining <= MAX_SESSION_SECONDS:
-                raise ValueError("terminal expiry is outside the permitted lifetime")
+            raw_expiry = payload["expires_at"]
+            if raw_expiry is None:
+                remaining = None
+            else:
+                expires_at = datetime.fromisoformat(raw_expiry)
+                if expires_at.tzinfo is None:
+                    raise ValueError("terminal expiry must include a timezone")
+                remaining = (expires_at.astimezone(UTC) - datetime.now(UTC)).total_seconds()
+                if remaining <= 0:
+                    raise ValueError("terminal expiry is in the past")
         except (TypeError, ValueError, OverflowError):
             await self._failed(session_id, "terminal_expiry_invalid")
             return
@@ -207,19 +210,28 @@ class TerminalManager:
                 execution_mode=payload["execution_mode"],
                 identity=identity,
                 pty=pty,
-                expires_at=time.monotonic() + remaining,
+                expires_at=time.monotonic() + remaining if remaining is not None else None,
             )
             self._sessions[session_id] = process
+            pid = None
+            try:
+                process_pid = process.pty.pid
+                if type(process_pid) is int and process_pid > 0:
+                    pid = process_pid
+            except Exception:
+                pass
             if not await self._send({
                 "session_id": str(session_id),
                 "event": "started",
                 "identity": identity,
                 "execution_mode": payload["execution_mode"],
+                "pid": pid,
             }):
                 await self._close(session_id, notify=False)
                 return
             process.output_task = asyncio.create_task(self._read_output(process))
-            process.expiry_task = asyncio.create_task(self._expire(process))
+            if process.expires_at is not None:
+                process.expiry_task = asyncio.create_task(self._expire(process))
 
     async def _failed(self, session_id: UUID, code: str) -> None:
         await self._send({"session_id": str(session_id), "event": "failed", "error_code": code})
@@ -252,7 +264,7 @@ class TerminalManager:
     async def _read_output(self, process: _TerminalProcess) -> None:
         try:
             while not process.closed:
-                if time.monotonic() >= process.expires_at:
+                if process.expires_at is not None and time.monotonic() >= process.expires_at:
                     await self._close(process.session_id, notify=True)
                     return
                 try:
@@ -295,6 +307,8 @@ class TerminalManager:
 
     async def _expire(self, process: _TerminalProcess) -> None:
         try:
+            if process.expires_at is None:
+                return
             delay = max(0.0, process.expires_at - time.monotonic())
             await asyncio.sleep(delay)
             await self._close(process.session_id, notify=True)
