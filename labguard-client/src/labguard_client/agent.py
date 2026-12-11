@@ -170,15 +170,12 @@ async def _wait_for_gui_uninstall_inventory(identity: dict,
         attempt += 1
         if on_scan is not None:
             on_scan(attempt, inventory, target_present)
-        if not inventory.complete or not target_present:
-            return inventory
-
         remaining = verification_deadline - loop.time()
-        if remaining <= 0:
+        if (inventory.complete and not target_present) or remaining <= 0:
             return inventory
         logging.getLogger("labguard_client").info(
-            "GUI uninstall target remains in inventory; retrying verification attempt=%d",
-            attempt,
+            "GUI uninstall verification is not conclusive; retrying attempt=%d complete=%s target_present=%s",
+            attempt, inventory.complete, target_present,
         )
         await asyncio.sleep(min(GUI_UNINSTALL_VERIFICATION_RETRY_SECONDS, remaining))
 
@@ -1493,6 +1490,7 @@ class AgentClient:
         progress_percent = 1
         last_button_text = ""
         saw_completion_text = False
+        saw_ui_observation = False
         waiting_signature: str | None = None
         waiting_tracker = WaitingStateTracker()
         activity = ActivitySample(0.0, 0, 0)
@@ -1543,14 +1541,21 @@ class AgentClient:
 
         async def capture(executor, gui_session: GuiAutomationSession,
                           process_id: int, tracked):
+            nonlocal saw_ui_observation
             try:
                 captured = await ui_call(
                     executor, gui_session.capture, process_id, tracked)
                 if captured is not None:
+                    saw_ui_observation = True
                     _restore_known_edit_values(known_edit_values, captured.snapshot)
                 return captured
             except GuiAutomationError as exc:
                 if str(exc) == "installer_window_not_found":
+                    diagnostic(
+                        "ui_capture_unavailable",
+                        result_code="installer_window_not_found",
+                        tracked_process_count=len(tracked),
+                    )
                     return None
                 raise
 
@@ -1744,7 +1749,12 @@ class AgentClient:
 
         async def completed_result(exit_code: int | None):
             if offer.action == "UNINSTALL":
-                diagnostic("process_exited", exit_code=exit_code)
+                diagnostic(
+                    "process_exited",
+                    exit_code=exit_code,
+                    ui_observed=saw_ui_observation,
+                    tracked_process_count=len(activity.processes),
+                )
             if exit_code not in {0, 3010}:
                 raise GuiAutomationError(
                     f"software_process_exit_{exit_code if exit_code is not None else 'unknown'}")

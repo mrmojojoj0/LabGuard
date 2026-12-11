@@ -131,6 +131,64 @@ def test_gui_uninstall_inventory_verification_waits_for_delayed_removal(monkeypa
     assert not _gui_uninstall_inventory_contains_target(identity, result.entries)
 
 
+def test_gui_uninstall_inventory_verification_retries_incomplete_scans(monkeypatch):
+    identity = {
+        "display_name": "Adobe Illustrator",
+        "publisher": "Adobe",
+        "version": "26.1",
+        "architecture": "x64",
+        "installation_scope": "MACHINE",
+    }
+
+    class Inventory:
+        def __init__(self, complete, errors):
+            self.complete = complete
+            self.errors = errors
+            self.entries = []
+
+    snapshots = iter([
+        Inventory(False, ["winget_process_error"]),
+        Inventory(True, []),
+    ])
+    calls = []
+
+    def collect():
+        calls.append(True)
+        return next(snapshots)
+
+    monkeypatch.setattr("labguard_client.agent.collect_software_inventory", collect)
+    monkeypatch.setattr(
+        "labguard_client.agent.GUI_UNINSTALL_VERIFICATION_RETRY_SECONDS",
+        0,
+    )
+
+    result = asyncio.run(_wait_for_gui_uninstall_inventory(identity, timeout_seconds=1))
+
+    assert len(calls) == 2
+    assert result.complete is True
+    assert result.entries == []
+
+
+def test_gui_uninstall_inventory_verification_does_not_accept_incomplete_scan(
+        monkeypatch):
+    identity = {"display_name": "Adobe Illustrator"}
+
+    class Inventory:
+        complete = False
+        errors = ["winget_process_error"]
+        entries = []
+
+    monkeypatch.setattr(
+        "labguard_client.agent.collect_software_inventory",
+        Inventory,
+    )
+
+    result = asyncio.run(_wait_for_gui_uninstall_inventory(identity, timeout_seconds=0))
+
+    assert result.complete is False
+    assert result.errors == ["winget_process_error"]
+
+
 def test_gui_uninstall_inventory_verification_stays_bounded(monkeypatch):
     identity = {
         "display_name": "Adobe Illustrator",

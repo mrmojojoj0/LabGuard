@@ -81,26 +81,40 @@ def _create_pty(shell: str, cols: int, rows: int):
         raise TerminalError("terminal_process_start_failed") from exc
 
     job = process = None
+    stage = "windows_api_import"
     try:
         import win32api
         import win32con
         import win32job
 
+        stage = "process_handle_open"
         process = win32api.OpenProcess(
             win32con.PROCESS_SET_QUOTA | win32con.PROCESS_TERMINATE
             | getattr(win32con, "PROCESS_QUERY_LIMITED_INFORMATION", win32con.PROCESS_QUERY_INFORMATION),
             False,
             int(pty.pid),
         )
+        stage = "job_object_create"
         job = win32job.CreateJobObject(None, None)
+        stage = "job_object_configure"
         limits = win32job.QueryInformationJobObject(
             job, win32job.JobObjectExtendedLimitInformation)
         limits["BasicLimitInformation"]["LimitFlags"] |= win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
         win32job.SetInformationJobObject(
             job, win32job.JobObjectExtendedLimitInformation, limits)
+        stage = "process_job_assignment"
         win32job.AssignProcessToJobObject(job, process)
         return pty, job, process
     except Exception as exc:
+        winerror = getattr(exc, "winerror", None)
+        if not isinstance(winerror, int) and exc.args and isinstance(exc.args[0], int):
+            winerror = exc.args[0]
+        logging.getLogger("labguard_client").warning(
+            "Terminal process-tree protection failed at stage=%s winerror=%s exception=%s",
+            stage,
+            winerror,
+            type(exc).__name__,
+        )
         if process is not None:
             try:
                 import win32api
@@ -124,7 +138,7 @@ def _create_pty(shell: str, cols: int, rows: int):
                 del pty
         except Exception:
             pass
-        raise TerminalError("terminal_process_tree_protection_failed") from exc
+        raise TerminalError(f"terminal_{stage}_failed") from exc
 
 
 def _close_pty(pty, job, process) -> None:
