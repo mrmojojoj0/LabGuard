@@ -81,6 +81,7 @@ export function DeviceTerminal({ deviceId, isOnline }: { deviceId: string; isOnl
     retry: false,
   });
   const session = sessionQuery.data;
+  const sessionActive = Boolean(session && activeStatuses.has(session.status));
 
   useEffect(() => {
     sessionStatus.current = session?.status ?? "";
@@ -128,17 +129,19 @@ export function DeviceTerminal({ deviceId, isOnline }: { deviceId: string; isOnl
     let resizeObserver: ResizeObserver | undefined;
     let canSendInput = false;
     let sendQueue = Promise.resolve();
+    let nextInputAt = 0;
 
     const flushInput = () => {
       inputTimer = undefined;
       if (!canSendInput || inputBuffer.length === 0) return;
-      let data = inputBuffer.join("");
+      const data = inputBuffer.join("");
       inputBuffer.length = 0;
       const chunks: string[] = [];
       let chunk = "";
       let chunkBytes = 0;
+      const encoder = new TextEncoder();
       for (const character of data) {
-        const byteLength = new TextEncoder().encode(character).length;
+        const byteLength = encoder.encode(character).length;
         if (chunk && chunkBytes + byteLength > 4096) {
           chunks.push(chunk);
           chunk = "";
@@ -149,14 +152,19 @@ export function DeviceTerminal({ deviceId, isOnline }: { deviceId: string; isOnl
       }
       if (chunk) chunks.push(chunk);
       for (const part of chunks) {
-        sendQueue = sendQueue
-          .then(() => devicesApi.sendTerminalInput(sessionId, part))
+        sendQueue = sendQueue.then(async () => {
+          const byteLength = encoder.encode(part).length;
+          const delayMs = Math.max(0, nextInputAt - Date.now());
+          if (delayMs) await new Promise((resolve) => window.setTimeout(resolve, delayMs));
+          await devicesApi.sendTerminalInput(sessionId, part);
+          nextInputAt = Date.now() + Math.ceil((byteLength / (24 * 1024)) * 1000);
+        })
           .then(() => setTerminalError(null))
           .catch((error: unknown) => {
+            nextInputAt = Date.now() + 250;
             setTerminalError(error instanceof Error ? error.message : "Terminal input failed.");
           });
       }
-      data = "";
     };
     const dataSubscription = instance.onData((data) => {
       if (!canSendInput) return;
@@ -201,7 +209,7 @@ export function DeviceTerminal({ deviceId, isOnline }: { deviceId: string; isOnl
       instance.dispose();
       terminal.current = null;
     };
-  }, [sessionId]);
+  }, [sessionId, sessionActive]);
 
   const startTerminal = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -227,7 +235,6 @@ export function DeviceTerminal({ deviceId, isOnline }: { deviceId: string; isOnl
     });
   };
 
-  const sessionActive = Boolean(session && activeStatuses.has(session.status));
   const unavailableReason = !isOnline
     ? "The device must be online before a terminal can start."
     : gateQuery.data?.enabled
