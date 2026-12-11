@@ -68,7 +68,7 @@ def test_storage_requests_are_superadmin_only_and_bound_to_scanned_paths(client,
                 "quarantinable": True,
             }]
         elif action == "SCAN_FOLDER":
-            assert payload["path"] == allowed_path
+            assert payload["path"] in {allowed_path, "C:\\"}
             response["entries"] = [
                 {
                     "path": allowed_path,
@@ -134,6 +134,13 @@ def test_storage_requests_are_superadmin_only_and_bound_to_scanned_paths(client,
         f"/api/v1/devices/{device_id}/storage/scans", headers=headers, json={})
     assert scanned.status_code == 200, scanned.text
     scan_id = scanned.json()["scan_id"]
+
+    refreshed_root = client.post(
+        f"/api/v1/devices/{device_id}/storage/scans/folder",
+        headers=headers,
+        json={"scan_id": scan_id, "path": "C:\\"},
+    )
+    assert refreshed_root.status_code == 200, refreshed_root.text
 
     rejected = client.post(
         f"/api/v1/devices/{device_id}/storage/quarantine",

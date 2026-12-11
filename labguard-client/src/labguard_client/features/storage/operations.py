@@ -184,7 +184,7 @@ def _scan_volume(root: Path, allowed_roots: list[Path], deadline: float,
                         else:
                             size_bytes = max(0, child.stat(follow_symlinks=False).st_size)
                             direct_bytes += size_bytes
-                            if include_files:
+                            if include_files and path == scan_root:
                                 if entry_budget[0] <= 0 or depth >= MAX_SCAN_DEPTH:
                                     partial = True
                                     continue
@@ -224,7 +224,7 @@ def _scan_volume(root: Path, allowed_roots: list[Path], deadline: float,
             else:
                 partial = True
 
-        if path != root and (path != scan_root or include_files):
+        if path != root and (path == scan_root or path.parent == scan_root):
             path_text = str(path)
             if len(path_text) <= 1024:
                 entries.append({
@@ -323,7 +323,7 @@ def scan_storage(path: str | None = None) -> dict:
             partial = True
             continue
         volume_entries, volume_partial = _scan_volume(
-            root, allowed_roots, deadline, entry_budget)
+            root, allowed_roots, deadline, entry_budget, include_files=True)
         entries.extend(volume_entries)
         partial = partial or volume_partial
         if time.monotonic() >= deadline or entry_budget[0] <= 0:

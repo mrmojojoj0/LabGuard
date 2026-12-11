@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { DeviceStorage } from "./DeviceStorage";
+import type { StorageEntry, StorageOperationResponse } from "../../lib/types";
 
 const mocks = vi.hoisted(() => ({
   scanStorage: vi.fn(),
@@ -54,6 +55,18 @@ const scanResult = {
   batch_count: 1,
 };
 
+const rootScanResult = { ...scanResult, entries: [scanResult.entries[0]] };
+
+function folderResult(scanId: string, entries: StorageEntry[]): StorageOperationResponse {
+  return {
+    ...scanResult,
+    action: "SCAN_FOLDER" as const,
+    scan_id: scanId,
+    volumes: [],
+    entries,
+  };
+}
+
 function renderStorage(isSuperAdmin = true) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -81,75 +94,69 @@ afterEach(() => {
 });
 
 describe("device storage explorer", () => {
-  it("scans folders and quarantines only a scanned eligible path after confirmation", async () => {
+  it("refreshes the current folder and shows only its direct contents", async () => {
     const user = userEvent.setup();
-    mocks.scanStorage
-      .mockResolvedValueOnce(scanResult)
-      .mockResolvedValueOnce({ ...scanResult, entries: [] });
-    mocks.quarantineStorageEntry.mockResolvedValue({
-      ...scanResult,
-      action: "QUARANTINE",
-      volumes: [],
-      entries: [],
-      quarantine_id: "quarantine-1",
-      original_path: "C:\\Users\\alice\\Downloads\\old-files",
-      size_bytes: 300,
-      kind: "DIRECTORY",
-      quarantined_at: "2026-01-01T00:00:01Z",
-    });
-    mocks.listStorageQuarantine.mockResolvedValue({
-      ...scanResult,
-      action: "LIST_QUARANTINE",
-      volumes: [],
-      entries: [],
-      quarantine_items: [{
-        quarantine_id: "quarantine-1",
-        original_path: "C:\\Users\\alice\\Downloads\\old-files",
-        size_bytes: 300,
-        kind: "DIRECTORY",
-        quarantined_at: "2026-01-01T00:00:01Z",
-      }],
-    });
+    const users = rootScanResult.entries[0];
+    const alice = {
+      ...scanResult.entries[1],
+    };
+    const note = {
+      path: "C:\\Users\\readme.txt",
+      parent_path: "C:\\Users",
+      volume_root: "C:\\",
+      name: "readme.txt",
+      size_bytes: 24,
+      depth: 2,
+      kind: "FILE" as const,
+      quarantinable: false,
+    };
+    mocks.scanStorage.mockResolvedValue(rootScanResult);
+    mocks.scanStorageFolder
+      .mockResolvedValueOnce(folderResult("scan-2", [users, alice, note]))
+      .mockResolvedValueOnce(folderResult("scan-3", [users, alice, note]));
     renderStorage();
 
     await user.click(screen.getByRole("button", { name: "Scan fixed volumes" }));
     await user.click(await screen.findByRole("button", { name: "Users" }));
-    await user.click(await screen.findByRole("button", { name: "alice" }));
-    await user.click(await screen.findByRole("button", { name: "Downloads" }));
-    expect(await screen.findByRole("img", { name: /folder size chart/i })).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Quarantine folder old-files" }));
+    expect(await screen.findByText("readme.txt")).toBeTruthy();
+    expect(screen.getByText("24 B")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Scan folder/ })).toBeNull();
 
-    await waitFor(() => expect(mocks.quarantineStorageEntry).toHaveBeenCalledWith(
-      "device-1", "scan-1", "C:\\Users\\alice\\Downloads\\old-files",
+    await user.click(screen.getByRole("button", { name: "Refresh current folder" }));
+    await waitFor(() => expect(mocks.scanStorageFolder).toHaveBeenLastCalledWith(
+      "device-1", "scan-2", "C:\\Users",
     ));
-    expect(window.confirm).toHaveBeenCalled();
-    expect(await screen.findByText(/old-files/)).toBeTruthy();
-    expect(screen.getByRole("button", {
-      name: /Permanently delete folder C:\\Users\\alice\\Downloads\\old-files/,
-    })).toBeTruthy();
   });
 
-  it("scans a selected folder and offers quarantine for its files", async () => {
+  it("opens folders, lists immediate files, and offers quarantine for an eligible file", async () => {
     const user = userEvent.setup();
-    mocks.scanStorage.mockResolvedValue(scanResult);
-    mocks.scanStorageFolder.mockResolvedValue({
-      ...scanResult,
-      action: "SCAN_FOLDER",
-      scan_id: "scan-2",
-      volumes: [],
-      entries: [
-        scanResult.entries[3],
-        {
-          path: "C:\\Users\\alice\\Downloads\\old-files\\trace.log",
-          parent_path: "C:\\Users\\alice\\Downloads\\old-files",
-          volume_root: "C:\\",
-          name: "trace.log",
-          size_bytes: 20,
-          depth: 2,
-          kind: "FILE",
-          quarantinable: true,
-        },
-      ],
+    const users = scanResult.entries[0];
+    const alice = scanResult.entries[1];
+    const downloads = scanResult.entries[2];
+    const oldFiles = scanResult.entries[3];
+    const traceFile = {
+      path: "C:\\Users\\alice\\Downloads\\old-files\\trace.log",
+      parent_path: "C:\\Users\\alice\\Downloads\\old-files",
+      volume_root: "C:\\",
+      name: "trace.log",
+      size_bytes: 20,
+      depth: 5,
+      kind: "FILE" as const,
+      quarantinable: true,
+    };
+    mocks.scanStorage.mockResolvedValue(rootScanResult);
+    mocks.scanStorageFolder.mockImplementation((_deviceId, scanId, path) => {
+      const responseScanId = `${scanId}-next`;
+      if (path === "C:\\Users") {
+        return Promise.resolve(folderResult(responseScanId, [users, alice]));
+      }
+      if (path === "C:\\Users\\alice") {
+        return Promise.resolve(folderResult(responseScanId, [alice, downloads]));
+      }
+      if (path === "C:\\Users\\alice\\Downloads") {
+        return Promise.resolve(folderResult(responseScanId, [downloads, oldFiles]));
+      }
+      return Promise.resolve(folderResult(responseScanId, [oldFiles, traceFile]));
     });
     mocks.quarantineStorageEntry.mockResolvedValue({
       ...scanResult,
@@ -175,15 +182,13 @@ describe("device storage explorer", () => {
     await user.click(await screen.findByRole("button", { name: "Users" }));
     await user.click(await screen.findByRole("button", { name: "alice" }));
     await user.click(await screen.findByRole("button", { name: "Downloads" }));
-    await user.click(screen.getByRole("button", { name: "Scan folder old-files" }));
+    await user.click(await screen.findByRole("button", { name: "old-files" }));
     expect(await screen.findByText("trace.log")).toBeTruthy();
-    expect(mocks.scanStorageFolder).toHaveBeenCalledWith(
-      "device-1", "scan-1", "C:\\Users\\alice\\Downloads\\old-files",
-    );
+    expect(screen.queryByRole("button", { name: /Scan folder/ })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Quarantine file trace.log" }));
     await waitFor(() => expect(mocks.quarantineStorageEntry).toHaveBeenCalledWith(
-      "device-1", "scan-2", "C:\\Users\\alice\\Downloads\\old-files\\trace.log",
+      "device-1", "scan-1-next-next-next-next", "C:\\Users\\alice\\Downloads\\old-files\\trace.log",
     ));
     expect(window.confirm).toHaveBeenCalled();
   });

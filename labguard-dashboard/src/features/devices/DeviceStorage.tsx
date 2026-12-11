@@ -144,9 +144,9 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
         ],
       }));
       setCurrentPath(variables.path);
-      toast(`Scanned ${variables.path}.`);
+      toast(`Refreshed ${variables.path}.`);
     },
-    onError: (error: Error) => toast(`Folder scan failed. ${error.message}`, "error"),
+    onError: (error: Error) => toast(`Folder refresh failed. ${error.message}`, "error"),
   });
   const quarantine = useMutation({
     mutationFn: ({ scanId, path }: { scanId: string; path: string }) =>
@@ -250,7 +250,7 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
           <div>
             <PanelTitle>Storage explorer</PanelTitle>
             <p className="mt-1 max-w-3xl text-[12px] leading-relaxed text-[var(--color-muted)]">
-              Browse fixed-volume folder sizes, then scan individual folders to list their files. Quarantine is limited to items beneath user Desktop, Documents, Downloads, and per-profile Temp roots. Scans are bounded and may report partial sizes.
+              Browse direct folders and files with bounded aggregate folder sizes. Open a folder to inspect its immediate contents; refresh the current path to rescan it. Quarantine is limited to items beneath user Desktop, Documents, Downloads, and per-profile Temp roots.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -268,7 +268,7 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
         {!isOnline && <p className="mt-3 text-[12px] text-amber-700">The device must be online to scan or manage quarantine.</p>}
         {folderScan.isPending && (
           <p role="status" className="mt-3 text-[12px] text-[var(--color-muted)]">
-            Scanning {folderScan.variables?.path}…
+            Refreshing {folderScan.variables?.path}…
           </p>
         )}
         {(scan.data?.status === "FAILED" || scan.error) && (
@@ -283,7 +283,7 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
         )}
         {scanResult?.truncated && (
           <p role="status" className="mt-2 text-[12px] text-amber-700">
-            Scan stopped at its item or time limit. Scan a folder to inspect its contents separately.
+            Scan stopped at its item or time limit. Refresh a folder to inspect its contents separately.
           </p>
         )}
         {scanResult && (
@@ -333,7 +333,22 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
                   </p>
                 </div>
               </div>
-              {volume && <span className="text-[11px] text-[var(--color-muted)]">{formatBytes(volume.free_bytes)} free of {formatBytes(volume.total_bytes)}</span>}
+              <div className="flex flex-wrap items-center gap-2">
+                {volume && <span className="text-[11px] text-[var(--color-muted)]">{formatBytes(volume.free_bytes)} free of {formatBytes(volume.total_bytes)}</span>}
+                <Button
+                  aria-label="Refresh current folder"
+                  disabled={!isOnline || busy || !scanResult.scan_id || !currentPath}
+                  onClick={() => currentPath && scanResult.scan_id && folderScan.mutate({
+                    scanId: scanResult.scan_id,
+                    path: currentPath,
+                  })}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    {folderScan.isPending ? <RefreshCw size={14} className="animate-spin" /> : <RefreshCw size={14} />}
+                    {folderScan.isPending ? "Refreshing…" : "Refresh"}
+                  </span>
+                </Button>
+              </div>
             </div>
 
             <div className="mt-4 grid gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
@@ -353,7 +368,12 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
                           {entry.kind === "DIRECTORY" ? (
                             <button
                               type="button"
-                              onClick={() => setCurrentPath(entry.path)}
+                              onClick={() => {
+                                setCurrentPath(entry.path);
+                                if (scanResult.scan_id) {
+                                  folderScan.mutate({ scanId: scanResult.scan_id, path: entry.path });
+                                }
+                              }}
                               className="inline-flex max-w-full items-center gap-1.5 text-left font-mono text-[var(--color-primary)] hover:underline"
                               title={entry.path}
                             >
@@ -365,19 +385,6 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
                         <td className="whitespace-nowrap p-2.5 font-semibold">{formatBytes(entry.size_bytes)}</td>
                         <td className="whitespace-nowrap p-2.5">
                           <div className="flex flex-wrap gap-1.5">
-                            {entry.kind === "DIRECTORY" && (
-                              <Button
-                                aria-label={`Scan folder ${entry.name}`}
-                                disabled={busy || !isOnline || !scanResult?.scan_id}
-                                onClick={() => scanResult?.scan_id && folderScan.mutate({
-                                  scanId: scanResult.scan_id,
-                                  path: entry.path,
-                                })}
-                              >
-                                {folderScan.isPending && folderScan.variables?.path === entry.path
-                                  ? "Scanning…" : "Scan folder"}
-                              </Button>
-                            )}
                             {entry.quarantinable ? (
                               <Button
                                 aria-label={`Quarantine ${entry.kind === "FILE" ? "file" : "folder"} ${entry.name}`}
@@ -392,7 +399,7 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
                       </tr>
                     ))}
                     {!children.length && (
-                      <tr><td colSpan={3} className="p-6 text-center text-[12px] text-[var(--color-muted)]">No child folders or files reported here. Scan a folder to list its files.</td></tr>
+                      <tr><td colSpan={3} className="p-6 text-center text-[12px] text-[var(--color-muted)]">No immediate child folders or files reported here. Refresh this path to scan it again.</td></tr>
                     )}
                   </tbody>
                 </table>

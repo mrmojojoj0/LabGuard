@@ -140,6 +140,10 @@ Waiting-page keywords and activity thresholds are defined at the top of `src/lab
 
 CPU and disk values are measured as changes across samples; progress-bar movement is additional evidence, not a requirement. A waiting keyword alone does not mean work is progressing. Review pending requests promptly in the dashboard. The report remains a UI snapshot, not an installer screenshot, and retains accessible control state for review.
 
+## Storage explorer
+
+The SUPER_ADMIN storage explorer reports only the immediate files and folders of the current path. Folder sizes are aggregate byte totals from a bounded walk of their contents; when item or time limits are reached, totals can be partial. Opening a folder scans that path, and the Refresh button repeats the scan for the current path. The endpoint does not return descendant file names until their parent folder is opened.
+
 ## Temporary RDP access
 
 An authenticated LAB_ADMIN request arrives over the existing device-ticket WSS connection. The client automatically reports the active console account as `COMPUTER\user` in telemetry and the RDP result; no username configuration is needed. The device information panel displays the hostname and detected username, and the downloaded `.rdp` file uses that username. Windows still prompts for its password. If no active console account can be detected, the username is shown as unavailable and the RDP file omits it. The agent requires an elevated or LocalSystem token, rejects Windows Home and policy-disabled RDP, preserves the current `fDenyTSConnections` and `LimitBlankPasswordUse` values, and creates fixed TCP/3389 firewall rules for the local subnet on Domain/Private profiles only. Network Level Authentication is unchanged. A machine registry marker stores the previous values and lease expiry so cleanup continues after service restart. After 60 minutes the agent restores both values and removes only its own firewall rules. Repeated requests extend the active lease. Windows passwords are never collected. Actual listener, firewall and timeout behavior requires controlled Windows endpoint validation.

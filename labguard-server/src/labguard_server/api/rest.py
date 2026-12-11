@@ -434,6 +434,11 @@ async def _request_storage_operation(
             "administrator_id": str(admin.id),
             "expires_at": monotonic() + 10 * 60,
             "entries": entries,
+            "volumes": (
+                result["volumes"] if result["volumes"]
+                else source_scan["volumes"] if source_scan is not None
+                else []
+            ),
         }
         _prune_storage_scans(request.app)
     return {
@@ -465,13 +470,14 @@ async def scan_device_storage_folder(device_id: UUID, body: StorageFolderScanCre
             "code": "storage_scan_not_found",
             "message": "Scan not found or expired; scan the device again"})
     entry = scan["entries"].get(body.path)
-    if entry is None or entry["kind"] != "DIRECTORY":
+    is_volume_root = any(volume["root"] == body.path for volume in scan["volumes"])
+    if not is_volume_root and (entry is None or entry["kind"] != "DIRECTORY"):
         raise HTTPException(status_code=403, detail={
             "code": "storage_folder_not_found",
             "message": "Folder scans must target a directory from a recent scan"})
     return await _request_storage_operation(
         device_id, request, admin, db, "SCAN_FOLDER", {
-            "path": entry["path"],
+            "path": body.path,
             "scan_id": str(body.scan_id),
         })
 

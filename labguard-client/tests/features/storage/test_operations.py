@@ -26,36 +26,41 @@ def storage_tree(tmp_path, monkeypatch):
     return volume, downloads, first, other
 
 
-def test_scan_returns_bounded_directory_sizes_and_marks_only_user_data(
+def test_scan_returns_only_volume_children_with_aggregate_directory_sizes(
         storage_tree, monkeypatch):
     volume, _downloads, first, other = storage_tree
     result = operations.scan_storage()
     entries = {item["path"]: item for item in result["entries"]}
 
-    assert entries[str(first)]["size_bytes"] == 123
-    assert entries[str(other)]["size_bytes"] == 456
-    assert entries[str(first)]["kind"] == "DIRECTORY"
-    assert entries[str(first)]["quarantinable"] is True
-    assert entries[str(other)]["quarantinable"] is False
+    assert entries[str(volume / "Users")]["size_bytes"] == 123
+    assert entries[str(volume / "Program Files")]["size_bytes"] == 456
+    assert str(first) not in entries
+    assert entries[str(volume / "Users")]["kind"] == "DIRECTORY"
+    assert entries[str(volume / "Users")]["quarantinable"] is False
+    assert entries[str(volume / "Program Files")]["quarantinable"] is False
+    assert all(item["kind"] == "DIRECTORY" for item in result["entries"])
     assert result["volumes"] == [{
         "root": str(volume), "total_bytes": 1000, "used_bytes": 700, "free_bytes": 300,
     }]
     assert result["partial"] is False
 
 
-def test_folder_scan_lists_files_and_child_folder_sizes(storage_tree):
-    _volume, _downloads, first, _other = storage_tree
+def test_folder_scan_lists_only_immediate_contents_and_aggregate_sizes(storage_tree):
+    _volume, downloads, first, _other = storage_tree
+    (downloads / "top-level.log").write_bytes(b"z" * 10)
 
-    result = operations.scan_storage(str(first))
+    result = operations.scan_storage(str(downloads))
     entries = {item["path"]: item for item in result["entries"]}
 
-    nested = first / "nested"
-    file_path = nested / "data.bin"
-    assert entries[str(first)]["kind"] == "DIRECTORY"
-    assert entries[str(nested)]["size_bytes"] == 123
-    assert entries[str(file_path)]["kind"] == "FILE"
-    assert entries[str(file_path)]["size_bytes"] == 123
-    assert entries[str(file_path)]["quarantinable"] is True
+    large = downloads / "large"
+    nested_file = first / "nested" / "data.bin"
+    top_level_file = downloads / "top-level.log"
+    assert entries[str(downloads)]["kind"] == "DIRECTORY"
+    assert entries[str(large)]["size_bytes"] == 123
+    assert entries[str(top_level_file)]["kind"] == "FILE"
+    assert entries[str(top_level_file)]["size_bytes"] == 10
+    assert entries[str(top_level_file)]["quarantinable"] is True
+    assert str(nested_file) not in entries
     assert result["partial"] is False
 
 
