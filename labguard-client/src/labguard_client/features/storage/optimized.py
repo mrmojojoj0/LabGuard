@@ -8,9 +8,9 @@ from pathlib import Path
 from . import operations
 
 
-def _is_quarantinable_candidate(path: Path, allowed_roots: list[Path]) -> bool:
+def _is_quarantinable_candidate(path: Path, volume_roots: list[Path]) -> bool:
     lexical = Path(os.path.abspath(path))
-    for root in allowed_roots:
+    for root in volume_roots:
         lexical_root = Path(os.path.abspath(root))
         if lexical != lexical_root and operations._is_within(lexical, lexical_root):
             return True
@@ -18,7 +18,7 @@ def _is_quarantinable_candidate(path: Path, allowed_roots: list[Path]) -> bool:
 
 
 def _scan_volume_optimized(
-        root: Path, allowed_roots: list[Path], deadline: float | None,
+        root: Path, volume_roots: list[Path], deadline: float | None,
         entry_budget: list[int] | None, scan_root: Path | None = None,
         include_files: bool = False, base_depth: int = 0,
         max_depth: int | None = operations.MAX_SCAN_DEPTH) -> tuple[list[dict], bool]:
@@ -42,7 +42,7 @@ def _scan_volume_optimized(
                     if deadline is not None and time.monotonic() >= deadline:
                         partial = True
                         break
-                    if child.name == operations.QUARANTINE_DIRECTORY:
+                    if child.name.casefold() == operations.QUARANTINE_DIRECTORY.casefold():
                         continue
                     try:
                         metadata = child.stat(follow_symlinks=False)
@@ -83,12 +83,7 @@ def _scan_volume_optimized(
         if entry_budget is not None and entry_budget[0] <= 0:
             partial = True
         if entry_budget is not None:
-            child_dirs.sort(key=lambda child_path: (
-                not any(child_path == allowed
-                        or operations._is_within(allowed, child_path)
-                        for allowed in allowed_roots),
-                child_path.name.casefold(),
-            ))
+            child_dirs.sort(key=lambda child_path: child_path.name.casefold())
 
         total_bytes = direct_bytes
         for child_path in child_dirs:
@@ -106,7 +101,7 @@ def _scan_volume_optimized(
                     "depth": depth + 1,
                     "kind": "FILE",
                     "quarantinable": _is_quarantinable_candidate(
-                        file_path, allowed_roots),
+                        file_path, volume_roots),
                 })
             else:
                 partial = True
@@ -123,7 +118,7 @@ def _scan_volume_optimized(
                     "depth": max(depth, 1),
                     "kind": "DIRECTORY",
                     "quarantinable": _is_quarantinable_candidate(
-                        path, allowed_roots),
+                        path, volume_roots),
                 })
             else:
                 partial = True

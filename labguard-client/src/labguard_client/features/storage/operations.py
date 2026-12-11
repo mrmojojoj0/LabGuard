@@ -19,8 +19,8 @@ MAX_SCAN_ENTRIES = 1500
 MAX_SCAN_SECONDS = 30
 MAX_STORAGE_VOLUMES = 64
 QUARANTINE_DIRECTORY = ".labguard-quarantine"
-PROFILE_EXCLUSIONS = {"all users", "default", "default user", "public", "defaultuser0"}
-USER_DATA_DIRECTORIES = ("Desktop", "Documents", "Downloads", "Users")
+LEGACY_PROFILE_EXCLUSIONS = {"all users", "default", "default user", "public", "defaultuser0"}
+LEGACY_USER_DATA_DIRECTORIES = ("Desktop", "Documents", "Downloads", "Users")
 
 
 class StorageOperationError(ValueError):
@@ -136,7 +136,8 @@ def _has_reparse_component(path: Path, root: Path) -> bool:
     return False
 
 
-def _allowed_user_roots(volume_roots: list[Path]) -> list[Path]:
+def _legacy_user_roots(volume_roots: list[Path]) -> list[Path]:
+    """Roots used by the older user-data-only quarantine layout."""
     allowed: list[Path] = []
     for volume_root in volume_roots:
         users = volume_root / "Users"
@@ -150,12 +151,12 @@ def _allowed_user_roots(volume_roots: list[Path]) -> list[Path]:
         except OSError:
             continue
         for profile in profiles:
-            if (profile.name.casefold() in PROFILE_EXCLUSIONS
+            if (profile.name.casefold() in LEGACY_PROFILE_EXCLUSIONS
                     or not profile.is_dir(follow_symlinks=False)
                     or _is_reparse_or_link(profile)):
                 continue
             profile_path = Path(profile.path)
-            for name in USER_DATA_DIRECTORIES:
+            for name in LEGACY_USER_DATA_DIRECTORIES:
                 candidate = profile_path / name
                 if candidate.is_dir() and not _is_path_reparse(candidate):
                     allowed.append(candidate)
@@ -176,13 +177,13 @@ def _is_within(path: Path, root: Path) -> bool:
         return False
 
 
-def _is_quarantinable(path: Path, allowed_roots: list[Path]) -> bool:
+def _is_quarantinable(path: Path, volume_roots: list[Path]) -> bool:
     try:
         lexical = Path(os.path.abspath(path))
         resolved = lexical.resolve(strict=True)
     except OSError:
         return False
-    for root in allowed_roots:
+    for root in volume_roots:
         try:
             lexical_root = Path(os.path.abspath(root))
             resolved_root = lexical_root.resolve(strict=True)
@@ -193,109 +194,6 @@ def _is_quarantinable(path: Path, allowed_roots: list[Path]) -> bool:
                 and resolved != resolved_root and _is_within(resolved, resolved_root)):
             return True
     return False
-
-
-def _scan_volume(root: Path, allowed_roots: list[Path], deadline: float | None,
-                 entry_budget: list[int] | None, scan_root: Path | None = None,
-                 include_files: bool = False, base_depth: int = 0,
-                 max_depth: int | None = MAX_SCAN_DEPTH) -> tuple[list[dict], bool]:
-    entries: list[dict] = []
-    partial = False
-    scan_root = scan_root or root
-
-    def visit(path: Path, depth: int) -> int:
-        nonlocal partial
-        if ((deadline is not None and time.monotonic() >= deadline)
-                or (max_depth is not None and depth > max_depth)):
-            partial = True
-            return 0
-        direct_bytes = 0
-        child_files: list[tuple[Path, int]] = []
-        child_dirs: list[Path] = []
-        try:
-            with os.scandir(path) as children:
-                for child in children:
-                    if deadline is not None and time.monotonic() >= deadline:
-                        partial = True
-                        break
-                    if child.name == QUARANTINE_DIRECTORY:
-                        continue
-                    if _is_reparse_or_link(child):
-                        partial = True
-                        continue
-                    try:
-                        if child.is_dir(follow_symlinks=False):
-                            if ((entry_budget is not None and entry_budget[0] <= 0)
-                                    or (max_depth is not None and depth >= max_depth)):
-                                partial = True
-                                continue
-                            if entry_budget is not None:
-                                entry_budget[0] -= 1
-                            child_dirs.append(Path(child.path))
-                        else:
-                            size_bytes = max(0, child.stat(follow_symlinks=False).st_size)
-                            direct_bytes += size_bytes
-                            if include_files and path == scan_root:
-                                if ((entry_budget is not None and entry_budget[0] <= 0)
-                                        or (max_depth is not None and depth >= max_depth)):
-                                    partial = True
-                                    continue
-                                if entry_budget is not None:
-                                    entry_budget[0] -= 1
-                                child_files.append((Path(child.path), size_bytes))
-                    except OSError:
-                        partial = True
-        except OSError:
-            partial = True
-        if deadline is not None and time.monotonic() >= deadline:
-            partial = True
-        if entry_budget is not None and entry_budget[0] <= 0:
-            partial = True
-        child_dirs.sort(key=lambda child_path: (
-            not any(child_path == allowed or _is_within(allowed, child_path)
-                    for allowed in allowed_roots),
-            child_path.name.casefold(),
-        ))
-
-        total_bytes = direct_bytes
-        for child_path in child_dirs:
-            total_bytes += visit(child_path, depth + 1)
-
-        for file_path, size_bytes in child_files:
-            path_text = str(file_path)
-            if len(path_text) <= 1024:
-                entries.append({
-                    "path": path_text,
-                    "parent_path": str(path),
-                    "volume_root": str(root),
-                    "name": file_path.name[:256],
-                    "size_bytes": size_bytes,
-                    "depth": depth + 1,
-                    "kind": "FILE",
-                    "quarantinable": _is_quarantinable(file_path, allowed_roots),
-                })
-            else:
-                partial = True
-
-        if path != root and (path == scan_root or path.parent == scan_root):
-            path_text = str(path)
-            if len(path_text) <= 1024:
-                entries.append({
-                    "path": path_text,
-                    "parent_path": str(path.parent),
-                    "volume_root": str(root),
-                    "name": path.name[:256],
-                    "size_bytes": total_bytes,
-                    "depth": max(depth, 1),
-                    "kind": "DIRECTORY",
-                    "quarantinable": _is_quarantinable(path, allowed_roots),
-                })
-            else:
-                partial = True
-        return total_bytes
-
-    visit(scan_root, base_depth)
-    return entries, partial
 
 
 def _find_scan_target(path_text: str, volume_roots: list[Path]) -> tuple[Path, Path]:
@@ -324,11 +222,9 @@ def _find_scan_target(path_text: str, volume_roots: list[Path]) -> tuple[Path, P
 def _scan_storage(
         path: str | None,
         volume_scanner: Callable[..., tuple[list[dict], bool]]) -> dict:
-    fixed_roots = _fixed_volume_roots()
     roots = _mounted_volume_roots()
     if not roots:
         raise StorageOperationError("no_mounted_volumes")
-    allowed_roots = _allowed_user_roots(fixed_roots)
     deadline = time.monotonic() + MAX_SCAN_SECONDS if path is None else None
     entry_budget = [MAX_SCAN_ENTRIES] if path is None else None
     volumes: list[dict] = []
@@ -354,7 +250,7 @@ def _scan_storage(
             }
         volumes.append(volume)
         folder_entries, folder_partial = volume_scanner(
-            volume_root, allowed_roots, deadline, entry_budget,
+            volume_root, roots, deadline, entry_budget,
             scan_root=scan_root, include_files=True, base_depth=1,
             max_depth=None)
         entries.extend(folder_entries)
@@ -399,7 +295,7 @@ def _scan_storage(
             partial = True
             break
         volume_entries, volume_partial = volume_scanner(
-            root, allowed_roots, deadline, entry_budget, include_files=True)
+            root, roots, deadline, entry_budget, include_files=True)
         entries.extend(volume_entries)
         partial = partial or volume_partial
         if (time.monotonic() >= deadline or entry_budget[0] <= 0):
@@ -418,10 +314,6 @@ def _scan_storage(
         "truncated": entry_budget[0] <= 0 or time.monotonic() >= deadline,
         "partial": partial,
     }
-
-
-def scan_storage(path: str | None = None) -> dict:
-    return _scan_storage(path, _scan_volume)
 
 
 def _index_path(state_dir: Path) -> Path:
@@ -488,7 +380,7 @@ def _save_quarantine_index(state_dir: Path, items: list[dict]) -> None:
         raise StorageOperationError("quarantine_index_write_failed") from exc
 
 
-def _find_allowed_target(path_text: str) -> tuple[Path, Path]:
+def _find_storage_target(path_text: str) -> tuple[Path, Path]:
     candidate = Path(path_text)
     if not candidate.is_absolute():
         raise StorageOperationError("path_not_allowed")
@@ -497,7 +389,7 @@ def _find_allowed_target(path_text: str) -> tuple[Path, Path]:
         target = lexical.resolve(strict=True)
     except OSError as exc:
         raise StorageOperationError("path_not_found") from exc
-    roots = _allowed_user_roots(_fixed_volume_roots())
+    roots = _mounted_volume_roots()
     for root in roots:
         try:
             lexical_root = Path(os.path.abspath(root))
@@ -532,20 +424,21 @@ def quarantine_path(path: str, request_id: str, size_bytes: int,
             "quarantined_at": existing["quarantined_at"],
         }
 
-    target, allowed_root = _find_allowed_target(path)
+    target, volume_root = _find_storage_target(path)
     target_kind = "DIRECTORY" if target.is_dir() else "FILE"
     if expected_kind != target_kind:
         raise StorageOperationError("path_type_changed")
     if QUARANTINE_DIRECTORY.casefold() in {part.casefold() for part in target.parts}:
         raise StorageOperationError("path_not_allowed")
     quarantine_id = str(UUID(request_id))
-    quarantine_root = allowed_root / QUARANTINE_DIRECTORY
+    quarantine_root = volume_root / QUARANTINE_DIRECTORY
     destination = quarantine_root / quarantine_id
     try:
         if quarantine_root.exists():
             resolved_quarantine_root = quarantine_root.resolve(strict=True)
-            if (_is_path_reparse(quarantine_root)
-                    or not _is_within(resolved_quarantine_root, allowed_root)):
+            if (not quarantine_root.is_dir()
+                    or _is_path_reparse(quarantine_root)
+                    or not _is_within(resolved_quarantine_root, volume_root)):
                 raise StorageOperationError("quarantine_path_invalid")
         else:
             quarantine_root.mkdir()
@@ -624,16 +517,18 @@ def restore_quarantined(quarantine_id: str, state_dir: Path) -> dict:
     item = next((value for value in items if value["quarantine_id"] == target_id), None)
     if item is None:
         raise StorageOperationError("quarantine_not_found")
-    original, allowed_root = _find_allowed_target_parent(item["original_path"])
+    original, quarantine_locations = _quarantine_location_options(
+        item["original_path"], target_id)
     quarantine_path = Path(item["quarantine_path"])
-    expected_quarantine = allowed_root / QUARANTINE_DIRECTORY / target_id
+    quarantine_root = next((root for root, expected in quarantine_locations
+                            if quarantine_path == expected), None)
     quarantine_kind_matches = (
         quarantine_path.is_dir() if item["kind"] == "DIRECTORY"
         else quarantine_path.is_file()
     )
-    if (quarantine_path != expected_quarantine or not quarantine_kind_matches
+    if (quarantine_root is None or not quarantine_kind_matches
             or _is_path_reparse(quarantine_path)
-            or _has_reparse_component(quarantine_path, allowed_root)):
+            or _has_reparse_component(quarantine_path, quarantine_root)):
         raise StorageOperationError("quarantine_not_found")
     if os.path.lexists(original):
         raise StorageOperationError("restore_target_exists")
@@ -676,15 +571,17 @@ def _retry_readonly_delete(function, path, error) -> None:
 
 
 def _purge_quarantine_item(item: dict) -> None:
-    allowed_root = _find_allowed_target_parent(item["original_path"])[1]
+    _, quarantine_locations = _quarantine_location_options(
+        item["original_path"], item["quarantine_id"])
     quarantine_path = Path(item["quarantine_path"])
-    expected_quarantine = allowed_root / QUARANTINE_DIRECTORY / item["quarantine_id"]
-    if quarantine_path != expected_quarantine:
+    quarantine_root = next((root for root, expected in quarantine_locations
+                            if quarantine_path == expected), None)
+    if quarantine_root is None:
         raise StorageOperationError("quarantine_path_invalid")
     if not os.path.lexists(quarantine_path):
         raise StorageOperationError("quarantine_not_found")
     if (_is_path_reparse(quarantine_path)
-            or _has_reparse_component(quarantine_path, allowed_root)):
+            or _has_reparse_component(quarantine_path, quarantine_root)):
         raise StorageOperationError("quarantine_path_invalid")
     if item["kind"] == "DIRECTORY":
         if not quarantine_path.is_dir():
@@ -766,12 +663,12 @@ def purge_quarantined(quarantine_ids: list[str], state_dir: Path,
     return results
 
 
-def _find_allowed_target_parent(path_text: str) -> tuple[Path, Path]:
+def _find_storage_target_parent(path_text: str) -> tuple[Path, Path]:
     candidate = Path(path_text)
     if not candidate.is_absolute():
         raise StorageOperationError("path_not_allowed")
     lexical = Path(os.path.abspath(candidate))
-    roots = _allowed_user_roots(_fixed_volume_roots())
+    roots = _mounted_volume_roots()
     for root in roots:
         try:
             lexical_root = Path(os.path.abspath(root))
@@ -780,9 +677,26 @@ def _find_allowed_target_parent(path_text: str) -> tuple[Path, Path]:
         except OSError:
             continue
         parent = lexical.parent
-        if (_is_within(lexical, lexical_root)
+        if (lexical != lexical_root and _is_within(lexical, lexical_root)
                 and not _has_reparse_component(parent, lexical_root)
-                and (resolved_target == resolved_root
-                     or _is_within(resolved_target, resolved_root))):
+                and resolved_target != resolved_root
+                and _is_within(resolved_target, resolved_root)):
             return lexical, resolved_root
     raise StorageOperationError("path_not_allowed")
+
+
+def _quarantine_location_options(
+        original_path: str, quarantine_id: str) -> tuple[Path, list[tuple[Path, Path]]]:
+    original, volume_root = _find_storage_target_parent(original_path)
+    locations = [(volume_root, volume_root / QUARANTINE_DIRECTORY / quarantine_id)]
+    for legacy_root in _legacy_user_roots(_fixed_volume_roots()):
+        lexical_root = Path(os.path.abspath(legacy_root))
+        if not _is_within(original, lexical_root):
+            continue
+        try:
+            resolved_root = lexical_root.resolve(strict=True)
+        except OSError:
+            continue
+        if not any(root == resolved_root for root, _ in locations):
+            locations.append((resolved_root, resolved_root / QUARANTINE_DIRECTORY / quarantine_id))
+    return original, locations

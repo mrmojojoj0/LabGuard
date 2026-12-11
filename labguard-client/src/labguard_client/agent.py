@@ -65,7 +65,6 @@ from labguard_client.features.storage.operations import (
     purge_quarantined,
     quarantine_path,
     restore_quarantined,
-    scan_storage,
 )
 from labguard_client.features.storage.optimized import scan_storage_optimized
 from labguard_client.features.terminal import TerminalManager
@@ -2727,10 +2726,13 @@ class AgentClient:
         if not valid_fields or set(payload) not in valid_fields:
             logger.warning("Rejected malformed storage request")
             return
-        scan_approach = payload.get("scan_approach", "CURRENT")
-        if scan_approach not in {"CURRENT", "OPTIMIZED"}:
+        requested_scan_approach = payload.get("scan_approach", "OPTIMIZED")
+        if requested_scan_approach not in {"CURRENT", "OPTIMIZED"}:
             logger.warning("Rejected unknown storage scan approach")
             return
+        # Legacy requests from older servers may still name CURRENT. All active
+        # storage scans now use the optimized implementation.
+        scan_approach = "OPTIMIZED"
         try:
             request_id = str(UUID(payload["request_id"]))
             expires = datetime.fromisoformat(payload["expires_at"].replace("Z", "+00:00"))
@@ -2783,16 +2785,12 @@ class AgentClient:
                         if not isinstance(payload["path"], str):
                             raise StorageOperationError("invalid_request")
                         path = payload["path"]
-                    scan_function = (
-                        scan_storage if scan_approach == "CURRENT"
-                        else scan_storage_optimized
-                    )
                     scan_started_at = asyncio.get_running_loop().time()
                     try:
                         if path is None:
-                            scan = await asyncio.to_thread(scan_function)
+                            scan = await asyncio.to_thread(scan_storage_optimized)
                         else:
-                            scan = await asyncio.to_thread(scan_function, path)
+                            scan = await asyncio.to_thread(scan_storage_optimized, path)
                         result.update(scan)
                     finally:
                         result["duration_ms"] = int(

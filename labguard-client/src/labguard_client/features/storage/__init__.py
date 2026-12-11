@@ -1,1 +1,1 @@
-"""Bounded storage inspection and recoverable user-data quarantine."""
+"""Mounted-volume storage inspection and recoverable file quarantine."""

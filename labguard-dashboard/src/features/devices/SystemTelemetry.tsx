@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Cpu, MemoryStick, HardDrive, Activity, Network } from "lucide-react";
+import { Cpu, MemoryStick, HardDrive, Activity, Monitor, Network } from "lucide-react";
 import { devicesApi } from "./api";
 import { networkApi } from "../network/api";
 import { Panel, PanelTitle, QueryError, Skeleton } from "../../components/ui";
@@ -427,6 +427,13 @@ export function SystemTelemetry({ id, isOnline }: { id: string; isOnline: boolea
     data?.storage_partitions.reduce((sum, item) => sum + item.used_bytes, 0) ??
     0;
   const diskPercent = totalBytes ? (usedBytes / totalBytes) * 100 : null;
+  const gpu = data?.gpu;
+  const gpuNames = gpu?.adapters.map((adapter) => adapter.name).join(" · ") ?? "";
+  const gpuDrivers = [...new Set(
+    gpu?.adapters.map((adapter) => adapter.driver_version).filter(
+      (version): version is string => Boolean(version),
+    ) ?? [],
+  )].join(" · ");
   if (isOnline && latest.isError)
     return (
       <Panel>
@@ -478,7 +485,7 @@ export function SystemTelemetry({ id, isOnline }: { id: string; isOnline: boolea
             ? ` · older than ${latest.data.stale_after_seconds}s`
             : ""}
         </div>
-        <div className="grid gap-2 sm:grid-cols-3">
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           <div className="grid grid-cols-[20px_1fr] items-center gap-x-2 gap-y-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3">
             <Cpu size={16} className="row-span-2 text-[var(--color-primary)]" />
             <span className="text-[12px] text-[var(--color-muted)]">
@@ -527,6 +534,28 @@ export function SystemTelemetry({ id, isOnline }: { id: string; isOnline: boolea
             <small className="col-span-2 truncate text-[12px] text-[var(--color-muted)]">
               {data.storage_partitions.length} mounted volume
               {data.storage_partitions.length === 1 ? "" : "s"}
+            </small>
+          </div>
+          <div className="grid grid-cols-[20px_1fr] items-center gap-x-2 gap-y-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3">
+            <Monitor size={16} className="row-span-2 text-[var(--color-primary)]" />
+            <span className="text-[12px] text-[var(--color-muted)]">
+              GPU utilization
+            </span>
+            <strong className="col-start-2 text-xl font-bold text-[var(--color-foreground)]">
+              {gpu?.utilization_percent == null
+                ? "Unavailable"
+                : `${gpu.utilization_percent.toFixed(1)}%`}
+            </strong>
+            <small className="col-span-2 truncate text-[12px] text-[var(--color-muted)]" title={gpuNames}>
+              {gpuNames || "GPU adapter unavailable"}
+            </small>
+            <small className="col-span-2 truncate text-[12px] text-[var(--color-muted)]">
+              Dedicated memory in use: {gpu?.dedicated_memory_used_bytes == null
+                ? "Unavailable"
+                : formatBytes(gpu.dedicated_memory_used_bytes)}
+            </small>
+            <small className="col-span-2 truncate text-[12px] text-[var(--color-muted)]">
+              Driver {gpuDrivers || "unavailable"} · peak engine
             </small>
           </div>
         </div>

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import platform
 import socket
 import subprocess
@@ -34,6 +35,123 @@ def _windows_adapter_statuses() -> dict[str, str] | None:
         }
     except (OSError, subprocess.SubprocessError, ValueError, TypeError):
         return {}
+
+
+def _windows_gpu_metrics() -> dict:
+    unavailable = {
+        "adapters": [],
+        "utilization_percent": None,
+        "dedicated_memory_used_bytes": None,
+    }
+    if platform.system() != "Windows":
+        return unavailable
+
+    script = r"""
+$ErrorActionPreference = 'Stop'
+$adapters = @()
+try {
+    $adapters = @(Get-CimInstance -ClassName Win32_VideoController -ErrorAction Stop |
+        Select-Object -First 16 | ForEach-Object {
+            $driver = if ($_.DriverVersion) { [string]$_.DriverVersion } else { $null }
+            [pscustomobject]@{
+                name = ([string]$_.Name).Trim()
+                driver_version = $driver
+            }
+        })
+} catch {
+    $adapters = @()
+}
+
+$gpuUtilization = $null
+try {
+    $engineInstances = @(Get-CimInstance -ClassName Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine -ErrorAction Stop)
+    if ($engineInstances.Count -gt 0) {
+        $engineLoads = @($engineInstances |
+            Group-Object -Property { $_.Name -replace '^pid_\d+_', '' } |
+            ForEach-Object {
+                [double](($_.Group | Measure-Object -Property UtilizationPercentage -Sum).Sum)
+            })
+        if ($engineLoads.Count -gt 0) {
+            $gpuUtilization = [math]::Min(100, [math]::Max(0, [double](($engineLoads | Measure-Object -Maximum).Maximum)))
+        }
+    }
+} catch {
+    $gpuUtilization = $null
+}
+
+$dedicatedMemoryUsed = $null
+try {
+    $memoryInstances = @(Get-CimInstance -ClassName Win32_PerfFormattedData_GPUPerformanceCounters_GPUAdapterMemory -ErrorAction Stop |
+        Where-Object { $null -ne $_.DedicatedUsage } |
+        Group-Object -Property Name | ForEach-Object { $_.Group[0] })
+    if ($memoryInstances.Count -gt 0) {
+        $dedicatedMemoryUsed = [long](($memoryInstances | Measure-Object -Property DedicatedUsage -Sum).Sum)
+    }
+} catch {
+    $dedicatedMemoryUsed = $null
+}
+
+[pscustomobject]@{
+    adapters = $adapters
+    utilization_percent = $gpuUtilization
+    dedicated_memory_used_bytes = $dedicatedMemoryUsed
+} | ConvertTo-Json -Compress -Depth 3
+"""
+    try:
+        result = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+            capture_output=True, text=True, timeout=5, check=False, shell=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return unavailable
+    if result.returncode != 0 or not result.stdout.strip():
+        return unavailable
+    try:
+        payload = json.loads(result.stdout)
+    except (ValueError, TypeError):
+        return unavailable
+    if not isinstance(payload, dict):
+        return unavailable
+
+    adapters_value = payload.get("adapters")
+    if isinstance(adapters_value, dict):
+        adapters_value = [adapters_value]
+    adapters = []
+    if isinstance(adapters_value, list):
+        for item in adapters_value[:16]:
+            if not isinstance(item, dict):
+                continue
+            name = item.get("name")
+            if not isinstance(name, str) or not name.strip():
+                continue
+            driver_version = item.get("driver_version")
+            adapters.append({
+                "name": name.strip()[:256],
+                "driver_version": (
+                    driver_version[:128]
+                    if isinstance(driver_version, str) and driver_version.strip()
+                    else None
+                ),
+            })
+
+    utilization = payload.get("utilization_percent")
+    if isinstance(utilization, bool) or not isinstance(utilization, (int, float)):
+        utilization = None
+    else:
+        utilization = float(utilization)
+        if not math.isfinite(utilization) or not 0 <= utilization <= 100:
+            utilization = None
+
+    memory_used = payload.get("dedicated_memory_used_bytes")
+    if (isinstance(memory_used, bool) or not isinstance(memory_used, int)
+            or not 0 <= memory_used <= 2**53):
+        memory_used = None
+
+    return {
+        "adapters": adapters,
+        "utilization_percent": utilization,
+        "dedicated_memory_used_bytes": memory_used,
+    }
 
 
 def agent_account_name() -> str | None:
@@ -171,6 +289,7 @@ def collect_system_telemetry() -> dict:
         pass
 
     interfaces = collect_network_interfaces()
+    gpu = _windows_gpu_metrics()
 
     try:
         windows = platform.win32_ver()
@@ -190,6 +309,7 @@ def collect_system_telemetry() -> dict:
                 "physical_cores": int(physical) if physical else None, "utilization_percent": cpu_percent},
         "memory": {"total_bytes": int(memory.total), "used_bytes": int(memory.used),
                    "available_bytes": int(memory.available), "utilization_percent": float(memory.percent)},
+        "gpu": gpu,
         "storage_partitions": partitions,
         "operating_system": {"edition": _windows_edition(), "version": windows_version or None,
                              "build_number": build or None, "architecture": platform.machine() or "unknown",

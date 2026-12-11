@@ -404,7 +404,7 @@ def test_service_prepare_preserves_existing_identity_and_migrates_protection(tmp
     original_id = original.device_id
     original_signature = original.sign(b"preserve-enrolled-key")
     config_path = tmp_path / "service.json"
-    monkeypatch.setattr(windows_service, "CONFIG_PATH", config_path)
+    monkeypatch.setattr("labguard_client.platform.windows.service.CONFIG_PATH", config_path)
     monkeypatch.setattr("labguard_client.platform.windows.security.secure_state_directory", lambda _path: None)
 
     assert windows_service.prepare_service("https://labguard.example.test", state_dir) == config_path
@@ -725,6 +725,12 @@ def test_telemetry_collection_fields_and_missing_information(monkeypatch):
     monkeypatch.setattr(telemetry.psutil, "net_if_stats", lambda: {})
     monkeypatch.setattr(telemetry, "_processor_name", lambda: None)
     monkeypatch.setattr(telemetry, "_windows_edition", lambda: None)
+    monkeypatch.setattr(telemetry, "_windows_adapter_statuses", lambda: {})
+    monkeypatch.setattr(telemetry, "_windows_gpu_metrics", lambda: {
+        "adapters": [],
+        "utilization_percent": None,
+        "dedicated_memory_used_bytes": None,
+    })
     monkeypatch.setattr(telemetry, "active_windows_username", lambda: "LAB-PC-01\\student")
     monkeypatch.setattr(telemetry.platform, "system", lambda: "Windows")
     monkeypatch.setattr(telemetry.platform, "win32_ver", lambda: ("", "", "", ""))
@@ -733,6 +739,11 @@ def test_telemetry_collection_fields_and_missing_information(monkeypatch):
     assert result["cpu"] == {"processor_name": None, "logical_processors": 4, "physical_cores": 2, "utilization_percent": 22.5}
     assert result["storage_partitions"] == []
     assert result["network_interfaces"] == []
+    assert result["gpu"] == {
+        "adapters": [],
+        "utilization_percent": None,
+        "dedicated_memory_used_bytes": None,
+    }
     assert result["operating_system"]["edition"] is None
     assert result["operating_system"]["username"] == "LAB-PC-01\\student"
     assert result["uptime_seconds"] == 1000
@@ -757,6 +768,11 @@ def test_telemetry_collects_disk_and_interface_details(monkeypatch):
     monkeypatch.setattr(telemetry.psutil, "net_if_addrs", lambda: {"Ethernet": addresses})
     monkeypatch.setattr(telemetry.psutil, "net_if_stats", lambda: {"Ethernet": SimpleNamespace(isup=True, speed=1000)})
     monkeypatch.setattr(telemetry, "_windows_adapter_statuses", lambda: {"ethernet": "up"})
+    monkeypatch.setattr(telemetry, "_windows_gpu_metrics", lambda: {
+        "adapters": [{"name": "Test GPU", "driver_version": "1.2.3"}],
+        "utilization_percent": 42.5,
+        "dedicated_memory_used_bytes": 536870912,
+    })
     monkeypatch.setattr(telemetry, "_processor_name", lambda: "Test Processor")
     monkeypatch.setattr(telemetry, "_windows_edition", lambda: "Windows Education")
     monkeypatch.setattr(telemetry.platform, "system", lambda: "Windows")
@@ -764,9 +780,37 @@ def test_telemetry_collects_disk_and_interface_details(monkeypatch):
 
     result = telemetry.collect_system_telemetry()
     assert result["storage_partitions"][0]["utilization_percent"] == 40
+    assert result["gpu"]["utilization_percent"] == 42.5
+    assert result["gpu"]["adapters"][0]["name"] == "Test GPU"
     interface = result["network_interfaces"][0]
     assert interface["status"] == "UP" and interface["speed_mbps"] == 1000
     assert interface["ipv4_addresses"] == ["192.0.2.8"]
     assert interface["ipv6_addresses"] == ["2001:db8::8"]
     assert interface["mac_address"] == "AA:BB:CC:DD:EE:FF"
     assert result["operating_system"]["edition"] == "Windows Education"
+
+
+def test_windows_gpu_metrics_normalizes_adapter_and_counter_data(monkeypatch):
+    from types import SimpleNamespace
+    import labguard_client.features.telemetry.collector as telemetry
+
+    payload = {
+        "adapters": [{"name": "  Test GPU  ", "driver_version": "42.1"}],
+        "utilization_percent": 87.5,
+        "dedicated_memory_used_bytes": 123456789,
+    }
+    monkeypatch.setattr(telemetry.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(
+        telemetry.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            returncode=0, stdout=json.dumps(payload)),
+    )
+
+    result = telemetry._windows_gpu_metrics()
+
+    assert result == {
+        "adapters": [{"name": "Test GPU", "driver_version": "42.1"}],
+        "utilization_percent": 87.5,
+        "dedicated_memory_used_bytes": 123456789,
+    }

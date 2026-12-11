@@ -53,13 +53,13 @@ def test_storage_requests_are_superadmin_only_and_bound_to_scanned_paths(client,
             "quarantine_items": [],
             "truncated": False,
             "partial": False,
-            "scan_approach": payload.get("scan_approach", "CURRENT"),
+            "scan_approach": payload.get("scan_approach", "OPTIMIZED"),
             "duration_ms": 42,
             "batch_index": 0,
             "batch_count": 1,
         }
         if action == "SCAN":
-            assert payload.get("scan_approach", "CURRENT") in {"CURRENT", "OPTIMIZED"}
+            assert payload.get("scan_approach") == "OPTIMIZED"
             if "path" in payload:
                 assert payload["path"] == allowed_path
             response["volumes"] = [{
@@ -76,7 +76,7 @@ def test_storage_requests_are_superadmin_only_and_bound_to_scanned_paths(client,
                 "quarantinable": True,
             }]
         elif action == "SCAN_FOLDER":
-            assert payload.get("scan_approach", "CURRENT") in {"CURRENT", "OPTIMIZED"}
+            assert payload.get("scan_approach") == "OPTIMIZED"
             expires_at = datetime.fromisoformat(payload["expires_at"])
             assert (expires_at - datetime.now(UTC)).total_seconds() > 3500
             assert payload["path"] in {allowed_path, "C:\\"}
@@ -155,7 +155,7 @@ def test_storage_requests_are_superadmin_only_and_bound_to_scanned_paths(client,
     selected_scan = client.post(
         f"/api/v1/devices/{device_id}/storage/scans",
         headers=headers,
-        json={"path": allowed_path, "scan_approach": "OPTIMIZED"},
+        json={"path": allowed_path},
     )
     assert selected_scan.status_code == 200, selected_scan.text
     assert selected_scan.json()["scan_id"]
@@ -179,7 +179,7 @@ def test_storage_requests_are_superadmin_only_and_bound_to_scanned_paths(client,
     folder_scan = client.post(
         f"/api/v1/devices/{device_id}/storage/scans/folder",
         headers=headers,
-        json={"scan_id": scan_id, "path": allowed_path, "scan_approach": "OPTIMIZED"},
+        json={"scan_id": scan_id, "path": allowed_path},
     )
     assert folder_scan.status_code == 200, folder_scan.text
     assert folder_scan.json()["scan_approach"] == "OPTIMIZED"

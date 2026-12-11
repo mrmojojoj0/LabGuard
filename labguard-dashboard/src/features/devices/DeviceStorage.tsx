@@ -8,7 +8,6 @@ import type {
   StorageEntry,
   StorageOperationResponse,
   StorageQuarantineItem,
-  StorageScanApproach,
 } from "../../lib/types";
 
 const chartColors = ["#4a83d4", "#20a078", "#c28b26", "#9b6bd3", "#d05b65", "#318ca5", "#d57939", "#66865b"];
@@ -45,7 +44,7 @@ function resultError(result: StorageOperationResponse) {
   const messages: Record<string, string> = {
     no_fixed_volumes: "No fixed storage volumes were found.",
     no_mounted_volumes: "No mounted storage volumes were found.",
-    path_not_allowed: "That path is outside the allowed storage scope or contains a link.",
+    path_not_allowed: "That path is outside a mounted volume, is a volume root, or contains a link.",
     path_not_found: "That path no longer exists. Run a new scan.",
     not_a_regular_file_or_directory: "Only regular files and folders can be quarantined.",
     path_type_changed: "The item's type changed since it was scanned. Scan it again before quarantining.",
@@ -59,8 +58,8 @@ function resultError(result: StorageOperationResponse) {
     quarantine_not_found: "The quarantined item is unavailable.",
     quarantine_purge_failed: "The item could not be permanently deleted.",
     quarantine_index_temp_cleanup_failed: "The quarantine index could not be safely updated.",
-    restore_target_exists: "A folder already exists at the original location. Nothing was restored.",
-    restore_failed: "Windows could not restore the quarantined folder.",
+    restore_target_exists: "An item already exists at the original location. Nothing was restored.",
+    restore_failed: "Windows could not restore the quarantined file or folder.",
     request_expired: "The request expired before the endpoint completed it.",
     storage_operation_failed: "The endpoint could not complete the storage operation.",
     storage_result_too_large: "The endpoint result exceeded the supported response size.",
@@ -120,12 +119,11 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
   const toast = useToast();
   const [activeVolume, setActiveVolume] = useState<string | null>(null);
   const [currentPath, setCurrentPath] = useState<string | null>(null);
-  const [scanApproach, setScanApproach] = useState<StorageScanApproach>("CURRENT");
   const [elapsedMs, setElapsedMs] = useState(0);
   const [scanResult, setScanResult] = useState<StorageOperationResponse | null>(null);
   const [quarantineItems, setQuarantineItems] = useState<StorageOperationResponse["quarantine_items"]>([]);
   const scan = useMutation({
-    mutationFn: () => devicesApi.scanStorage(deviceId, scanApproach),
+    mutationFn: () => devicesApi.scanStorage(deviceId),
     onSuccess: (result) => {
       if (result.status !== "COMPLETE") {
         toast(resultError(result), "error");
@@ -139,11 +137,10 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
     onError: (error: Error) => toast(`Storage scan failed. ${error.message}`, "error"),
   });
   const folderScan = useMutation({
-    mutationFn: ({ scanId, path, approach }: {
+    mutationFn: ({ scanId, path }: {
       scanId: string;
       path: string;
-      approach: StorageScanApproach;
-    }) => devicesApi.scanStorageFolder(deviceId, scanId, path, approach),
+    }) => devicesApi.scanStorageFolder(deviceId, scanId, path),
     onSuccess: (result, variables) => {
       if (result.status !== "COMPLETE") {
         toast(resultError(result), "error");
@@ -200,7 +197,7 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
       toast(`Restored ${result.original_path ?? "folder"}.`);
       refreshAfterStorageChange();
     },
-    onError: (error: Error) => toast(`Could not restore folder. ${error.message}`, "error"),
+    onError: (error: Error) => toast(`Could not restore file or folder. ${error.message}`, "error"),
   });
   const purge = useMutation({
     mutationFn: (quarantineIds: string[]) =>
@@ -281,25 +278,10 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
           <div>
             <PanelTitle>Storage explorer</PanelTitle>
             <p className="mt-1 max-w-3xl text-[12px] leading-relaxed text-[var(--color-muted)]">
-              Browse direct folders and files with aggregate folder sizes. Opening or refreshing a path checks its full contents and may take a while; inaccessible or linked paths can still make sizes partial. Quarantine is limited to items beneath user Desktop, Documents, Downloads, and per-profile Temp roots.
+              Browse and quarantine files or folders anywhere on mounted volumes that the agent account can access. Quarantine is recoverable until you permanently delete an item. Volume roots and linked paths cannot be quarantined; the volume overview is bounded, so open a folder to inspect its contents.
             </p>
           </div>
           <div className="flex flex-wrap items-end gap-2">
-            <label className="grid gap-1 text-[11px] text-[var(--color-muted)]" htmlFor="storage-scan-approach">
-              Scanning approach
-              <select
-                id="storage-scan-approach"
-                className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-[12px] text-[var(--color-foreground)]"
-                disabled={!isOnline || busy}
-                onChange={(event) => setScanApproach(
-                  event.target.value === "OPTIMIZED" ? "OPTIMIZED" : "CURRENT",
-                )}
-                value={scanApproach}
-              >
-                <option value="CURRENT">Current</option>
-                <option value="OPTIMIZED">Optimized</option>
-              </select>
-            </label>
             <Button disabled={!isOnline || busy} onClick={() => scan.mutate()}>
               <span className="inline-flex items-center gap-1.5">
                 {scan.isPending ? <RefreshCw size={14} className="animate-spin" /> : <HardDrive size={14} />}
@@ -314,7 +296,7 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
         {!isOnline && <p className="mt-3 text-[12px] text-amber-700">The device must be online to scan or manage quarantine.</p>}
         {isScanning && (
           <p role="status" className="mt-3 text-[12px] text-[var(--color-muted)]">
-            Scanning with the {scanApproach === "CURRENT" ? "current" : "optimized"} approach · {(elapsedMs / 1000).toFixed(1)} s elapsed…
+            Scanning with the optimized scanner · {(elapsedMs / 1000).toFixed(1)} s elapsed…
           </p>
         )}
         {(scan.data?.status === "FAILED" || scan.error) && (
@@ -364,7 +346,6 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
                       folderScan.mutate({
                         scanId: scanResult.scan_id,
                         path: item.root,
-                        approach: scanApproach,
                       });
                     }
                   }}
@@ -409,7 +390,6 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
                   onClick={() => currentPath && scanResult.scan_id && folderScan.mutate({
                     scanId: scanResult.scan_id,
                     path: currentPath,
-                    approach: scanApproach,
                   })}
                 >
                   <span className="inline-flex items-center gap-1.5">
@@ -423,7 +403,18 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
             <div className="mt-4 grid gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
               <div className="rounded-lg border border-[var(--color-border)] p-3">
                 <p className="mb-3 text-[11px] font-semibold uppercase tracking-wide text-[var(--color-muted)]">Folder size map</p>
-                <PieChart entries={children.filter((entry) => entry.kind === "DIRECTORY")} />
+                {isScanning ? (
+                  <div
+                    role="status"
+                    aria-label="Scanning folder sizes"
+                    className="flex h-40 w-full flex-col items-center justify-center gap-2 text-[var(--color-muted)]"
+                  >
+                    <RefreshCw size={84} className="animate-spin text-[var(--color-primary)]" />
+                    <span className="text-[11px]">Calculating folder sizes…</span>
+                  </div>
+                ) : (
+                  <PieChart entries={children.filter((entry) => entry.kind === "DIRECTORY")} />
+                )}
               </div>
               <div className="min-w-0 overflow-x-auto rounded-lg border border-[var(--color-border)]">
                 <table className="w-full min-w-[600px] text-left text-[12px]">
@@ -443,7 +434,6 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
                                   folderScan.mutate({
                                     scanId: scanResult.scan_id,
                                     path: entry.path,
-                                    approach: scanApproach,
                                   });
                                 }
                               }}

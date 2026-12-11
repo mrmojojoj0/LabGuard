@@ -98,6 +98,14 @@ export interface TelemetryPartition {
   free_bytes: number;
   utilization_percent: number;
 }
+export interface TelemetryGPU {
+  utilization_percent: number | null;
+  dedicated_memory_used_bytes: number | null;
+  adapters: Array<{
+    name: string;
+    driver_version: string | null;
+  }>;
+}
 export interface StorageVolume {
   root: string;
   total_bytes: number | null;
@@ -126,7 +134,6 @@ export interface StoragePurgeResult {
   status: "PURGED" | "FAILED";
   result_code: string | null;
 }
-export type StorageScanApproach = "CURRENT" | "OPTIMIZED";
 export type StorageOperation = "SCAN" | "SCAN_FOLDER" | "QUARANTINE" | "LIST_QUARANTINE" | "RESTORE" | "PURGE";
 export interface StorageOperationResponse {
   request_id: string;
@@ -146,7 +153,7 @@ export interface StorageOperationResponse {
   quarantined_at: string | null;
   truncated: boolean;
   partial: boolean;
-  scan_approach: StorageScanApproach;
+  scan_approach: "CURRENT" | "OPTIMIZED";
   duration_ms: number | null;
   batch_index: number;
   batch_count: number;
@@ -268,6 +275,7 @@ export interface TelemetrySnapshot {
     available_bytes: number;
     utilization_percent: number;
   };
+  gpu?: TelemetryGPU;
   storage_partitions: TelemetryPartition[];
   operating_system: {
     edition: string | null;

@@ -436,6 +436,19 @@ class TelemetryMemory(BaseModel):
         return self
 
 
+class TelemetryGPUAdapter(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: StrictStr = Field(min_length=1, max_length=256)
+    driver_version: StrictStr | None = Field(default=None, max_length=128)
+
+
+class TelemetryGPU(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    utilization_percent: FiniteFloat | None = Field(default=None, ge=0, le=100)
+    dedicated_memory_used_bytes: StrictInt | None = Field(default=None, ge=0, le=2**53)
+    adapters: list[TelemetryGPUAdapter] = Field(default_factory=list, max_length=16)
+
+
 class TelemetryPartition(BaseModel):
     model_config = ConfigDict(extra="forbid")
     device: str = Field(max_length=256)
@@ -541,14 +554,16 @@ class StorageQuarantineCreateIn(BaseModel):
 class StorageScanCreateIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     path: StrictStr | None = Field(default=None, min_length=1, max_length=1024)
-    scan_approach: Literal["CURRENT", "OPTIMIZED"] = "CURRENT"
+    # Accepted from stale dashboards during rollout; the server always selects OPTIMIZED.
+    scan_approach: Literal["CURRENT", "OPTIMIZED"] | None = None
 
 
 class StorageFolderScanCreateIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     scan_id: UUID
     path: StrictStr = Field(min_length=1, max_length=1024)
-    scan_approach: Literal["CURRENT", "OPTIMIZED"] = "CURRENT"
+    # Accepted from stale dashboards during rollout; the server always selects OPTIMIZED.
+    scan_approach: Literal["CURRENT", "OPTIMIZED"] | None = None
 
 
 class StorageRestoreIn(BaseModel):
@@ -615,7 +630,7 @@ class StorageOperationResultIn(BaseModel):
     quarantined_at: datetime | None = None
     truncated: StrictBool = False
     partial: StrictBool = False
-    scan_approach: Literal["CURRENT", "OPTIMIZED"] = "CURRENT"
+    scan_approach: Literal["CURRENT", "OPTIMIZED"] = "OPTIMIZED"
     duration_ms: StrictInt | None = Field(default=None, ge=0)
     batch_index: StrictInt = Field(default=0, ge=0, le=999)
     batch_count: StrictInt = Field(default=1, ge=1, le=1000)
@@ -846,6 +861,7 @@ class TelemetrySnapshotIn(BaseModel):
     collected_at: datetime
     cpu: TelemetryCPU
     memory: TelemetryMemory
+    gpu: TelemetryGPU = Field(default_factory=TelemetryGPU)
     storage_partitions: list[TelemetryPartition] = Field(max_length=64)
     operating_system: TelemetryOperatingSystem
     boot_time: datetime

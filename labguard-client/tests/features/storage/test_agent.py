@@ -20,7 +20,7 @@ def test_storage_scan_results_are_sent_in_bounded_protocol_batches(monkeypatch):
         "kind": "DIRECTORY",
         "quarantinable": True,
     } for index in range(45)]
-    monkeypatch.setattr("labguard_client.agent.scan_storage", lambda: {
+    monkeypatch.setattr("labguard_client.agent.scan_storage_optimized", lambda: {
         "collected_at": datetime.now(UTC).isoformat(),
         "volumes": [{"root": "C:\\", "total_bytes": 1000, "used_bytes": 500, "free_bytes": 500}],
         "entries": entries,
@@ -57,7 +57,7 @@ def test_folder_scan_request_scans_only_the_requested_folder(monkeypatch):
     identity = DeviceIdentity.ephemeral()
     agent = AgentClient("http://localhost", identity, allow_insecure_dev=True)
     scanned_paths = []
-    monkeypatch.setattr("labguard_client.agent.scan_storage", lambda path: (
+    monkeypatch.setattr("labguard_client.agent.scan_storage_optimized", lambda path: (
         scanned_paths.append(path) or {
             "collected_at": datetime.now(UTC).isoformat(),
             "volumes": [],
@@ -91,7 +91,7 @@ def test_selected_path_scan_passes_path_to_client_scanner(monkeypatch):
     identity = DeviceIdentity.ephemeral()
     agent = AgentClient("http://localhost", identity, allow_insecure_dev=True)
     scanned_paths = []
-    monkeypatch.setattr("labguard_client.agent.scan_storage", lambda path: (
+    monkeypatch.setattr("labguard_client.agent.scan_storage_optimized", lambda path: (
         scanned_paths.append(path) or {
             "collected_at": datetime.now(UTC).isoformat(),
             "volumes": [],
@@ -120,7 +120,7 @@ def test_selected_path_scan_passes_path_to_client_scanner(monkeypatch):
     assert sent[0][1]["action"] == "SCAN"
 
 
-def test_optimized_approach_dispatches_to_optimized_scanner_and_reports_duration(monkeypatch):
+def test_storage_scans_use_optimized_scanner_and_report_duration(monkeypatch):
     identity = DeviceIdentity.ephemeral()
     agent = AgentClient("http://localhost", identity, allow_insecure_dev=True)
     scanned_paths = []
@@ -145,7 +145,7 @@ def test_optimized_approach_dispatches_to_optimized_scanner_and_reports_duration
         "action": "SCAN",
         "expires_at": (datetime.now(UTC) + timedelta(minutes=60)).isoformat(),
         "path": selected_path,
-        "scan_approach": "OPTIMIZED",
+        "scan_approach": "CURRENT",
     }
 
     asyncio.run(agent._run_storage_request(payload, object(), {}, asyncio.Lock()))

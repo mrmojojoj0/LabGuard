@@ -34,7 +34,7 @@ const scanResult = {
   action: "SCAN" as const,
   status: "COMPLETE" as const,
   result_code: null,
-  scan_approach: "CURRENT" as const,
+  scan_approach: "OPTIMIZED" as const,
   duration_ms: 0,
   collected_at: "2026-01-01T00:00:00Z",
   volumes: [{ root: "C:\\", total_bytes: 1000, used_bytes: 700, free_bytes: 300 }],
@@ -112,21 +112,27 @@ describe("device storage explorer", () => {
       kind: "FILE" as const,
       quarantinable: false,
     };
+    let completeFolderScan: (result: StorageOperationResponse) => void = () => {};
     mocks.scanStorage.mockResolvedValue(rootScanResult);
     mocks.scanStorageFolder
-      .mockResolvedValueOnce(folderResult("scan-2", [users, alice, note]))
+      .mockReturnValueOnce(new Promise<StorageOperationResponse>((resolve) => {
+        completeFolderScan = resolve;
+      }))
       .mockResolvedValueOnce(folderResult("scan-3", [users, alice, note]));
     renderStorage();
 
     await user.click(screen.getByRole("button", { name: "Scan mounted volumes" }));
     await user.click(await screen.findByRole("button", { name: "Users" }));
+    expect(await screen.findByRole("status", { name: "Scanning folder sizes" })).toBeTruthy();
+    expect(screen.queryByRole("img", { name: /Folder size chart/ })).toBeNull();
+    completeFolderScan(folderResult("scan-2", [users, alice, note]));
     expect(await screen.findByText("readme.txt")).toBeTruthy();
     expect(screen.getByText("24 B")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Scan folder/ })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Refresh current folder" }));
     await waitFor(() => expect(mocks.scanStorageFolder).toHaveBeenLastCalledWith(
-      "device-1", "scan-2", "C:\\Users", "CURRENT",
+      "device-1", "scan-2", "C:\\Users",
     ));
   });
 
@@ -160,7 +166,7 @@ describe("device storage explorer", () => {
 
     expect(await screen.findByRole("button", { name: "Data" })).toBeTruthy();
     expect(mocks.scanStorageFolder).toHaveBeenCalledWith(
-      "device-1", "scan-1", "D:\\", "CURRENT",
+      "device-1", "scan-1", "D:\\",
     );
     expect(screen.getAllByText("750 B").length).toBeGreaterThan(0);
   });
@@ -185,29 +191,23 @@ describe("device storage explorer", () => {
     };
     mocks.scanStorage.mockResolvedValue({
       ...scanResult,
-      scan_approach: "OPTIMIZED",
       duration_ms: 1234,
       volumes: [...scanResult.volumes, mountedVolume],
       entries: rootScanResult.entries,
     });
     mocks.scanStorageFolder.mockResolvedValue({
       ...folderResult("scan-2", [dataFolder]),
-      scan_approach: "OPTIMIZED",
       duration_ms: 1234,
     });
     renderStorage();
 
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "Scanning approach" }),
-      "OPTIMIZED",
-    );
     await user.click(screen.getByRole("button", { name: "Scan mounted volumes" }));
     await user.click(await screen.findByRole("button", { name: "Select volume D:\\" }));
 
     expect(await screen.findByRole("button", { name: "Data" })).toBeTruthy();
-    expect(mocks.scanStorage).toHaveBeenCalledWith("device-1", "OPTIMIZED");
+    expect(mocks.scanStorage).toHaveBeenCalledWith("device-1");
     expect(mocks.scanStorageFolder).toHaveBeenCalledWith(
-      "device-1", "scan-1", "D:\\", "OPTIMIZED",
+      "device-1", "scan-1", "D:\\",
     );
     expect(screen.queryByRole("textbox", { name: "Scan selected local drive or folder" })).toBeNull();
     expect(screen.getByText(/Unavailable free · Unavailable used/)).toBeTruthy();

@@ -466,9 +466,7 @@ async def scan_device_storage(device_id: UUID, request: Request,
                               body: StorageScanCreateIn | None = None,
                               admin=Depends(require_role("SUPER_ADMIN", csrf=True)),
                               db: Session = Depends(get_db)):
-    scan_options = {}
-    if body is not None and body.scan_approach != "CURRENT":
-        scan_options["scan_approach"] = body.scan_approach
+    scan_options = {"scan_approach": "OPTIMIZED"}
     if body is not None and body.path is not None:
         scan_options["path"] = body.path
     return await _request_storage_operation(
@@ -496,9 +494,8 @@ async def scan_device_storage_folder(device_id: UUID, body: StorageFolderScanCre
     payload = {
         "path": body.path,
         "scan_id": str(body.scan_id),
+        "scan_approach": "OPTIMIZED",
     }
-    if body.scan_approach != "CURRENT":
-        payload["scan_approach"] = body.scan_approach
     return await _request_storage_operation(
         device_id, request, admin, db, "SCAN_FOLDER", payload)
 
@@ -519,7 +516,7 @@ async def quarantine_device_entry(device_id: UUID, body: StorageQuarantineCreate
     if entry is None or not entry["quarantinable"]:
         raise HTTPException(status_code=403, detail={
             "code": "storage_path_not_allowed",
-            "message": "Only files or folders under approved user-data or temporary roots can be quarantined"})
+            "message": "Only files or folders beneath mounted volumes can be quarantined"})
     return await _request_storage_operation(
         device_id, request, admin, db, "QUARANTINE", {
             "path": entry["path"],
