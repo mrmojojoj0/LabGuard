@@ -148,16 +148,18 @@ def _is_quarantinable(path: Path, allowed_roots: list[Path]) -> bool:
     return False
 
 
-def _scan_volume(root: Path, allowed_roots: list[Path], deadline: float,
-                 entry_budget: list[int], scan_root: Path | None = None,
-                 include_files: bool = False, base_depth: int = 0) -> tuple[list[dict], bool]:
+def _scan_volume(root: Path, allowed_roots: list[Path], deadline: float | None,
+                 entry_budget: list[int] | None, scan_root: Path | None = None,
+                 include_files: bool = False, base_depth: int = 0,
+                 max_depth: int | None = MAX_SCAN_DEPTH) -> tuple[list[dict], bool]:
     entries: list[dict] = []
     partial = False
     scan_root = scan_root or root
 
     def visit(path: Path, depth: int) -> int:
         nonlocal partial
-        if time.monotonic() >= deadline or depth > MAX_SCAN_DEPTH:
+        if ((deadline is not None and time.monotonic() >= deadline)
+                or (max_depth is not None and depth > max_depth)):
             partial = True
             return 0
         direct_bytes = 0
@@ -166,7 +168,7 @@ def _scan_volume(root: Path, allowed_roots: list[Path], deadline: float,
         try:
             with os.scandir(path) as children:
                 for child in children:
-                    if time.monotonic() >= deadline:
+                    if deadline is not None and time.monotonic() >= deadline:
                         partial = True
                         break
                     if child.name == QUARANTINE_DIRECTORY:
@@ -176,27 +178,31 @@ def _scan_volume(root: Path, allowed_roots: list[Path], deadline: float,
                         continue
                     try:
                         if child.is_dir(follow_symlinks=False):
-                            if entry_budget[0] <= 0 or depth >= MAX_SCAN_DEPTH:
+                            if ((entry_budget is not None and entry_budget[0] <= 0)
+                                    or (max_depth is not None and depth >= max_depth)):
                                 partial = True
                                 continue
-                            entry_budget[0] -= 1
+                            if entry_budget is not None:
+                                entry_budget[0] -= 1
                             child_dirs.append(Path(child.path))
                         else:
                             size_bytes = max(0, child.stat(follow_symlinks=False).st_size)
                             direct_bytes += size_bytes
                             if include_files and path == scan_root:
-                                if entry_budget[0] <= 0 or depth >= MAX_SCAN_DEPTH:
+                                if ((entry_budget is not None and entry_budget[0] <= 0)
+                                        or (max_depth is not None and depth >= max_depth)):
                                     partial = True
                                     continue
-                                entry_budget[0] -= 1
+                                if entry_budget is not None:
+                                    entry_budget[0] -= 1
                                 child_files.append((Path(child.path), size_bytes))
                     except OSError:
                         partial = True
         except OSError:
             partial = True
-        if time.monotonic() >= deadline:
+        if deadline is not None and time.monotonic() >= deadline:
             partial = True
-        if entry_budget[0] <= 0:
+        if entry_budget is not None and entry_budget[0] <= 0:
             partial = True
         child_dirs.sort(key=lambda child_path: (
             not any(child_path == allowed or _is_within(allowed, child_path)
@@ -273,8 +279,8 @@ def scan_storage(path: str | None = None) -> dict:
     if not roots:
         raise StorageOperationError("no_fixed_volumes")
     allowed_roots = _allowed_user_roots(roots)
-    deadline = time.monotonic() + MAX_SCAN_SECONDS
-    entry_budget = [MAX_SCAN_ENTRIES]
+    deadline = time.monotonic() + MAX_SCAN_SECONDS if path is None else None
+    entry_budget = [MAX_SCAN_ENTRIES] if path is None else None
     volumes: list[dict] = []
     entries: list[dict] = []
     partial = False
@@ -290,10 +296,10 @@ def scan_storage(path: str | None = None) -> dict:
             })
         except (OSError, psutil.Error):
             partial = True
-        entry_budget[0] -= 1
         folder_entries, folder_partial = _scan_volume(
             volume_root, allowed_roots, deadline, entry_budget,
-            scan_root=scan_root, include_files=True, base_depth=1)
+            scan_root=scan_root, include_files=True, base_depth=1,
+            max_depth=None)
         entries.extend(folder_entries)
         partial = partial or folder_partial
         entries.sort(key=lambda item: (
@@ -306,7 +312,10 @@ def scan_storage(path: str | None = None) -> dict:
             "collected_at": datetime.now(UTC).isoformat(),
             "volumes": volumes,
             "entries": entries,
-            "truncated": entry_budget[0] <= 0 or time.monotonic() >= deadline,
+            "truncated": (
+                entry_budget is not None and entry_budget[0] <= 0
+                or deadline is not None and time.monotonic() >= deadline
+            ),
             "partial": partial,
         }
 
@@ -326,7 +335,7 @@ def scan_storage(path: str | None = None) -> dict:
             root, allowed_roots, deadline, entry_budget, include_files=True)
         entries.extend(volume_entries)
         partial = partial or volume_partial
-        if time.monotonic() >= deadline or entry_budget[0] <= 0:
+        if (time.monotonic() >= deadline or entry_budget[0] <= 0):
             partial = True
             break
     entries.sort(key=lambda item: (

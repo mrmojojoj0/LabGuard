@@ -134,7 +134,7 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
       }
       setScanResult((current) => ({
         ...result,
-        action: "SCAN",
+        action: "SCAN_FOLDER",
         volumes: current?.volumes ?? result.volumes,
         entries: [
           ...(current?.entries ?? []).filter((entry) =>
@@ -250,7 +250,7 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
           <div>
             <PanelTitle>Storage explorer</PanelTitle>
             <p className="mt-1 max-w-3xl text-[12px] leading-relaxed text-[var(--color-muted)]">
-              Browse direct folders and files with bounded aggregate folder sizes. Open a folder to inspect its immediate contents; refresh the current path to rescan it. Quarantine is limited to items beneath user Desktop, Documents, Downloads, and per-profile Temp roots.
+              Browse direct folders and files with aggregate folder sizes. Opening or refreshing a path checks its full contents and may take a while; inaccessible or linked paths can still make sizes partial. Quarantine is limited to items beneath user Desktop, Documents, Downloads, and per-profile Temp roots.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -278,7 +278,9 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
         )}
         {scanResult?.partial && (
           <p role="status" className="mt-3 rounded border border-amber-500/40 bg-amber-500/5 p-2 text-[12px] text-amber-700">
-            Some paths were inaccessible or exceeded scan limits. Displayed sizes may be incomplete.
+            {scanResult.action === "SCAN"
+              ? "The volume overview hit scan limits or skipped inaccessible/linked paths. Displayed sizes may be incomplete."
+              : "Some paths were inaccessible or linked and were skipped. Displayed sizes may be incomplete."}
           </p>
         )}
         {scanResult?.truncated && (
@@ -303,7 +305,15 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
                   type="button"
                   key={item.root}
                   aria-pressed={activeVolume === item.root}
-                  onClick={() => { setActiveVolume(item.root); setCurrentPath(item.root); }}
+                  aria-label={`Select volume ${item.root}`}
+                  disabled={!isOnline || busy}
+                  onClick={() => {
+                    setActiveVolume(item.root);
+                    setCurrentPath(item.root);
+                    if (scanResult.scan_id) {
+                      folderScan.mutate({ scanId: scanResult.scan_id, path: item.root });
+                    }
+                  }}
                   className={`rounded-lg border p-3 text-left ${activeVolume === item.root ? "border-[var(--color-primary)] bg-[var(--color-primary-soft)]" : "border-[var(--color-border)] hover:bg-[var(--color-surface-subtle)]"}`}
                 >
                   <strong className="block truncate text-[12px] text-[var(--color-foreground)]">{item.root}</strong>

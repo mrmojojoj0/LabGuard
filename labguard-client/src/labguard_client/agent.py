@@ -2719,7 +2719,11 @@ class AgentClient:
         try:
             request_id = str(UUID(payload["request_id"]))
             expires = datetime.fromisoformat(payload["expires_at"].replace("Z", "+00:00"))
-            maximum_expiry = timedelta(minutes=11 if action == "PURGE" else 3)
+            maximum_expiry = (
+                timedelta(minutes=11) if action == "PURGE"
+                else timedelta(hours=1, minutes=1) if action == "SCAN_FOLDER"
+                else timedelta(minutes=3)
+            )
             if (expires.tzinfo is None
                     or expires.astimezone(UTC) > datetime.now(UTC) + maximum_expiry):
                 raise ValueError("invalid expiry")
@@ -2840,6 +2844,13 @@ class AgentClient:
                 chunks = [[]]
 
         batch_count = len(chunks)
+        if batch_count > 1000 and item_key is not None:
+            logger.error("Storage result exceeds the maximum number of protocol batches")
+            result["status"] = "FAILED"
+            result["result_code"] = "storage_result_too_large"
+            result[item_key] = []
+            chunks = [[]]
+            batch_count = 1
         for batch_index, chunk in enumerate(chunks):
             batch_payload = {
                 **result,

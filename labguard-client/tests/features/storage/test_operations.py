@@ -64,6 +64,20 @@ def test_folder_scan_lists_only_immediate_contents_and_aggregate_sizes(storage_t
     assert result["partial"] is False
 
 
+def test_folder_scan_is_not_limited_by_volume_scan_bounds(storage_tree, monkeypatch):
+    _volume, downloads, _first, _other = storage_tree
+    monkeypatch.setattr(operations, "MAX_SCAN_DEPTH", 1)
+    monkeypatch.setattr(operations, "MAX_SCAN_ENTRIES", 1)
+    monkeypatch.setattr(operations, "MAX_SCAN_SECONDS", 0)
+
+    result = operations.scan_storage(str(downloads))
+    entries = {item["path"]: item for item in result["entries"]}
+
+    assert entries[str(downloads / "large")]["size_bytes"] == 123
+    assert result["partial"] is False
+    assert result["truncated"] is False
+
+
 def test_scan_does_not_follow_symlinked_directories(storage_tree, tmp_path):
     volume, _downloads, _first, _other = storage_tree
     outside = tmp_path / "outside"

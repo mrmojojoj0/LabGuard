@@ -142,7 +142,7 @@ CPU and disk values are measured as changes across samples; progress-bar movemen
 
 ## Storage explorer
 
-The SUPER_ADMIN storage explorer reports only the immediate files and folders of the current path. Folder sizes are aggregate byte totals from a bounded walk of their contents; when item or time limits are reached, totals can be partial. Opening a folder scans that path, and the Refresh button repeats the scan for the current path. The endpoint does not return descendant file names until their parent folder is opened.
+The SUPER_ADMIN storage explorer reports only the immediate files and folders of the current path. The fixed-volume overview is bounded; opening or refreshing a folder exhaustively walks its contents to calculate aggregate sizes, without scan depth, item, or elapsed-time limits. It can take a long time, and inaccessible paths or links can still make sizes partial. Folder refresh requests have a one-hour response timeout. The endpoint does not return descendant file names until their parent folder is opened.
 
 ## Temporary RDP access
 

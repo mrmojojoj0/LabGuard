@@ -128,6 +128,41 @@ describe("device storage explorer", () => {
     ));
   });
 
+  it("selects and scans another detected fixed volume", async () => {
+    const user = userEvent.setup();
+    const secondVolume = {
+      root: "D:\\",
+      total_bytes: 2000,
+      used_bytes: 1200,
+      free_bytes: 800,
+    };
+    const dataFolder: StorageEntry = {
+      path: "D:\\Data",
+      parent_path: "D:\\",
+      volume_root: "D:\\",
+      name: "Data",
+      size_bytes: 750,
+      depth: 1,
+      kind: "DIRECTORY",
+      quarantinable: false,
+    };
+    mocks.scanStorage.mockResolvedValue({
+      ...rootScanResult,
+      volumes: [...rootScanResult.volumes, secondVolume],
+    });
+    mocks.scanStorageFolder.mockResolvedValue(folderResult("scan-2", [dataFolder]));
+    renderStorage();
+
+    await user.click(screen.getByRole("button", { name: "Scan fixed volumes" }));
+    await user.click(screen.getByRole("button", { name: "Select volume D:\\" }));
+
+    expect(await screen.findByRole("button", { name: "Data" })).toBeTruthy();
+    expect(mocks.scanStorageFolder).toHaveBeenCalledWith(
+      "device-1", "scan-1", "D:\\",
+    );
+    expect(screen.getAllByText("750 B").length).toBeGreaterThan(0);
+  });
+
   it("opens folders, lists immediate files, and offers quarantine for an eligible file", async () => {
     const user = userEvent.setup();
     const users = scanResult.entries[0];

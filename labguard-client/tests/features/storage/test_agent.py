@@ -76,7 +76,7 @@ def test_folder_scan_request_scans_only_the_requested_folder(monkeypatch):
     payload = {
         "request_id": str(uuid4()),
         "action": "SCAN_FOLDER",
-        "expires_at": (datetime.now(UTC) + timedelta(seconds=60)).isoformat(),
+        "expires_at": (datetime.now(UTC) + timedelta(minutes=60)).isoformat(),
         "path": folder_path,
     }
 

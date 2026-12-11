@@ -326,6 +326,9 @@ def _storage_path_is_same_or_child(path: str, root: str) -> bool:
         normalized_root + "\\")
 
 
+STORAGE_FOLDER_SCAN_TIMEOUT_SECONDS = 60 * 60
+
+
 async def _request_storage_operation(
         device_id: UUID, request: Request, admin, db: Session,
         action: str, extra_payload: dict | None = None) -> dict:
@@ -355,7 +358,11 @@ async def _request_storage_operation(
             "message": "Too many storage requests are currently in progress"})
 
     request_id = uuid4()
-    request_timeout = 600 if action == "PURGE" else 100
+    request_timeout = (
+        600 if action == "PURGE"
+        else STORAGE_FOLDER_SCAN_TIMEOUT_SECONDS if action == "SCAN_FOLDER"
+        else 100
+    )
     expires_at = now_utc() + timedelta(seconds=request_timeout + 20)
     future = asyncio.get_running_loop().create_future()
     request.app.state.storage_requests[str(request_id)] = {

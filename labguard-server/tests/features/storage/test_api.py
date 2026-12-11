@@ -68,6 +68,8 @@ def test_storage_requests_are_superadmin_only_and_bound_to_scanned_paths(client,
                 "quarantinable": True,
             }]
         elif action == "SCAN_FOLDER":
+            expires_at = datetime.fromisoformat(payload["expires_at"])
+            assert (expires_at - datetime.now(UTC)).total_seconds() > 3500
             assert payload["path"] in {allowed_path, "C:\\"}
             response["entries"] = [
                 {
