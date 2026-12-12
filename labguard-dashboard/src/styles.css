@@ -45,6 +45,7 @@
   --color-danger-soft: #43262b;
 }
 
+
 @keyframes spin {
   to {
     transform: rotate(360deg);
