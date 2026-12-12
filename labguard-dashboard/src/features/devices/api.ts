@@ -66,10 +66,10 @@ export const devicesApi = {
     apiBlob(`/screenshots/${captureId}/image`),
   deleteScreenshot: (captureId: string) =>
     api<void>(`/screenshots/${captureId}`, { method: "DELETE" }),
-  startScreenStream: (deviceId: string) =>
-    api<{ stream_id: string; target_fps: number; recorded: false }>(
+  startScreenStream: (deviceId: string, settings: { resolution: "720p" | "1080p"; quality: number }) =>
+    api<{ stream_id: string; target_fps: number; recorded: false; resolution: "720p" | "1080p"; quality: number }>(
       `/devices/${deviceId}/screen-stream`,
-      { method: "POST", body: "{}" },
+      { method: "POST", body: JSON.stringify(settings) },
     ),
   screenStreamUrl: (deviceId: string, streamId: string) =>
     `${apiBaseUrl}/api/v1/devices/${encodeURIComponent(deviceId)}/screen-stream/${encodeURIComponent(streamId)}`,

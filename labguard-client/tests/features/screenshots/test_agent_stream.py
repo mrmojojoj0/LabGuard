@@ -14,8 +14,9 @@ def test_agent_queues_valid_screen_stream_start_and_stop_commands():
             "operation": "start",
             "stream_id": "d4e0cae3-7d47-42f0-a350-c84a7c56d89a",
             "target_fps": 24,
-            "width": 1280,
-            "height": 720,
+            "width": 1920,
+            "height": 1080,
+            "quality": 65,
         },
         {
             "operation": "stop",
@@ -65,6 +66,10 @@ def test_stream_capture_helper_emits_a_bounded_jpeg_frame(monkeypatch):
 
     from labguard_client.features.screenshots import helper
 
+    test_image = Image.effect_noise((640, 480), 80).convert("RGB")
+    previous_frame = io.BytesIO()
+    test_image.save(previous_frame, "JPEG", quality=55)
+
     class FakeBuffer:
         def __init__(self):
             self.data = io.BytesIO()
@@ -81,13 +86,57 @@ def test_stream_capture_helper_emits_a_bounded_jpeg_frame(monkeypatch):
         def __init__(self):
             self.buffer = buffer
 
-    monkeypatch.setattr(ImageGrab, "grab", lambda **_kwargs: Image.new("RGB", (640, 480), "black"))
+    monkeypatch.setattr(ImageGrab, "grab", lambda **_kwargs: test_image.copy())
     monkeypatch.setattr(sys, "stdout", FakeStdout())
 
-    assert helper._stream_frames() == 0
+    assert helper._stream_frames(1280, 720, 40) == 0
     packet = buffer.data.getvalue()
     frame_size = int.from_bytes(packet[:4], "big")
     frame = packet[4:]
     assert frame_size == len(frame)
     assert frame.startswith(b"\xff\xd8\xff")
     assert frame.endswith(b"\xff\xd9")
+    assert len(frame) < len(previous_frame.getvalue())
+
+
+def test_stream_capture_helper_uses_selected_resolution_and_quality(monkeypatch):
+    import io
+    import sys
+
+    from PIL import Image, ImageGrab
+
+    from labguard_client.features.screenshots import helper
+
+    image = Image.new("RGB", (640, 480), "black")
+    thumbnail_sizes = []
+    jpeg_qualities = []
+    original_thumbnail = Image.Image.thumbnail
+    original_save = Image.Image.save
+
+    def track_thumbnail(instance, size, *args, **kwargs):
+        thumbnail_sizes.append(size)
+        return original_thumbnail(instance, size, *args, **kwargs)
+
+    def track_save(instance, fp, format=None, **params):
+        if format == "JPEG":
+            jpeg_qualities.append(params["quality"])
+        return original_save(instance, fp, format=format, **params)
+
+    class FakeBuffer:
+        def write(self, content):
+            return len(content)
+
+        def flush(self):
+            raise BrokenPipeError
+
+    class FakeStdout:
+        buffer = FakeBuffer()
+
+    monkeypatch.setattr(ImageGrab, "grab", lambda **_kwargs: image.copy())
+    monkeypatch.setattr(Image.Image, "thumbnail", track_thumbnail)
+    monkeypatch.setattr(Image.Image, "save", track_save)
+    monkeypatch.setattr(sys, "stdout", FakeStdout())
+
+    assert helper._stream_frames(1920, 1080, 65) == 0
+    assert thumbnail_sizes[0] == (1920, 1080)
+    assert jpeg_qualities[0] == 65

@@ -10,9 +10,12 @@ from uuid import UUID
 
 MAX_STREAM_FRAME_BYTES = 512 * 1024
 STREAM_FPS = 24
+STREAM_FALLBACK_QUALITY_REDUCTION = 10
 
 
-def _stream_frames() -> int:
+def _stream_frames(width: int, height: int, quality: int) -> int:
+    if (width, height) not in {(1280, 720), (1920, 1080)} or not 20 <= quality <= 80:
+        return 2
     previous_stderr = sys.stderr
     sys.stderr = open(os.devnull, "w", encoding="utf-8")
     try:
@@ -25,14 +28,18 @@ def _stream_frames() -> int:
         next_frame_at = time.perf_counter()
         while True:
             image = ImageGrab.grab(all_screens=True)
-            image.thumbnail((1280, 720), Image.Resampling.LANCZOS)
+            image.thumbnail((width, height), Image.Resampling.LANCZOS)
             output = io.BytesIO()
-            image.convert("RGB").save(output, "JPEG", quality=55)
+            image.convert("RGB").save(output, "JPEG", quality=quality)
             content = output.getvalue()
             if len(content) > MAX_STREAM_FRAME_BYTES:
                 image.thumbnail((960, 540), Image.Resampling.LANCZOS)
                 output = io.BytesIO()
-                image.convert("RGB").save(output, "JPEG", quality=40)
+                image.convert("RGB").save(
+                    output,
+                    "JPEG",
+                    quality=max(10, quality - STREAM_FALLBACK_QUALITY_REDUCTION),
+                )
                 content = output.getvalue()
             if len(content) > MAX_STREAM_FRAME_BYTES:
                 return 14
@@ -55,8 +62,12 @@ def _stream_frames() -> int:
 
 
 def main() -> int:
-    if len(sys.argv) == 2 and sys.argv[1] == "--stream":
-        return _stream_frames()
+    if len(sys.argv) == 5 and sys.argv[1] == "--stream":
+        try:
+            width, height, quality = map(int, sys.argv[2:])
+        except ValueError:
+            return 2
+        return _stream_frames(width, height, quality)
     if len(sys.argv) != 2:
         return 2
     try:

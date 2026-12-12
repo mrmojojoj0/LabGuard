@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { DeviceScreenshotPanel } from "./ScreenshotMonitoringPage";
@@ -71,10 +71,17 @@ describe("device live screen preview", () => {
       </QueryClientProvider>,
     );
 
+    await user.selectOptions(screen.getByLabelText("Resolution"), "1080p");
+    fireEvent.change(screen.getByRole("slider", { name: "JPEG quality" }), {
+      target: { value: "65" },
+    });
     await user.click(screen.getByRole("button", { name: "Start live preview" }));
 
     expect(await screen.findByRole("img", { name: "Live client screen preview" })).toBeTruthy();
-    expect(mocks.startScreenStream).toHaveBeenCalledTimes(1);
+    expect(mocks.startScreenStream).toHaveBeenCalledWith("device-1", {
+      resolution: "1080p",
+      quality: 65,
+    });
     expect(mocks.screenStreamUrl).toHaveBeenCalledWith("device-1", "stream-1");
 
     await user.click(screen.getByRole("button", { name: "Stop preview" }));

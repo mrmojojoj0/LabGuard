@@ -652,14 +652,17 @@ class AgentClient:
                 operation = payload.get("operation")
                 valid = False
                 if operation == "start" and set(payload) == {
-                    "operation", "stream_id", "target_fps", "width", "height",
+                    "operation", "stream_id", "target_fps", "width", "height", "quality",
                 }:
                     try:
                         UUID(payload["stream_id"])
                         valid = (
                             payload["target_fps"] == 24
-                            and payload["width"] == 1280
-                            and payload["height"] == 720
+                            and (payload["width"], payload["height"]) in {
+                                (1280, 720), (1920, 1080),
+                            }
+                            and type(payload["quality"]) is int
+                            and 20 <= payload["quality"] <= 80
                         )
                     except (TypeError, ValueError):
                         valid = False
@@ -1062,7 +1065,12 @@ class AgentClient:
         async def run_screen_stream(payload: dict):
             capture = None
             capture_task = asyncio.create_task(
-                asyncio.to_thread(start_screen_stream_capture),
+                asyncio.to_thread(
+                    start_screen_stream_capture,
+                    payload["width"],
+                    payload["height"],
+                    payload["quality"],
+                ),
             )
             try:
                 try:

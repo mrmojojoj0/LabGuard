@@ -108,9 +108,13 @@ class ScreenStreamCapture:
             self.reader.close()
 
 
-def start_screen_stream_capture() -> ScreenStreamCapture:
+def start_screen_stream_capture(width: int, height: int, quality: int) -> ScreenStreamCapture:
     if os.name != "nt":
         raise RuntimeError("unsupported_platform")
+    if (width, height) not in {(1280, 720), (1920, 1080)}:
+        raise ValueError("screen_stream_resolution_invalid")
+    if type(quality) is not int or not 20 <= quality <= 80:
+        raise ValueError("screen_stream_quality_invalid")
     try:
         import win32api
         import win32con
@@ -123,7 +127,15 @@ def start_screen_stream_capture() -> ScreenStreamCapture:
         raise RuntimeError("windows_capture_dependencies_missing") from exc
 
     python_executable = _python_executable()
-    command = [python_executable, "-m", "labguard_client.features.screenshots.helper", "--stream"]
+    command = [
+        python_executable,
+        "-m",
+        "labguard_client.features.screenshots.helper",
+        "--stream",
+        str(width),
+        str(height),
+        str(quality),
+    ]
     if _current_process_session_id() != 0:
         try:
             process = subprocess.Popen(

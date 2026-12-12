@@ -15,7 +15,7 @@ Screenshot capture is an on-demand, read-only evidence feature. The Windows serv
 
 ## Live screen preview
 
-LAB_ADMIN+ can explicitly start and stop a live-only view from a device's Monitor screen tab. The client targets up to 24 JPEG frames per second at 1280x720; the delivered rate varies with the active desktop and network. Capture requires an active console session, is read-only, and does not include audio or input.
+LAB_ADMIN+ can explicitly start and stop a live-only view from a device's Monitor screen tab and select 720p or 1080p plus JPEG quality 20–80 (default 40). The client targets up to 24 JPEG frames per second; frames exceeding 512 KiB fall back to 960x540 and 10 quality points below the selected setting. The delivered rate varies with the active desktop and network. Capture requires an active console session, is read-only, and does not include audio or input.
 
 Frames are sent over the authenticated agent WebSocket and relayed to the administrator through an authenticated HTTP multipart stream. The server keeps at most the newest frame in memory and does not persist stream frames. Start and stop are audited. There is no fixed time limit; stopping the preview, leaving the page, viewer disconnect, or a stalled stream ends it. The server limits previews to one per device and four concurrent streams. This preview is distinct from screenshot evidence and cannot be reviewed or recovered later.
 

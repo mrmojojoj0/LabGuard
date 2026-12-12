@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from labguard_server.core.db import get_db
@@ -15,8 +17,6 @@ from labguard_server.core.services import audit
 from labguard_server.features.screenshots.streaming import (
     MAX_ACTIVE_SCREEN_STREAMS,
     SCREEN_STREAM_FPS,
-    SCREEN_STREAM_HEIGHT,
-    SCREEN_STREAM_WIDTH,
     ScreenStream,
     audit_screen_stream_end,
     end_screen_stream,
@@ -29,6 +29,11 @@ FIRST_FRAME_TIMEOUT_SECONDS = 20
 FRAME_STALL_TIMEOUT_SECONDS = 10
 VIEWER_CONNECT_TIMEOUT_SECONDS = 15
 logger = logging.getLogger("labguard_server.screen_stream")
+
+
+class ScreenStreamStart(BaseModel):
+    resolution: Literal["720p", "1080p"] = "720p"
+    quality: int = Field(default=40, ge=20, le=80, strict=True)
 
 
 async def _stop_stream(application, device_id: UUID, stream_id: UUID, reason: str) -> None:
@@ -60,6 +65,7 @@ async def _stop_if_viewer_does_not_connect(application, stream: ScreenStream) ->
 async def start_screen_stream(
     device_id: UUID,
     request: Request,
+    settings: ScreenStreamStart,
     admin=Depends(require_role("LAB_ADMIN", csrf=True)),
     db: Session = Depends(get_db),
 ):
@@ -82,12 +88,14 @@ async def start_screen_stream(
 
     stream = ScreenStream(id=uuid4(), device_id=device_id, administrator_id=admin.id)
     streams[device_id] = stream
+    width, height = (1280, 720) if settings.resolution == "720p" else (1920, 1080)
     sent = await send_screen_stream_command(request.app, device_id, {
         "operation": "start",
         "stream_id": str(stream.id),
         "target_fps": SCREEN_STREAM_FPS,
-        "width": SCREEN_STREAM_WIDTH,
-        "height": SCREEN_STREAM_HEIGHT,
+        "width": width,
+        "height": height,
+        "quality": settings.quality,
     })
     if not sent:
         end_screen_stream(request.app, device_id, stream.id)
@@ -97,8 +105,10 @@ async def start_screen_stream(
         audit(db, admin.id, "device.screen_stream.started", "device", str(device_id), {
             "stream_id": str(stream.id),
             "target_fps": SCREEN_STREAM_FPS,
-            "width": SCREEN_STREAM_WIDTH,
-            "height": SCREEN_STREAM_HEIGHT,
+            "resolution": settings.resolution,
+            "width": width,
+            "height": height,
+            "quality": settings.quality,
             "recorded": False,
         })
         db.commit()
@@ -109,7 +119,13 @@ async def start_screen_stream(
             logger.exception("Could not clean up screen preview after start audit failure")
         raise
     asyncio.create_task(_stop_if_viewer_does_not_connect(request.app, stream))
-    return {"stream_id": str(stream.id), "target_fps": SCREEN_STREAM_FPS, "recorded": False}
+    return {
+        "stream_id": str(stream.id),
+        "target_fps": SCREEN_STREAM_FPS,
+        "resolution": settings.resolution,
+        "quality": settings.quality,
+        "recorded": False,
+    }
 
 
 @router.get("/devices/{device_id}/screen-stream/{stream_id}")

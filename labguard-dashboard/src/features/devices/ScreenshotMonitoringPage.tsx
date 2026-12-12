@@ -94,6 +94,8 @@ export function DeviceScreenshotPanel({ deviceId }: { deviceId: string }) {
   const allowed = admin?.role === "LAB_ADMIN" || admin?.role === "SUPER_ADMIN";
   const [streamId, setStreamId] = useState<string | null>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
+  const [resolution, setResolution] = useState<"720p" | "1080p">("720p");
+  const [quality, setQuality] = useState(40);
   const streamIdRef = useRef<string | null>(null);
   const mountedRef = useRef(false);
   const captures = useQuery({ queryKey: ["screenshots", deviceId], queryFn: () => devicesApi.screenshots(deviceId),
@@ -114,7 +116,7 @@ export function DeviceScreenshotPanel({ deviceId }: { deviceId: string }) {
     };
   }, [allowed, deviceId]);
   const startStream = useMutation({
-    mutationFn: () => devicesApi.startScreenStream(deviceId),
+    mutationFn: () => devicesApi.startScreenStream(deviceId, { resolution, quality }),
     onSuccess: (result) => {
       if (!mountedRef.current) {
         void devicesApi.stopScreenStream(deviceId, result.stream_id).catch((error: unknown) => {
@@ -146,12 +148,41 @@ export function DeviceScreenshotPanel({ deviceId }: { deviceId: string }) {
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="m-0 flex items-center gap-2 text-[13px] font-bold"><Monitor size={15} /> Monitor screen</h2>
-          <p className="mb-0 mt-1 text-[12px] text-[var(--color-muted)]">Live-only MJPEG preview · target up to 24 FPS at 720p · no recording. It runs until you stop it or leave this page.</p>
+          <p className="mb-0 mt-1 text-[12px] text-[var(--color-muted)]">Live-only MJPEG preview · target up to 24 FPS · no recording. It runs until you stop it or leave this page.</p>
         </div>
         {streamId
           ? <Button disabled={stopStream.isPending} onClick={() => stopStream.mutate(streamId)}><Square size={13} /> {stopStream.isPending ? "Stopping…" : "Stop preview"}</Button>
           : <Button disabled={startStream.isPending || request.isPending} onClick={() => startStream.mutate()}><Monitor size={14} /> {startStream.isPending ? "Starting…" : "Start live preview"}</Button>}
       </div>
+      <div className="mb-3 flex flex-wrap items-end gap-5">
+        <label className="grid gap-1 text-[12px] font-medium">
+          Resolution
+          <select
+            className="min-h-9 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[12px]"
+            value={resolution}
+            disabled={Boolean(streamId) || startStream.isPending}
+            onChange={(event) => setResolution(event.target.value === "1080p" ? "1080p" : "720p")}
+          >
+            <option value="720p">720p (1280×720)</option>
+            <option value="1080p">1080p (1920×1080)</option>
+          </select>
+        </label>
+        <label className="grid min-w-48 gap-1 text-[12px] font-medium">
+          <span className="flex items-center justify-between gap-3">JPEG quality <output>{quality}</output></span>
+          <input
+            type="range"
+            min={20}
+            max={80}
+            step={5}
+            value={quality}
+            aria-label="JPEG quality"
+            disabled={Boolean(streamId) || startStream.isPending}
+            onChange={(event) => setQuality(Number(event.target.value))}
+          />
+          <span className="text-[11px] font-normal text-[var(--color-muted)]">Lower values use less bandwidth.</span>
+        </label>
+      </div>
+      <p className="mb-3 mt-0 text-[11px] text-[var(--color-muted)]">1080p and higher quality use more bandwidth. Frames over 512 KiB automatically fall back to 960×540.</p>
       <div className="aspect-video overflow-hidden rounded-lg border border-[var(--color-border)] bg-black">
         {streamId
           ? <img
