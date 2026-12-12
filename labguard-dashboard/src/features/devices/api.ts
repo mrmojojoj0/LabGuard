@@ -62,10 +62,29 @@ export const devicesApi = {
   ),
   requestScreenshot: (deviceId: string) =>
     api<ScreenshotCapture>(`/devices/${deviceId}/screenshots`, { method: "POST", body: "{}" }),
+  screenshotImage: (captureId: string) =>
+    apiBlob(`/screenshots/${captureId}/image`),
   deleteScreenshot: (captureId: string) =>
     api<void>(`/screenshots/${captureId}`, { method: "DELETE" }),
+  startScreenStream: (deviceId: string) =>
+    api<{ stream_id: string; target_fps: number; recorded: false }>(
+      `/devices/${deviceId}/screen-stream`,
+      { method: "POST", body: "{}" },
+    ),
+  screenStreamUrl: (deviceId: string, streamId: string) =>
+    `${apiBaseUrl}/api/v1/devices/${encodeURIComponent(deviceId)}/screen-stream/${encodeURIComponent(streamId)}`,
+  stopScreenStream: (deviceId: string, streamId: string) =>
+    api<void>(
+      `/devices/${deviceId}/screen-stream/${encodeURIComponent(streamId)}/stop`,
+      { method: "POST", body: "{}" },
+    ),
   scanStorage: (deviceId: string) =>
     api<StorageOperationResponse>(`/devices/${deviceId}/storage/scans`, {
+      method: "POST",
+      body: "{}",
+    }),
+  loadStorageScanCache: (deviceId: string) =>
+    api<StorageOperationResponse>(`/devices/${deviceId}/storage/scans/latest`, {
       method: "POST",
       body: "{}",
     }),

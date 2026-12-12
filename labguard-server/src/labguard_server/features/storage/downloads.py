@@ -6,6 +6,7 @@ import hashlib
 import logging
 import math
 import os
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,7 +24,6 @@ STORAGE_FOLDER_CHUNK_BYTES = 512 * 1024
 STORAGE_FOLDER_MAX_CHUNKS = math.ceil(
     MAX_STORAGE_FOLDER_ZIP_BYTES / STORAGE_FOLDER_CHUNK_BYTES)
 STORAGE_FOLDER_DOWNLOAD_TIMEOUT_SECONDS = 2 * 60 * 60
-STORAGE_FOLDER_QUEUE_CHUNKS = 4
 STORAGE_FOLDER_FAILED_RETENTION_SECONDS = 5 * 60
 
 
@@ -51,9 +51,8 @@ class StorageFolderDownloadTransfer:
     device_id: UUID
     administrator_id: UUID
     filename: str
+    output: object
     created_at: float
-    queue: asyncio.Queue
-    ready: asyncio.Future
     finished: asyncio.Future
     next_chunk_index: int = 0
     received_bytes: int = 0
@@ -110,7 +109,7 @@ def create_storage_download(application, settings, request_id: UUID, device_id: 
     return transfer
 
 
-def create_storage_folder_download(application, request_id: UUID, device_id: UUID,
+def create_storage_folder_download(application, settings, request_id: UUID, device_id: UUID,
                                    administrator_id: UUID,
                                    filename: str) -> StorageFolderDownloadTransfer:
     downloads = application.state.storage_downloads
@@ -122,9 +121,9 @@ def create_storage_folder_download(application, request_id: UUID, device_id: UUI
         device_id=device_id,
         administrator_id=administrator_id,
         filename=filename,
+        # Keep the ZIP off the HTTP response until the endpoint has finished it.
+        output=tempfile.TemporaryFile(mode="w+b", dir=_download_root(settings)),
         created_at=time.monotonic(),
-        queue=asyncio.Queue(maxsize=STORAGE_FOLDER_QUEUE_CHUNKS),
-        ready=loop.create_future(),
         finished=loop.create_future(),
     )
     downloads[str(request_id)] = transfer
@@ -148,6 +147,16 @@ async def _expire_failed_storage_folder_download(application,
     await asyncio.sleep(STORAGE_FOLDER_FAILED_RETENTION_SECONDS)
     transfer = application.state.storage_downloads.get(str(request_id))
     if isinstance(transfer, StorageFolderDownloadTransfer) and transfer.completed:
+        remove_storage_folder_download(application, request_id)
+        application.state.storage_requests.pop(str(request_id), None)
+
+
+async def _expire_completed_storage_folder_download(application,
+                                                    request_id: UUID) -> None:
+    await asyncio.sleep(STORAGE_FOLDER_FAILED_RETENTION_SECONDS)
+    transfer = application.state.storage_downloads.get(str(request_id))
+    if (isinstance(transfer, StorageFolderDownloadTransfer)
+            and transfer.completed and not transfer.consumed):
         remove_storage_folder_download(application, request_id)
         application.state.storage_requests.pop(str(request_id), None)
 
@@ -176,13 +185,6 @@ def start_storage_folder_download(application, device_id: UUID, payload) -> dict
             application, device_id, payload.request_id, reason)
         return {"accepted": False, "reason": reason}
     transfer.started = True
-    result = {
-        "accepted": True,
-        "uncompressed_size": payload.uncompressed_size,
-        "file_count": payload.file_count,
-    }
-    if not transfer.ready.done():
-        transfer.ready.set_result(result)
     return {"accepted": True}
 
 
@@ -204,7 +206,13 @@ async def receive_storage_folder_download_chunk(application, device_id: UUID,
             or transfer.received_bytes + len(chunk) > MAX_STORAGE_FOLDER_ZIP_BYTES):
         return fail_storage_folder_download(
             application, device_id, payload.request_id, "storage_operation_failed")
-    await transfer.queue.put(chunk)
+    try:
+        written = await asyncio.to_thread(transfer.output.write, chunk)
+        if written != len(chunk):
+            raise OSError("Incomplete temporary storage write")
+    except (OSError, ValueError):
+        return fail_storage_folder_download(
+            application, device_id, payload.request_id, "storage_operation_failed")
     if transfer.completed:
         return {"accepted": False, "reason": "download_cancelled"}
     if transfer.digest is None:
@@ -215,7 +223,7 @@ async def receive_storage_folder_download_chunk(application, device_id: UUID,
     return {"accepted": True, "next_chunk_index": transfer.next_chunk_index}
 
 
-def complete_storage_folder_download(application, device_id: UUID, payload) -> dict:
+async def complete_storage_folder_download(application, device_id: UUID, payload) -> dict:
     transfer = _get_folder_transfer(application, device_id, payload.request_id)
     if transfer is None or not transfer.started:
         return {"accepted": False, "reason": "download_not_found_or_expired"}
@@ -225,9 +233,27 @@ def complete_storage_folder_download(application, device_id: UUID, payload) -> d
             or payload.sha256 != expected_digest):
         return fail_storage_folder_download(
             application, device_id, payload.request_id, "storage_operation_failed")
+    def finalize_output() -> None:
+        transfer.output.flush()
+        os.fsync(transfer.output.fileno())
+        transfer.output.seek(0)
+
+    try:
+        await asyncio.to_thread(finalize_output)
+    except (OSError, ValueError):
+        return fail_storage_folder_download(
+            application, device_id, payload.request_id, "storage_operation_failed")
     transfer.completed = True
     if not transfer.finished.done():
         transfer.finished.set_result({"accepted": True})
+    if transfer.expiry_task is not None:
+        transfer.expiry_task.cancel()
+    if not transfer.consumed:
+        transfer.expiry_task = asyncio.get_running_loop().create_task(
+            _expire_completed_storage_folder_download(
+                application, payload.request_id))
+    else:
+        transfer.expiry_task = None
     return {"accepted": True}
 
 
@@ -242,8 +268,6 @@ def fail_storage_folder_download(application, device_id: UUID,
     )
     transfer.completed = True
     result = {"accepted": False, "error_code": error_code}
-    if not transfer.ready.done():
-        transfer.ready.set_result(result)
     if not transfer.finished.done():
         transfer.finished.set_result(result)
     return {"accepted": True}
@@ -258,35 +282,25 @@ def remove_storage_folder_download(application, request_id: UUID) -> None:
         current = asyncio.current_task()
         if transfer.expiry_task is not current:
             transfer.expiry_task.cancel()
-    while not transfer.queue.empty():
+    if not transfer.output.closed:
         try:
-            transfer.queue.get_nowait()
-        except asyncio.QueueEmpty:
-            break
+            transfer.output.close()
+        except OSError:
+            pass
     cancelled = {"accepted": False, "error_code": "request_expired"}
-    if not transfer.ready.done():
-        transfer.ready.set_result(cancelled)
     if not transfer.finished.done():
         transfer.finished.set_result(cancelled)
 
 
 async def iter_storage_folder_download(transfer: StorageFolderDownloadTransfer):
+    result = transfer.finished.result()
+    if not result.get("accepted"):
+        raise RuntimeError(result.get("error_code", "storage_operation_failed"))
     while True:
-        if transfer.finished.done():
-            result = transfer.finished.result()
-            if not result.get("accepted"):
-                raise RuntimeError(result.get("error_code", "storage_operation_failed"))
-            if transfer.queue.empty():
-                return
-        get_chunk = asyncio.create_task(transfer.queue.get())
-        done, _ = await asyncio.wait(
-            {get_chunk, transfer.finished}, return_when=asyncio.FIRST_COMPLETED)
-        if get_chunk in done:
-            chunk = get_chunk.result()
-            yield chunk
-        else:
-            get_chunk.cancel()
-            await asyncio.gather(get_chunk, return_exceptions=True)
+        chunk = await asyncio.to_thread(transfer.output.read, STORAGE_FOLDER_CHUNK_BYTES)
+        if not chunk:
+            return
+        yield chunk
 
 
 def _get_transfer(application, device_id: UUID, request_id: UUID) -> StorageDownloadTransfer | None:

@@ -1,6 +1,6 @@
 # LabGuard Client
 
-Windows endpoint agent for authenticated device enrollment, heartbeat, telemetry, software inventory, individual WinGet jobs, LAB_ADMIN-requested temporary RDP access, bounded process inspection/termination, and on-demand screenshots.
+Windows endpoint agent for authenticated device enrollment, heartbeat, telemetry, software inventory, individual WinGet jobs, LAB_ADMIN-requested temporary RDP access, bounded process inspection/termination, on-demand screenshots, and live screen previews.
 
 ## Source layout
 
@@ -12,6 +12,8 @@ Windows endpoint agent for authenticated device enrollment, heartbeat, telemetry
 - `deprecated/` holds disabled legacy code, including the GUI installer worker and previous storage scanner, and is excluded from client builds. Active storage scans use `features/storage/optimized.py`.
 
 LAB_ADMIN on-demand screenshot requests run a temporary hidden helper as LocalSystem in the active console session; it shows no window or notification and does not impersonate the logged-in user. The helper saves a downscaled JPEG to the system temporary directory, and the service uploads it in bounded chunks over the authenticated WebSocket. An active console session is required. Install updated client dependencies (including Pillow) on each endpoint. Server captures are automatically deleted after 24 hours and can be manually deleted in the dashboard.
+
+The device dashboard can also explicitly start a live-only screen preview. The service launches a hidden read-only helper in the active console session and streams downscaled JPEG frames over the authenticated WebSocket; it targets up to 24 FPS at 1280x720, with actual rate dependent on device and network performance. The server relays the latest frame in memory and does not record stream frames. Administrators stop the preview manually or by leaving the device page; no time limit is imposed. An active console session and updated client are required.
 
 ## Install
 

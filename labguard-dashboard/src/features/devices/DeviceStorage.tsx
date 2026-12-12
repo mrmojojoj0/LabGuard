@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ChevronRight, Download, HardDrive, RefreshCw, RotateCcw, ShieldCheck, Trash2 } from "lucide-react";
 import { Button, Panel, PanelTitle } from "../../components/ui";
 import { useToast } from "../../components/Toast";
@@ -13,6 +13,19 @@ import type {
 const chartColors = ["#4a83d4", "#20a078", "#c28b26", "#9b6bd3", "#d05b65", "#318ca5", "#d57939", "#66865b"];
 const maxDownloadBytes = 25  * 1024 * 1024 * 1024;
 const maxFolderDownloadBytes = 5 * 1024 * 1024 * 1024;
+const pendingStorageCacheLoads = new Map<string, Promise<StorageOperationResponse>>();
+
+function loadSavedStorageScan(deviceId: string) {
+  const pending = pendingStorageCacheLoads.get(deviceId);
+  if (pending) return pending;
+  const request = devicesApi.loadStorageScanCache(deviceId);
+  pendingStorageCacheLoads.set(deviceId, request);
+  request.then(
+    () => { if (pendingStorageCacheLoads.get(deviceId) === request) pendingStorageCacheLoads.delete(deviceId); },
+    () => { if (pendingStorageCacheLoads.get(deviceId) === request) pendingStorageCacheLoads.delete(deviceId); },
+  );
+  return request;
+}
 
 function normalizedPath(value: string) {
   return value.replace(/[\\/]+$/, "").toLocaleLowerCase();
@@ -22,6 +35,10 @@ function isSameOrChildPath(path: string, root: string) {
   const normalizedPathValue = normalizedPath(path);
   const normalizedRoot = normalizedPath(root);
   return normalizedPathValue === normalizedRoot || normalizedPathValue.startsWith(`${normalizedRoot}\\`);
+}
+
+function hasCachedFolder(scan: StorageOperationResponse, path: string) {
+  return (scan.scanned_paths ?? []).some((item) => normalizedPath(item) === normalizedPath(path));
 }
 
 function formatBytes(bytes: number | null | undefined): string {
@@ -55,6 +72,9 @@ function resultError(result: StorageOperationResponse) {
     quarantine_index_unavailable: "The endpoint quarantine index could not be read.",
     quarantine_index_invalid: "The endpoint quarantine index is invalid; no files were moved.",
     storage_state_unavailable: "Persistent agent storage is unavailable on the endpoint.",
+    storage_cache_unavailable: "No saved storage scan exists on the endpoint yet.",
+    storage_cache_invalid: "The saved storage scan is invalid; scan mounted volumes again.",
+    storage_cache_write_failed: "The latest storage scan could not be saved on the endpoint.",
     quarantine_index_write_failed: "The quarantine index could not be updated; a purge may already have completed. Refresh the list.",
     quarantine_destination_exists: "A quarantine destination already exists. Run a new scan.",
     quarantine_path_invalid: "The quarantine item failed path-safety checks.",
@@ -123,11 +143,61 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
   isSuperAdmin: boolean;
 }) {
   const toast = useToast();
-  const [activeVolume, setActiveVolume] = useState<string | null>(null);
-  const [currentPath, setCurrentPath] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const scanCacheKey = ["device-storage-scan", deviceId] as const;
+  const scanCache = useQuery<StorageOperationResponse | null>({
+    queryKey: scanCacheKey,
+    queryFn: async () => null,
+    enabled: false,
+    gcTime: Infinity,
+  });
+  const scanResult = scanCache.data ?? null;
+  const [activeVolume, setActiveVolume] = useState<string | null>(
+    () => scanCache.data?.volumes[0]?.root ?? null,
+  );
+  const [currentPath, setCurrentPath] = useState<string | null>(
+    () => scanCache.data?.volumes[0]?.root ?? null,
+  );
   const [elapsedMs, setElapsedMs] = useState(0);
-  const [scanResult, setScanResult] = useState<StorageOperationResponse | null>(null);
+  const [isLoadingSavedScan, setIsLoadingSavedScan] = useState(false);
   const [quarantineItems, setQuarantineItems] = useState<StorageOperationResponse["quarantine_items"]>([]);
+  useEffect(() => {
+    let active = true;
+    const cached = queryClient.getQueryData<StorageOperationResponse>([
+      "device-storage-scan", deviceId,
+    ]) ?? null;
+    setActiveVolume(cached?.volumes[0]?.root ?? null);
+    setCurrentPath(cached?.volumes[0]?.root ?? null);
+    setQuarantineItems([]);
+    if (!isOnline || !isSuperAdmin) {
+      setIsLoadingSavedScan(false);
+      return () => { active = false; };
+    }
+    setIsLoadingSavedScan(true);
+    void loadSavedStorageScan(deviceId).then((result) => {
+      if (!active) return;
+      if (result.status === "COMPLETE") {
+        queryClient.setQueryData(scanCacheKey, result);
+        const firstVolume = result.volumes[0]?.root ?? null;
+        setActiveVolume(firstVolume);
+        setCurrentPath(firstVolume);
+      } else if (result.result_code === "storage_cache_unavailable") {
+        queryClient.setQueryData(scanCacheKey, null);
+        setActiveVolume(null);
+        setCurrentPath(null);
+      } else {
+        queryClient.setQueryData(scanCacheKey, null);
+        setActiveVolume(null);
+        setCurrentPath(null);
+        toast(resultError(result), "error");
+      }
+    }).catch((error: Error) => {
+      if (active) toast(`Could not load the saved storage scan. ${error.message}`, "error");
+    }).finally(() => {
+      if (active) setIsLoadingSavedScan(false);
+    });
+    return () => { active = false; };
+  }, [deviceId, isOnline, isSuperAdmin, queryClient, toast]);
   const scan = useMutation({
     mutationFn: () => devicesApi.scanStorage(deviceId),
     onSuccess: (result) => {
@@ -135,7 +205,7 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
         toast(resultError(result), "error");
         return;
       }
-      setScanResult(result);
+      queryClient.setQueryData(scanCacheKey, result);
       const firstVolume = result.volumes[0]?.root ?? null;
       setActiveVolume(firstVolume);
       setCurrentPath(firstVolume);
@@ -152,17 +222,24 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
         toast(resultError(result), "error");
         return;
       }
-      setScanResult((current) => ({
+      const current = queryClient.getQueryData<StorageOperationResponse>(scanCacheKey);
+      const updated = {
         ...result,
         action: "SCAN_FOLDER",
-        volumes: current?.volumes ?? result.volumes,
+        scanned_paths: result.scanned_paths ?? current?.scanned_paths ?? [],
+        volumes: current
+          ? current.volumes.map((volume) => result.volumes.find(
+            (refreshed) => normalizedPath(refreshed.root) === normalizedPath(volume.root),
+          ) ?? volume)
+          : result.volumes,
         entries: [
           ...(current?.entries ?? []).filter((entry) =>
             !isSameOrChildPath(entry.path, variables.path),
           ),
           ...result.entries,
         ],
-      }));
+      } satisfies StorageOperationResponse;
+      queryClient.setQueryData(scanCacheKey, updated);
       setCurrentPath(variables.path);
       toast(`Refreshed ${variables.path}.`);
     },
@@ -264,7 +341,7 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
       && normalizedPath(item.parent_path) === normalizedPath(currentPath ?? ""))
     .sort((a, b) => b.size_bytes - a.size_bytes), [scanResult, activeVolume, currentPath]);
   const isScanning = scan.isPending || folderScan.isPending;
-  const busy = scan.isPending || folderScan.isPending || quarantine.isPending
+  const busy = isLoadingSavedScan || scan.isPending || folderScan.isPending || quarantine.isPending
     || quarantineList.isPending || restore.isPending || purge.isPending
     || download.isPending || folderDownload.isPending;
   const canBrowse = isSuperAdmin;
@@ -331,6 +408,11 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
           </div>
         </div>
         {!isOnline && <p className="mt-3 text-[12px] text-amber-700">The device must be online to scan or manage quarantine.</p>}
+        {isLoadingSavedScan && (
+          <p role="status" className="mt-3 text-[12px] text-[var(--color-muted)]">
+            Loading the saved storage scan from the agent…
+          </p>
+        )}
         {isScanning && (
           <p role="status" className="mt-3 text-[12px] text-[var(--color-muted)]">
             Scanning with the optimized scanner · {(elapsedMs / 1000).toFixed(1)} s elapsed…
@@ -379,7 +461,7 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
                   onClick={() => {
                     setActiveVolume(item.root);
                     setCurrentPath(item.root);
-                    if (scanResult.scan_id) {
+                    if (scanResult.scan_id && !hasCachedFolder(scanResult, item.root)) {
                       folderScan.mutate({
                         scanId: scanResult.scan_id,
                         path: item.root,
@@ -406,7 +488,8 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
                   disabled={!currentEntry || busy}
                   onClick={() => {
                     if (currentEntry) {
-                      setCurrentPath(currentEntry.parent_path);
+                      const parentPath = currentEntry.parent_path;
+                      setCurrentPath(parentPath);
                     }
                   }}
                 >
@@ -467,7 +550,7 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
                               type="button"
                               onClick={() => {
                                 setCurrentPath(entry.path);
-                                if (scanResult.scan_id) {
+                                if (scanResult.scan_id && !hasCachedFolder(scanResult, entry.path)) {
                                   folderScan.mutate({
                                     scanId: scanResult.scan_id,
                                     path: entry.path,

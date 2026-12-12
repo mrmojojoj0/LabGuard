@@ -672,6 +672,8 @@ class StorageOperationResultIn(BaseModel):
         "quarantine_purge_failed",
         "restore_target_exists", "restore_failed", "request_expired",
         "storage_operation_failed", "storage_result_too_large",
+        "storage_cache_unavailable", "storage_cache_invalid",
+        "storage_cache_write_failed",
     ] | None = None
     collected_at: datetime
     volumes: list[StorageVolumeIn] = Field(default_factory=list, max_length=64)
@@ -685,6 +687,7 @@ class StorageOperationResultIn(BaseModel):
     quarantined_at: datetime | None = None
     truncated: StrictBool = False
     partial: StrictBool = False
+    scanned_paths: list[StrictStr] = Field(default_factory=list, max_length=32)
     scan_approach: Literal["CURRENT", "OPTIMIZED"] = "OPTIMIZED"
     duration_ms: StrictInt | None = Field(default=None, ge=0)
     batch_index: StrictInt = Field(default=0, ge=0, le=999)
@@ -698,6 +701,11 @@ class StorageOperationResultIn(BaseModel):
             raise ValueError("Storage result status and result code do not match")
         if self.action not in {"SCAN", "SCAN_FOLDER"} and (self.volumes or self.entries):
             raise ValueError("Only storage scans can include volumes or folders")
+        if (self.action not in {"SCAN", "SCAN_FOLDER"} and self.scanned_paths
+                or any(not path or len(path) > 1024 for path in self.scanned_paths)):
+            raise ValueError("Only storage scans can include scanned paths")
+        if self.batch_index != 0 and self.scanned_paths:
+            raise ValueError("Only the first storage batch can include scanned paths")
         if self.action != "LIST_QUARANTINE" and self.quarantine_items:
             raise ValueError("Only quarantine listings can include quarantine items")
         if self.action != "PURGE" and self.purge_results:

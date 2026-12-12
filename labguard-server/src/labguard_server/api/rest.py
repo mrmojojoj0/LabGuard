@@ -328,11 +328,7 @@ async def refresh_live_network_interfaces(device_id: UUID, request: Request,
 
 
 def _prune_storage_scans(application) -> None:
-    now = monotonic()
     scans = application.state.storage_scans
-    for scan_id, scan in list(scans.items()):
-        if scan["expires_at"] <= now:
-            scans.pop(scan_id, None)
     while len(scans) > 8:
         scans.pop(next(iter(scans)))
 
@@ -383,6 +379,7 @@ async def _request_storage_operation(
     request_timeout = (
         600 if action == "PURGE"
         else STORAGE_FOLDER_SCAN_TIMEOUT_SECONDS if is_selected_path_scan
+        else 60 if action == "SCAN" and (extra_payload or {}).get("load_cache")
         else 100
     )
     expires_at = now_utc() + timedelta(seconds=request_timeout + 20)
@@ -458,17 +455,40 @@ async def _request_storage_operation(
                 if not _storage_path_is_same_or_child(path, target_path)
             })
         entries.update({item["path"]: item for item in result["entries"]})
-        volumes = (
-            source_scan["volumes"]
-            if action == "SCAN_FOLDER" and source_scan is not None
-            else result["volumes"]
-        )
+        volumes = list(source_scan["volumes"] if action == "SCAN_FOLDER"
+                       and source_scan is not None else result["volumes"])
+        if action == "SCAN_FOLDER" and source_scan is not None:
+            for refreshed in result["volumes"]:
+                for index, volume in enumerate(volumes):
+                    if volume["root"].casefold() == refreshed["root"].casefold():
+                        volumes[index] = refreshed
+                        break
+                else:
+                    volumes.append(refreshed)
+        scanned_paths = []
+        candidate_paths = (
+            list(source_scan.get("scanned_paths", []))
+            if action == "SCAN_FOLDER" and source_scan is not None else [])
+        candidate_paths += result.get("scanned_paths", [])
+        if action == "SCAN_FOLDER" and extra_payload is not None:
+            candidate_paths.append(extra_payload["path"])
+        seen_paths = set()
+        for path in candidate_paths:
+            path_key = path.replace("/", "\\").rstrip("\\").casefold()
+            if path_key not in seen_paths:
+                seen_paths.add(path_key)
+                scanned_paths.append(path)
+        result["scanned_paths"] = scanned_paths[-32:]
+        for previous_id, previous in list(request.app.state.storage_scans.items()):
+            if (previous["device_id"] == str(device_id)
+                    and previous["administrator_id"] == str(admin.id)):
+                request.app.state.storage_scans.pop(previous_id, None)
         request.app.state.storage_scans[str(request_id)] = {
             "device_id": str(device_id),
             "administrator_id": str(admin.id),
-            "expires_at": monotonic() + 10 * 60,
             "entries": entries,
             "volumes": volumes,
+            "scanned_paths": result["scanned_paths"],
         }
         _prune_storage_scans(request.app)
     return {
@@ -491,6 +511,17 @@ async def scan_device_storage(device_id: UUID, request: Request,
         device_id, request, admin, db, "SCAN", scan_options)
 
 
+@router.post("/devices/{device_id}/storage/scans/latest")
+async def load_device_storage_scan(device_id: UUID, request: Request,
+                                   admin=Depends(require_role("SUPER_ADMIN", csrf=True)),
+                                   db: Session = Depends(get_db)):
+    return await _request_storage_operation(
+        device_id, request, admin, db, "SCAN", {
+            "scan_approach": "OPTIMIZED",
+            "load_cache": True,
+        })
+
+
 @router.post("/devices/{device_id}/storage/scans/folder")
 async def scan_device_storage_folder(device_id: UUID, body: StorageFolderScanCreateIn,
                                      request: Request,
@@ -502,7 +533,7 @@ async def scan_device_storage_folder(device_id: UUID, body: StorageFolderScanCre
             or scan["administrator_id"] != str(admin.id)):
         raise HTTPException(status_code=404, detail={
             "code": "storage_scan_not_found",
-            "message": "Scan not found or expired; scan the device again"})
+            "message": "Scan was replaced or is unavailable; load the saved scan or refresh the device"})
     entry = scan["entries"].get(body.path)
     is_volume_root = any(volume["root"] == body.path for volume in scan["volumes"])
     if not is_volume_root and (entry is None or entry["kind"] != "DIRECTORY"):
@@ -529,7 +560,7 @@ async def download_device_storage_file(device_id: UUID, body: StorageDownloadCre
             or scan["administrator_id"] != str(admin.id)):
         raise HTTPException(status_code=404, detail={
             "code": "storage_scan_not_found",
-            "message": "Scan not found or expired; scan the device again"})
+            "message": "Scan was replaced or is unavailable; load the saved scan or refresh the device"})
     entry = scan["entries"].get(body.path)
     if entry is None or entry["kind"] != "FILE" or not entry["quarantinable"]:
         raise HTTPException(status_code=403, detail={
@@ -725,11 +756,12 @@ async def start_device_storage_folder_download(
         seconds=STORAGE_FOLDER_DOWNLOAD_TIMEOUT_SECONDS + 20)
     try:
         transfer = create_storage_folder_download(
-            request.app, request_id, device_id, admin.id, entry["name"])
-    except RuntimeError:
+            request.app, request.app.state.settings, request_id,
+            device_id, admin.id, entry["name"])
+    except (OSError, RuntimeError):
         raise HTTPException(status_code=503, detail={
             "code": "storage_download_unavailable",
-            "message": "The server has too many active downloads"})
+            "message": "The server cannot stage another storage download"})
     request.app.state.storage_requests[str(request_id)] = {
         "device_id": str(device_id),
         "action": "DOWNLOAD_FOLDER",
@@ -797,8 +829,9 @@ async def stream_device_storage_folder_download(
             "message": "The folder download is unavailable or expired"})
     transfer.consumed = True
     try:
-        ready = await asyncio.wait_for(
-            asyncio.shield(transfer.ready),
+        # Validate the complete staged ZIP before sending response headers.
+        result = await asyncio.wait_for(
+            asyncio.shield(transfer.finished),
             timeout=STORAGE_FOLDER_DOWNLOAD_TIMEOUT_SECONDS)
     except asyncio.CancelledError:
         remove_storage_folder_download(request.app, request_id)
@@ -809,12 +842,12 @@ async def stream_device_storage_folder_download(
         request.app.state.storage_requests.pop(str(request_id), None)
         raise HTTPException(status_code=504, detail={
             "code": "storage_download_timeout",
-            "message": "The endpoint could not prepare the folder ZIP in time",
+            "message": "The endpoint could not finish the folder ZIP in time",
             "details": {"storage_request_id": str(request_id)}}) from exc
-    if not ready.get("accepted"):
+    if not result.get("accepted"):
         remove_storage_folder_download(request.app, request_id)
         request.app.state.storage_requests.pop(str(request_id), None)
-        error_code = ready.get("error_code", "storage_operation_failed")
+        error_code = result.get("error_code", "storage_operation_failed")
         if error_code == "folder_too_large":
             status_code = 413
             message = "Folders larger than 5 GiB cannot be downloaded as a ZIP"
@@ -859,6 +892,7 @@ async def stream_device_storage_folder_download(
             f"filename*=UTF-8''{encoded_filename}"),
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
+        "Content-Length": str(transfer.received_bytes),
     }
 
     async def body_stream():

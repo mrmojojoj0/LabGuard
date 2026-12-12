@@ -153,6 +153,7 @@ export interface StorageOperationResponse {
   quarantined_at: string | null;
   truncated: boolean;
   partial: boolean;
+  scanned_paths?: string[];
   scan_approach: "CURRENT" | "OPTIMIZED";
   duration_ms: number | null;
   batch_index: number;

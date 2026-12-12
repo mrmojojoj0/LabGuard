@@ -582,6 +582,8 @@ def write_storage_folder_zip(volume_root: Path,
     import zipfile
 
     try:
+        if not output.seekable():
+            raise StorageOperationError("storage_operation_failed")
         with zipfile.ZipFile(output, mode="w", compression=zipfile.ZIP_DEFLATED,
                              compresslevel=6, allowZip64=True) as archive:
             for path, archive_name, is_directory, size_bytes, modified_ns in entries:
@@ -602,7 +604,9 @@ def write_storage_folder_zip(volume_root: Path,
                     archive.writestr(archive_name, b"")
                     continue
                 try:
-                    with path.open("rb") as source, archive.open(archive_name, "w") as destination:
+                    with path.open("rb") as source, archive.open(
+                            archive_name, "w",
+                            force_zip64=size_bytes >= zipfile.ZIP64_LIMIT) as destination:
                         opened = os.fstat(source.fileno())
                         if (not stat.S_ISREG(opened.st_mode)
                                 or opened.st_size != size_bytes
@@ -625,6 +629,13 @@ def write_storage_folder_zip(volume_root: Path,
                     raise
                 except OSError as exc:
                     raise StorageOperationError(_storage_os_error_code(exc)) from exc
+        output.flush()
+        output.seek(0)
+        with zipfile.ZipFile(output, mode="r", allowZip64=True) as verification:
+            for info in verification.infolist():
+                with verification.open(info):
+                    pass
+        output.seek(0, os.SEEK_END)
     except StorageOperationError:
         raise
     except (OSError, zipfile.BadZipFile, RuntimeError) as exc:

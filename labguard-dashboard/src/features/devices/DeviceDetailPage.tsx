@@ -55,14 +55,18 @@ const tabs = [
   "Network",
   "Remote Access",
   "Peripheral activity",
-  "Screenshots",
+  "Monitor screen",
   "Diagnostics",
 ];
 export function DeviceDetailPage() {
   const { id = "" } = useParams();
   const [searchParams] = useSearchParams();
   const requestedTab = searchParams.get("tab");
-  const initialTab = requestedTab === "Hardware" ? "Performance" : requestedTab;
+  const initialTab = requestedTab === "Hardware"
+    ? "Performance"
+    : requestedTab === "Screenshots"
+      ? "Monitor screen"
+      : requestedTab;
   const [tab, setTab] = useState(
     tabs.includes(initialTab ?? "")
       ? initialTab!
@@ -415,7 +419,7 @@ export function DeviceDetailPage() {
               )
             ) : tab === "Peripheral activity" ? (
               <PeripheralActivity deviceId={id} isOnline={statuses.data?.connected === true} />
-            ) : tab === "Screenshots" ? (
+            ) : tab === "Monitor screen" ? (
               <DeviceScreenshotPanel deviceId={id} />
             ) : tab === "Diagnostics" ? (
               canManageLabs(admin?.role) ? (

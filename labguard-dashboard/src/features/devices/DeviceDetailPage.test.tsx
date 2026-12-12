@@ -93,6 +93,7 @@ describe("device detail navigation", () => {
     const overviewTab = await screen.findByRole("tab", { name: "Overview" });
     expect(screen.getByRole("tab", { name: "Processes" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Storage" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Monitor screen" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Diagnostics" })).toBeTruthy();
     expect(screen.getByTestId("telemetry-summary")).toBeTruthy();
     await user.click(overviewTab);
@@ -112,6 +113,16 @@ describe("device detail navigation", () => {
 
     expect(
       (await screen.findByRole("tab", { name: "Performance" })).getAttribute(
+        "aria-selected",
+      ),
+    ).toBe("true");
+  });
+
+  it("routes legacy Screenshots tab links to Monitor screen", async () => {
+    renderPage(undefined, "/devices/device-1?tab=Screenshots");
+
+    expect(
+      (await screen.findByRole("tab", { name: "Monitor screen" })).getAttribute(
         "aria-selected",
       ),
     ).toBe("true");

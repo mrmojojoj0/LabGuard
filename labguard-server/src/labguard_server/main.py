@@ -26,6 +26,7 @@ from labguard_server.features.exams.management import exam_monitor, exam_evidenc
 from labguard_server.features.cameras.monitoring import camera_evidence_retention_monitor, lab_camera_monitor
 from labguard_server.features.files.uploads import file_upload_retention_monitor
 from labguard_server.features.terminal.api import router as terminal_router
+from labguard_server.features.screenshots.stream_api import router as screen_stream_router
 from labguard_server.features.terminal.sessions import (
     shutdown_terminal_sessions,
     terminal_session_monitor,
@@ -84,6 +85,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         application.state.admin_events.bind(asyncio.get_running_loop())
         application.state.active_devices = {}
         application.state.active_device_send_locks = {}
+        application.state.screen_streams = {}
         application.state.terminal_sessions = {}
         application.state.terminal_session_lock = asyncio.Lock()
         application.state.transient_gui_decisions = {}
@@ -170,6 +172,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(router)
     application.include_router(websocket_router)
     application.include_router(terminal_router, prefix="/api/v1")
+    application.include_router(screen_stream_router)
 
     @application.middleware("http")
     async def request_id_middleware(request: Request, call_next):

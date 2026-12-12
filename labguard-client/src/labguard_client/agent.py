@@ -17,6 +17,7 @@ import re
 import socket
 import ssl
 import subprocess
+import tempfile
 import threading
 import urllib.error
 import urllib.parse
@@ -56,7 +57,11 @@ from labguard_client.features.software.gui_session import (
 from labguard_client.features.remote_access.rdp import cleanup_expired_rdp_access, prepare_rdp_access
 from labguard_client.features.processes.control import MAX_PROCESSES, list_processes, terminate_process
 from labguard_client.features.peripherals.collector import collect_peripherals
-from labguard_client.features.screenshots.capture import capture_screenshot
+from labguard_client.features.screenshots.capture import (
+    SCREEN_STREAM_PACKET_HEADER,
+    capture_screenshot,
+    start_screen_stream_capture,
+)
 from labguard_client.features.files.delivery import receive_file_delivery
 from labguard_client.features.network.events import WfpEventReader
 from labguard_client.features.storage.operations import (
@@ -73,6 +78,10 @@ from labguard_client.features.storage.operations import (
     write_storage_folder_zip,
 )
 from labguard_client.features.storage.optimized import scan_storage_optimized
+from labguard_client.features.storage.cache import (
+    load_storage_scan_cache,
+    save_storage_scan_cache,
+)
 from labguard_client.features.terminal import TerminalManager
 
 GUI_UNINSTALL_VERIFICATION_TIMEOUT_SECONDS = 120
@@ -468,7 +477,8 @@ class AgentClient:
                                  gui_actions: asyncio.Queue | None = None,
                                  software_job_cancellations: asyncio.Queue | None = None,
                                  storage_requests: asyncio.Queue | None = None,
-                                 terminal_requests: asyncio.Queue | None = None):
+                                 terminal_requests: asyncio.Queue | None = None,
+                                 screen_stream_requests: asyncio.Queue | None = None):
         while True:
             message = json.loads(await ws.recv())
             if message.get("type") == "server.software_job.offer":
@@ -630,6 +640,50 @@ class AgentClient:
                 except asyncio.QueueFull:
                     logging.getLogger("labguard_client").warning("Screenshot request queue is full")
                 continue
+            if message.get("type") == "server.screen_stream.command":
+                payload = message.get("payload")
+                if (message.get("protocol") != "labguard.agent"
+                        or message.get("schema_version") != 1
+                        or message.get("device_id") != self.identity.device_id
+                        or screen_stream_requests is None
+                        or not isinstance(payload, dict)):
+                    logging.getLogger("labguard_client").warning("Rejected screen stream command envelope")
+                    continue
+                operation = payload.get("operation")
+                valid = False
+                if operation == "start" and set(payload) == {
+                    "operation", "stream_id", "target_fps", "width", "height",
+                }:
+                    try:
+                        UUID(payload["stream_id"])
+                        valid = (
+                            payload["target_fps"] == 24
+                            and payload["width"] == 1280
+                            and payload["height"] == 720
+                        )
+                    except (TypeError, ValueError):
+                        valid = False
+                elif operation == "stop" and set(payload) == {"operation", "stream_id"}:
+                    try:
+                        UUID(payload["stream_id"])
+                        valid = True
+                    except (TypeError, ValueError):
+                        valid = False
+                if not valid:
+                    logging.getLogger("labguard_client").warning("Rejected malformed screen stream command")
+                    continue
+                try:
+                    screen_stream_requests.put_nowait(payload)
+                except asyncio.QueueFull:
+                    if operation == "stop":
+                        try:
+                            screen_stream_requests.get_nowait()
+                            screen_stream_requests.put_nowait(payload)
+                        except asyncio.QueueEmpty:
+                            pass
+                    else:
+                        logging.getLogger("labguard_client").warning("Screen stream command queue is full")
+                continue
             if message.get("type") == "server.exam.browser_scan":
                 if (message.get("protocol") != "labguard.agent"
                         or message.get("schema_version") != 1
@@ -733,6 +787,7 @@ class AgentClient:
         active_job_cancellations: dict[str, asyncio.Event] = {}
         pending_job_cancellations: set[str] = set()
         screenshot_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=8)
+        screen_stream_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=4)
         exam_browser_scans: asyncio.Queue[dict] = asyncio.Queue(maxsize=1)
 
         async def send_terminal_event(payload: dict) -> dict:
@@ -1004,6 +1059,67 @@ class AgentClient:
                 if active_captures:
                     await asyncio.gather(*active_captures, return_exceptions=True)
 
+        async def run_screen_stream(payload: dict):
+            capture = None
+            capture_task = asyncio.create_task(
+                asyncio.to_thread(start_screen_stream_capture),
+            )
+            try:
+                try:
+                    capture = await asyncio.shield(capture_task)
+                except asyncio.CancelledError:
+                    capture = await capture_task
+                    raise
+                stream_id = UUID(payload["stream_id"])
+                frame_number = 0
+                while not stop.is_set():
+                    read_task = asyncio.create_task(asyncio.to_thread(capture.read_frame))
+                    content = await read_task
+                    frame_number += 1
+                    packet = (
+                        SCREEN_STREAM_PACKET_HEADER
+                        + stream_id.bytes
+                        + frame_number.to_bytes(4, "big")
+                        + content
+                    )
+                    async with send_lock:
+                        await ws.send(packet)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning("Live screen capture stopped (%s)", type(exc).__name__)
+            finally:
+                if capture is not None:
+                    try:
+                        await asyncio.to_thread(capture.stop)
+                    except Exception as exc:
+                        logger.warning("Live screen capture cleanup failed (%s)", type(exc).__name__)
+
+        async def screen_stream_loop():
+            active_stream_id: str | None = None
+            active_task: asyncio.Task | None = None
+            try:
+                while not stop.is_set():
+                    command = await screen_stream_requests.get()
+                    operation = command["operation"]
+                    stream_id = command["stream_id"]
+                    if operation == "stop":
+                        if stream_id == active_stream_id and active_task is not None:
+                            active_task.cancel()
+                            await asyncio.gather(active_task, return_exceptions=True)
+                            active_task = None
+                            active_stream_id = None
+                        continue
+                    if active_task is not None and not active_task.done():
+                        logger.warning("Ignored screen preview start while another stream is active")
+                        continue
+                    active_stream_id = stream_id
+                    active_task = asyncio.create_task(run_screen_stream(command))
+            finally:
+                if active_task is not None and not active_task.done():
+                    active_task.cancel()
+                    await asyncio.gather(active_task, return_exceptions=True)
+
         async def exam_browser_scan_loop():
             while not stop.is_set():
                 payload = await exam_browser_scans.get()
@@ -1062,7 +1178,7 @@ class AgentClient:
                 if await self._wait_or_stop(stop, 5):
                     break
 
-        tasks = [asyncio.create_task(self._read_session_acks(ws, pending, inventory_requests, job_offers, rdp_requests, process_requests, screenshot_requests, exam_browser_scans, network_interface_requests, shutdown_requests, restart_requests, file_deliveries, gui_actions, software_job_cancellations, storage_requests, terminal_requests)),
+        tasks = [asyncio.create_task(self._read_session_acks(ws, pending, inventory_requests, job_offers, rdp_requests, process_requests, screenshot_requests, exam_browser_scans, network_interface_requests, shutdown_requests, restart_requests, file_deliveries, gui_actions, software_job_cancellations, storage_requests, terminal_requests, screen_stream_requests)),
                  asyncio.create_task(heartbeat_loop()), asyncio.create_task(telemetry_loop()),
                  asyncio.create_task(software_inventory_loop()),
                  asyncio.create_task(software_job_loop()), asyncio.create_task(software_job_cancel_loop()),
@@ -1073,6 +1189,7 @@ class AgentClient:
                  asyncio.create_task(stop.wait()),
                  asyncio.create_task(peripheral_snapshot_loop()), asyncio.create_task(wfp_event_loop())]
         tasks.append(asyncio.create_task(screenshot_request_loop()))
+        tasks.append(asyncio.create_task(screen_stream_loop()))
         tasks.append(asyncio.create_task(exam_browser_scan_loop()))
         tasks.append(asyncio.create_task(storage_request_loop()))
         tasks.append(asyncio.create_task(terminal_command_loop()))
@@ -2822,73 +2939,61 @@ class AgentClient:
             "request_expired", "storage_access_denied", "storage_file_busy",
             "storage_operation_failed",
         }
-        read_fd = None
-        write_fd = None
-        writer_task = None
         try:
             _root, volume_root, entries, uncompressed_size = await asyncio.to_thread(
                 prepare_storage_folder_zip, payload.get("path"))
             file_count = sum(not is_directory
                              for _path, _name, is_directory, _size, _mtime in entries)
-            started = await self._send_session_event(
-                ws, "client.storage.folder_download.started", {
-                    "request_id": request_id,
-                    "uncompressed_size": uncompressed_size,
-                    "file_count": file_count,
-                }, pending, send_lock,
-            )
-            if not started.get("accepted"):
-                return
-
-            read_fd, write_fd = os.pipe()
-            os.set_inheritable(read_fd, False)
-            os.set_inheritable(write_fd, False)
-
-            writer_fd = write_fd
-
-            def write_archive():
-                with os.fdopen(writer_fd, "wb") as output:
-                    write_storage_folder_zip(volume_root, entries, output)
-
-            writer_task = asyncio.create_task(asyncio.to_thread(write_archive))
-            write_fd = None
-            digest = hashlib.sha256()
-            total_bytes = 0
-            chunk_count = 0
-            while True:
-                chunk = await asyncio.to_thread(
-                    os.read, read_fd, STORAGE_FOLDER_DOWNLOAD_CHUNK_BYTES)
-                if not chunk:
-                    break
-                total_bytes += len(chunk)
-                chunk_count += 1
-                digest.update(chunk)
-                ack = await self._send_session_event(
-                    ws, "client.storage.folder_download.chunk", {
+            with tempfile.TemporaryFile(mode="w+b") as archive_file:
+                await asyncio.to_thread(
+                    write_storage_folder_zip, volume_root, entries, archive_file)
+                archive_file.flush()
+                archive_file.seek(0)
+                started = await self._send_session_event(
+                    ws, "client.storage.folder_download.started", {
                         "request_id": request_id,
-                        "chunk_index": chunk_count - 1,
-                        "data": base64.b64encode(chunk).decode("ascii"),
+                        "uncompressed_size": uncompressed_size,
+                        "file_count": file_count,
+                    }, pending, send_lock,
+                )
+                if not started.get("accepted"):
+                    return
+
+                digest = hashlib.sha256()
+                total_bytes = 0
+                chunk_count = 0
+                while True:
+                    chunk = await asyncio.to_thread(
+                        archive_file.read, STORAGE_FOLDER_DOWNLOAD_CHUNK_BYTES)
+                    if not chunk:
+                        break
+                    total_bytes += len(chunk)
+                    chunk_count += 1
+                    digest.update(chunk)
+                    ack = await self._send_session_event(
+                        ws, "client.storage.folder_download.chunk", {
+                            "request_id": request_id,
+                            "chunk_index": chunk_count - 1,
+                            "data": base64.b64encode(chunk).decode("ascii"),
+                        }, pending, send_lock,
+                        timeout=STORAGE_FOLDER_DOWNLOAD_TIMEOUT_SECONDS,
+                    )
+                    if not ack.get("accepted"):
+                        logger.info("Storage folder download cancelled (%s)",
+                                    ack.get("reason", "server rejected transfer"))
+                        return
+                ack = await self._send_session_event(
+                    ws, "client.storage.folder_download.complete", {
+                        "request_id": request_id,
+                        "chunk_count": chunk_count,
+                        "size_bytes": total_bytes,
+                        "sha256": digest.hexdigest(),
                     }, pending, send_lock,
                     timeout=STORAGE_FOLDER_DOWNLOAD_TIMEOUT_SECONDS,
                 )
                 if not ack.get("accepted"):
-                    logger.info("Storage folder download cancelled (%s)",
-                                ack.get("reason", "server rejected transfer"))
-                    return
-            await writer_task
-            writer_task = None
-            ack = await self._send_session_event(
-                ws, "client.storage.folder_download.complete", {
-                    "request_id": request_id,
-                    "chunk_count": chunk_count,
-                    "size_bytes": total_bytes,
-                    "sha256": digest.hexdigest(),
-                }, pending, send_lock,
-                timeout=STORAGE_FOLDER_DOWNLOAD_TIMEOUT_SECONDS,
-            )
-            if not ack.get("accepted"):
-                logger.warning("Storage folder completion rejected (%s)",
-                               ack.get("reason", "unknown"))
+                    logger.warning("Storage folder completion rejected (%s)",
+                                   ack.get("reason", "unknown"))
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -2914,23 +3019,6 @@ class AgentClient:
             except Exception:
                 logger.warning("Could not report storage folder download failure (%s)",
                                error_code)
-        finally:
-            if read_fd is not None:
-                try:
-                    os.close(read_fd)
-                except OSError:
-                    pass
-            if write_fd is not None:
-                try:
-                    os.close(write_fd)
-                except OSError:
-                    pass
-            if writer_task is not None:
-                try:
-                    await asyncio.wait_for(writer_task, timeout=5)
-                except Exception:
-                    pass
-
     async def _run_storage_request(self, payload: dict, ws, pending, send_lock):
         logger = logging.getLogger("labguard_client")
         server_expiry_is_authoritative = {
@@ -2957,11 +3045,18 @@ class AgentClient:
                 scan_fields | {"path"},
                 scan_fields | {"scan_approach"},
                 scan_fields | {"path", "scan_approach"},
+                scan_fields | {"load_cache"},
+                scan_fields | {"scan_approach", "load_cache"},
             ])
         elif action == "SCAN_FOLDER":
             valid_fields.append(expected_fields["SCAN_FOLDER"] | {"scan_approach"})
         if not valid_fields or set(payload) not in valid_fields:
             logger.warning("Rejected malformed storage request")
+            return
+        if "load_cache" in payload and (
+                action != "SCAN" or payload["load_cache"] is not True
+                or "path" in payload):
+            logger.warning("Rejected invalid storage cache request")
             return
         requested_scan_approach = payload.get("scan_approach", "OPTIMIZED")
         if requested_scan_approach not in {"CURRENT", "OPTIMIZED"}:
@@ -3025,6 +3120,7 @@ class AgentClient:
             "quarantined_at": None,
             "truncated": False,
             "partial": False,
+            "scanned_paths": [],
             "scan_approach": scan_approach,
             "duration_ms": None,
         }
@@ -3044,14 +3140,32 @@ class AgentClient:
                         path = payload["path"]
                     scan_started_at = asyncio.get_running_loop().time()
                     try:
-                        if path is None:
+                        if payload.get("load_cache"):
+                            if state_dir is None:
+                                raise StorageOperationError("storage_state_unavailable")
+                            scan = await asyncio.to_thread(
+                                load_storage_scan_cache, state_dir)
+                            result.update(scan)
+                        elif path is None:
                             scan = await asyncio.to_thread(scan_storage_optimized)
+                            result.update(scan)
                         else:
                             scan = await asyncio.to_thread(scan_storage_optimized, path)
-                        result.update(scan)
+                            result.update(scan)
                     finally:
-                        result["duration_ms"] = int(
-                            (asyncio.get_running_loop().time() - scan_started_at) * 1000)
+                        if not payload.get("load_cache"):
+                            result["duration_ms"] = int(
+                                (asyncio.get_running_loop().time() - scan_started_at) * 1000)
+                    if not payload.get("load_cache"):
+                        if state_dir is None:
+                            raise StorageOperationError("storage_state_unavailable")
+                        snapshot = await asyncio.to_thread(
+                            save_storage_scan_cache,
+                            state_dir,
+                            result,
+                            folder_path=path if action == "SCAN_FOLDER" else None,
+                        )
+                        result["scanned_paths"] = snapshot["scanned_paths"]
                 elif state_dir is None:
                     raise StorageOperationError("storage_state_unavailable")
                 elif action == "QUARANTINE":
@@ -3111,6 +3225,7 @@ class AgentClient:
                     "batch_count": 1000,
                     item_key: candidate,
                     "volumes": result["volumes"] if not chunks else [],
+                    "scanned_paths": result["scanned_paths"] if not chunks else [],
                 }
                 while (len(candidate) > 1
                        and len(json.dumps(probe, separators=(",", ":")).encode("utf-8")) > 48 * 1024):
@@ -3146,6 +3261,11 @@ class AgentClient:
                 "quarantine_items": chunk if item_key == "quarantine_items" else [],
                 "purge_results": chunk if item_key == "purge_results" else [],
             }
+            if action in {"SCAN", "SCAN_FOLDER"}:
+                batch_payload["scanned_paths"] = (
+                    result["scanned_paths"] if batch_index == 0 else [])
+            else:
+                batch_payload.pop("scanned_paths", None)
             ack = await self._send_session_event(
                 ws, "client.storage.result", batch_payload, pending, send_lock)
             if not ack.get("accepted"):

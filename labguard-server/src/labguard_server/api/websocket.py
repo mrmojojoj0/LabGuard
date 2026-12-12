@@ -42,6 +42,13 @@ from labguard_server.core.schemas import FileDeliveryResultIn
 from labguard_server.features.files.deliveries import dispatch_pending_deliveries, record_delivery_result
 from labguard_server.core.schemas import ExamBrowserScanIn
 from labguard_server.features.screenshots.service import receive_chunk, fail_capture
+from labguard_server.features.screenshots.streaming import (
+    MAX_SCREEN_FRAME_BYTES,
+    SCREEN_STREAM_HEADER_BYTES,
+    audit_screen_stream_end,
+    end_screen_stream,
+    publish_screen_frame,
+)
 from labguard_server.features.storage.downloads import (
     complete_storage_download,
     disconnect_storage_downloads,
@@ -321,7 +328,7 @@ def resolve_storage_request(application, device_id: UUID,
         return False
     if pending["batch_count"] is not None and pending["batch_count"] != result.batch_count:
         return False
-    if result.batch_index != 0 and result.volumes:
+    if result.batch_index != 0 and (result.volumes or result.scanned_paths):
         return False
     pending["batch_count"] = result.batch_count
     index = result.batch_index
@@ -352,7 +359,7 @@ def resolve_storage_request(application, device_id: UUID,
         combined["purge_results"] = [
             item for batch in batches for item in (batch or {}).get("purge_results", [])
         ]
-        if (len(combined["entries"]) > 1500
+        if (len(combined["entries"]) > 20_000
                 or len(combined["quarantine_items"]) > 1024
                 or len(combined["purge_results"]) > 1024):
             return False
@@ -485,6 +492,17 @@ async def send_screenshot_request(application, device_id: UUID, payload: dict) -
         return False
 
 
+async def send_screen_stream_command(application, device_id: UUID, payload: dict) -> bool:
+    websocket = application.state.active_devices.get(device_id)
+    if websocket is None:
+        return False
+    try:
+        await _send(websocket, device_id, "server.screen_stream.command", payload)
+        return True
+    except (RuntimeError, WebSocketDisconnect):
+        return False
+
+
 async def send_terminal_command(application, device_id: UUID, payload: dict) -> bool:
     websocket = application.state.active_devices.get(device_id)
     if websocket is None:
@@ -526,6 +544,14 @@ async def agent_session(websocket: WebSocket):
     active = websocket.app.state.active_devices
     previous = active.get(device_id)
     if previous is not None:
+        old_stream = end_screen_stream(websocket.app, device_id)
+        if old_stream is not None:
+            await asyncio.to_thread(
+                audit_screen_stream_end,
+                websocket.app,
+                old_stream,
+                "agent_connection_replaced",
+            )
         try:
             await previous.close(code=4001, reason="connection_replaced")
         except RuntimeError:
@@ -569,7 +595,23 @@ async def agent_session(websocket: WebSocket):
         await dispatch_pending_deliveries(websocket.app, device_id)
 
         while True:
-            raw = await websocket.receive_text()
+            message = await websocket.receive()
+            if message["type"] == "websocket.disconnect":
+                return
+            if active.get(device_id) is not websocket:
+                await websocket.close(code=4001, reason="connection_replaced")
+                return
+            binary = message.get("bytes")
+            if binary is not None:
+                if len(binary) > SCREEN_STREAM_HEADER_BYTES + MAX_SCREEN_FRAME_BYTES:
+                    await websocket.close(code=4400, reason="screen_frame_too_large")
+                    return
+                publish_screen_frame(websocket.app, device_id, binary)
+                continue
+            raw = message.get("text")
+            if not isinstance(raw, str):
+                await websocket.close(code=4400, reason="invalid_agent_frame")
+                return
             try:
                 event = _parse(raw)
             except ValueError:
@@ -768,7 +810,7 @@ async def agent_session(websocket: WebSocket):
                         result = await receive_storage_folder_download_chunk(
                             websocket.app, device_id, folder_payload)
                     elif event.type == "client.storage.folder_download.complete":
-                        result = complete_storage_folder_download(
+                        result = await complete_storage_folder_download(
                             websocket.app, device_id, folder_payload)
                     else:
                         result = fail_storage_folder_download(
@@ -1324,6 +1366,14 @@ async def agent_session(websocket: WebSocket):
         return
     finally:
         if active.get(device_id) is websocket:
+            stream = end_screen_stream(websocket.app, device_id)
+            if stream is not None:
+                await asyncio.to_thread(
+                    audit_screen_stream_end,
+                    websocket.app,
+                    stream,
+                    "device_disconnected",
+                )
             active.pop(device_id, None)
             websocket.app.state.active_device_send_locks.pop(device_id, None)
             disconnect_storage_downloads(websocket.app, device_id)

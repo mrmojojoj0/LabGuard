@@ -2,11 +2,61 @@
 import sys
 import os
 import tempfile
+import io
+import struct
+import time
 from pathlib import Path
 from uuid import UUID
 
+MAX_STREAM_FRAME_BYTES = 512 * 1024
+STREAM_FPS = 24
+
+
+def _stream_frames() -> int:
+    previous_stderr = sys.stderr
+    sys.stderr = open(os.devnull, "w", encoding="utf-8")
+    try:
+        try:
+            from PIL import Image, ImageGrab
+        except ImportError:
+            return 10
+
+        interval = 1 / STREAM_FPS
+        next_frame_at = time.perf_counter()
+        while True:
+            image = ImageGrab.grab(all_screens=True)
+            image.thumbnail((1280, 720), Image.Resampling.LANCZOS)
+            output = io.BytesIO()
+            image.convert("RGB").save(output, "JPEG", quality=55)
+            content = output.getvalue()
+            if len(content) > MAX_STREAM_FRAME_BYTES:
+                image.thumbnail((960, 540), Image.Resampling.LANCZOS)
+                output = io.BytesIO()
+                image.convert("RGB").save(output, "JPEG", quality=40)
+                content = output.getvalue()
+            if len(content) > MAX_STREAM_FRAME_BYTES:
+                return 14
+            sys.stdout.buffer.write(struct.pack(">I", len(content)))
+            sys.stdout.buffer.write(content)
+            sys.stdout.buffer.flush()
+            next_frame_at += interval
+            delay = next_frame_at - time.perf_counter()
+            if delay > 0:
+                time.sleep(delay)
+            else:
+                next_frame_at = time.perf_counter()
+    except BrokenPipeError:
+        return 0
+    except Exception:
+        return 11
+    finally:
+        sys.stderr.close()
+        sys.stderr = previous_stderr
+
 
 def main() -> int:
+    if len(sys.argv) == 2 and sys.argv[1] == "--stream":
+        return _stream_frames()
     if len(sys.argv) != 2:
         return 2
     try:

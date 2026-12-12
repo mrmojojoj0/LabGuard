@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Camera, Image, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Camera, Image, Monitor, Square, Trash2 } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Empty, PageHeader, Panel, QueryError, Skeleton, StatusBadge } from "../../components/ui";
 import { useAuth } from "../auth/AuthProvider";
@@ -92,18 +92,85 @@ export function DeviceScreenshotPanel({ deviceId }: { deviceId: string }) {
   const { admin } = useAuth();
   const queryClient = useQueryClient();
   const allowed = admin?.role === "LAB_ADMIN" || admin?.role === "SUPER_ADMIN";
+  const [streamId, setStreamId] = useState<string | null>(null);
+  const [streamError, setStreamError] = useState<string | null>(null);
+  const streamIdRef = useRef<string | null>(null);
+  const mountedRef = useRef(false);
   const captures = useQuery({ queryKey: ["screenshots", deviceId], queryFn: () => devicesApi.screenshots(deviceId),
     refetchInterval: (query) => query.state.data?.some((item) => item.status === "PENDING") ? 1500 : 10_000,
     enabled: allowed });
+  useEffect(() => {
+    if (!allowed) return;
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      const activeId = streamIdRef.current;
+      streamIdRef.current = null;
+      if (activeId) {
+        void devicesApi.stopScreenStream(deviceId, activeId).catch((error: unknown) => {
+          console.error("Could not stop the live screen preview after leaving the device page.", error);
+        });
+      }
+    };
+  }, [allowed, deviceId]);
+  const startStream = useMutation({
+    mutationFn: () => devicesApi.startScreenStream(deviceId),
+    onSuccess: (result) => {
+      if (!mountedRef.current) {
+        void devicesApi.stopScreenStream(deviceId, result.stream_id).catch((error: unknown) => {
+          console.error("Could not stop a screen preview that started after the page closed.", error);
+        });
+        return;
+      }
+      streamIdRef.current = result.stream_id;
+      setStreamId(result.stream_id);
+      setStreamError(null);
+    },
+  });
+  const stopStream = useMutation({
+    mutationFn: (id: string) => devicesApi.stopScreenStream(deviceId, id),
+    onSuccess: (_result, stoppedId) => {
+      if (streamIdRef.current === stoppedId) streamIdRef.current = null;
+      setStreamId((current) => current === stoppedId ? null : current);
+    },
+    onError: (error: Error) => setStreamError(error.message),
+  });
   const request = useMutation({ mutationFn: () => devicesApi.requestScreenshot(deviceId),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["screenshots"] }) });
   const remove = useMutation({ mutationFn: devicesApi.deleteScreenshot,
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["screenshots"] }) });
   if (!allowed) return <Panel><p className="m-0 p-2 text-[12px] text-[var(--color-muted)]">Screenshot capture requires lab-admin access.</p></Panel>;
+  const streamErrorMessage = streamError ?? startStream.error?.message;
   return <div className="grid gap-4">
     <Panel>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="m-0 flex items-center gap-2 text-[13px] font-bold"><Monitor size={15} /> Monitor screen</h2>
+          <p className="mb-0 mt-1 text-[12px] text-[var(--color-muted)]">Live-only MJPEG preview · target up to 24 FPS at 720p · no recording. It runs until you stop it or leave this page.</p>
+        </div>
+        {streamId
+          ? <Button disabled={stopStream.isPending} onClick={() => stopStream.mutate(streamId)}><Square size={13} /> {stopStream.isPending ? "Stopping…" : "Stop preview"}</Button>
+          : <Button disabled={startStream.isPending || request.isPending} onClick={() => startStream.mutate()}><Monitor size={14} /> {startStream.isPending ? "Starting…" : "Start live preview"}</Button>}
+      </div>
+      <div className="aspect-video overflow-hidden rounded-lg border border-[var(--color-border)] bg-black">
+        {streamId
+          ? <img
+              className="h-full w-full object-contain"
+              src={devicesApi.screenStreamUrl(deviceId, streamId)}
+              alt="Live client screen preview"
+              onError={() => {
+                setStreamError("The live screen stream stopped or could not be loaded.");
+                stopStream.mutate(streamId);
+              }}
+            />
+          : <div className="grid h-full place-items-center px-4 text-center text-[12px] text-white/70"><div><Monitor className="mx-auto mb-2" size={28} /><p className="m-0">{startStream.isPending ? "Connecting to device…" : "Preview is stopped."}</p></div></div>}
+      </div>
+      <p className="mb-0 mt-2 text-[12px] text-[var(--color-muted)]" role="status">{streamId ? "Preview is active. Actual frame rate depends on device performance and network speed." : "Preview is stopped."}</p>
+      {streamErrorMessage && <p className="mb-0 mt-2 text-[12px] text-red-600" role="alert">{streamErrorMessage}</p>}
+    </Panel>
+    <Panel>
       <div className="flex flex-wrap items-center gap-3">
-        <Button disabled={request.isPending} onClick={() => request.mutate()}><Camera size={14} /> {request.isPending ? "Requesting…" : "Capture screen"}</Button>
+        <Button disabled={request.isPending || Boolean(streamId) || startStream.isPending} onClick={() => request.mutate()}><Camera size={14} /> {request.isPending ? "Requesting…" : "Capture screen"}</Button>
         <span className="text-[12px] text-[var(--color-muted)]">Requires an online device with an active Windows desktop session.</span>
       </div>
       {request.isError && <p className="mb-0 mt-2 text-[12px] text-red-600">{request.error.message}</p>}
