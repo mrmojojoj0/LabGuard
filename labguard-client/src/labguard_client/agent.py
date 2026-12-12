@@ -61,11 +61,13 @@ from labguard_client.features.files.delivery import receive_file_delivery
 from labguard_client.features.network.events import WfpEventReader
 from labguard_client.features.storage.operations import (
     MAX_STORAGE_DOWNLOAD_BYTES,
+    open_storage_file,
     StorageOperationError,
     list_quarantined,
     purge_quarantined,
     quarantine_path,
-    read_storage_file,
+    read_storage_file_chunk,
+    verify_storage_file_unchanged,
     prepare_storage_folder_zip,
     restore_quarantined,
     write_storage_folder_zip,
@@ -75,9 +77,10 @@ from labguard_client.features.terminal import TerminalManager
 
 GUI_UNINSTALL_VERIFICATION_TIMEOUT_SECONDS = 120
 GUI_UNINSTALL_VERIFICATION_RETRY_SECONDS = 5
-STORAGE_DOWNLOAD_CHUNK_BYTES = 32 * 1024
+STORAGE_DOWNLOAD_CHUNK_BYTES = 512 * 1024
 STORAGE_FOLDER_DOWNLOAD_CHUNK_BYTES = 512 * 1024
 STORAGE_FOLDER_DOWNLOAD_TIMEOUT_SECONDS = 2 * 60 * 60
+STORAGE_DOWNLOAD_TIMEOUT_SECONDS = 2 * 60 * 60
 
 
 def _uninstaller_command_for_log(executable: str, arguments: tuple[str, ...]) -> str:
@@ -658,7 +661,10 @@ class AgentClient:
                 encoded_size = len(encoded.encode("utf-8"))
                 max_frame_size = (
                     760 * 1024
-                    if event_type == "client.storage.folder_download.chunk"
+                    if event_type in {
+                        "client.storage.download.chunk",
+                        "client.storage.folder_download.chunk",
+                    }
                     else 60 * 1024
                 )
                 if encoded_size > max_frame_size and event_type == "client.telemetry":
@@ -2732,35 +2738,56 @@ class AgentClient:
                 raise StorageOperationError("storage_operation_failed")
             if expected_size > MAX_STORAGE_DOWNLOAD_BYTES:
                 raise StorageOperationError("file_too_large")
-            content = await asyncio.to_thread(
-                read_storage_file, payload.get("path"), expected_size)
-            chunk_count = (len(content) + STORAGE_DOWNLOAD_CHUNK_BYTES - 1) // STORAGE_DOWNLOAD_CHUNK_BYTES
-            for chunk_index in range(chunk_count):
-                start = chunk_index * STORAGE_DOWNLOAD_CHUNK_BYTES
-                chunk = content[start:start + STORAGE_DOWNLOAD_CHUNK_BYTES]
+            stream, initial_metadata = await asyncio.to_thread(
+                open_storage_file, payload.get("path"), expected_size)
+            try:
+                chunk_count = (
+                    expected_size + STORAGE_DOWNLOAD_CHUNK_BYTES - 1
+                ) // STORAGE_DOWNLOAD_CHUNK_BYTES
+                digest = hashlib.sha256()
+                bytes_read = 0
+                for chunk_index in range(chunk_count):
+                    chunk = await asyncio.to_thread(
+                        read_storage_file_chunk, stream,
+                        STORAGE_DOWNLOAD_CHUNK_BYTES)
+                    expected_chunk_size = min(
+                        STORAGE_DOWNLOAD_CHUNK_BYTES,
+                        expected_size - bytes_read,
+                    )
+                    if len(chunk) != expected_chunk_size:
+                        raise StorageOperationError("file_changed")
+                    digest.update(chunk)
+                    bytes_read += len(chunk)
+                    ack = await self._send_session_event(
+                        ws, "client.storage.download.chunk", {
+                            "request_id": request_id,
+                            "chunk_index": chunk_index,
+                            "chunk_count": chunk_count,
+                            "data": base64.b64encode(chunk).decode("ascii"),
+                        }, pending, send_lock,
+                        timeout=STORAGE_DOWNLOAD_TIMEOUT_SECONDS,
+                    )
+                    if not ack.get("accepted"):
+                        logger.warning("Storage download chunk rejected (%s)",
+                                       ack.get("reason", "unknown"))
+                        return
+                await asyncio.to_thread(
+                    verify_storage_file_unchanged, stream, expected_size,
+                    bytes_read, initial_metadata)
                 ack = await self._send_session_event(
-                    ws, "client.storage.download.chunk", {
+                    ws, "client.storage.download.complete", {
                         "request_id": request_id,
-                        "chunk_index": chunk_index,
                         "chunk_count": chunk_count,
-                        "data": base64.b64encode(chunk).decode("ascii"),
+                        "size_bytes": bytes_read,
+                        "sha256": digest.hexdigest(),
                     }, pending, send_lock,
+                    timeout=STORAGE_DOWNLOAD_TIMEOUT_SECONDS,
                 )
                 if not ack.get("accepted"):
-                    logger.warning("Storage download chunk rejected (%s)",
+                    logger.warning("Storage download completion rejected (%s)",
                                    ack.get("reason", "unknown"))
-                    return
-            ack = await self._send_session_event(
-                ws, "client.storage.download.complete", {
-                    "request_id": request_id,
-                    "chunk_count": chunk_count,
-                    "size_bytes": len(content),
-                    "sha256": hashlib.sha256(content).hexdigest(),
-                }, pending, send_lock,
-            )
-            if not ack.get("accepted"):
-                logger.warning("Storage download completion rejected (%s)",
-                               ack.get("reason", "unknown"))
+            finally:
+                await asyncio.to_thread(stream.close)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -2781,6 +2808,7 @@ class AgentClient:
                         "request_id": request_id,
                         "error_code": error_code,
                     }, pending, send_lock,
+                    timeout=STORAGE_DOWNLOAD_TIMEOUT_SECONDS,
                 )
             except Exception:
                 logger.warning("Could not report storage download failure (%s)", error_code)
@@ -2952,8 +2980,8 @@ class AgentClient:
                 or action == "SCAN" and "path" in payload
             )
             maximum_expiry = (
-                timedelta(hours=2, minutes=1) if action == "DOWNLOAD_FOLDER"
-                else timedelta(minutes=11) if action in {"PURGE", "DOWNLOAD"}
+                timedelta(hours=2, minutes=1) if action in {"DOWNLOAD", "DOWNLOAD_FOLDER"}
+                else timedelta(minutes=11) if action == "PURGE"
                 else timedelta(hours=1, minutes=1) if is_long_scan
                 else timedelta(minutes=3)
             )

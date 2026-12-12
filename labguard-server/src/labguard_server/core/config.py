@@ -25,6 +25,7 @@ class Settings:
     software_job_max_runtime_seconds: int = 1800
     ipinfo_token: str | None = None
     screenshot_storage_dir: str = "data/screenshots"
+    storage_download_dir: str | None = None
     file_upload_max_size_mb: int = 102400
     camera_encryption_key: str | None = None
     camera_detection_model: str = "data/models/ssd_mobilenet_v1_12.onnx"
@@ -56,6 +57,7 @@ class Settings:
             ipinfo_token=os.getenv("IPINFO_TOKEN") or None,
             screenshot_storage_dir=os.getenv("SCREENSHOT_STORAGE_DIR",
                 str(Path(__file__).resolve().parents[2] / "data" / "screenshots")),
+            storage_download_dir=os.getenv("STORAGE_DOWNLOAD_DIR") or None,
             file_upload_max_size_mb=int(os.getenv("FILE_UPLOAD_MAX_SIZE_MB", "102400")),
             camera_encryption_key=os.getenv("CAMERA_ENCRYPTION_KEY") or None,
             camera_detection_model=os.getenv("CAMERA_DETECTION_MODEL", "data/models/ssd_mobilenet_v1_12.onnx"),

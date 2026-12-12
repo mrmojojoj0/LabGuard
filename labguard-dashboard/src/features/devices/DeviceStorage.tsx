@@ -521,7 +521,7 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
                                   {folderDownload.isPending
                                     ? <RefreshCw size={13} className="animate-spin" />
                                     : <Download size={13} />}
-                                  {folderDownload.isPending ? "Preparing…" : "Download .zip"}
+                                  {folderDownload.isPending ? "Preparing…" : "Download as .zip"}
                                 </span>
                               </Button>
                             )}

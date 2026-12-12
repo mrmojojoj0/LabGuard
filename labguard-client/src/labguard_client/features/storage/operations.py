@@ -441,7 +441,7 @@ def _find_storage_target(path_text: str) -> tuple[Path, Path]:
     raise StorageOperationError("path_not_allowed", reason)
 
 
-def read_storage_file(path_text: str, expected_size: int) -> bytes:
+def open_storage_file(path_text: str, expected_size: int):
     if (not isinstance(path_text, str) or not path_text
             or type(expected_size) is not int or expected_size < 0):
         raise StorageOperationError("invalid_request")
@@ -452,24 +452,59 @@ def read_storage_file(path_text: str, expected_size: int) -> bytes:
             part.casefold() == QUARANTINE_DIRECTORY.casefold()
             for part in target.parts):
         raise StorageOperationError("not_a_regular_file_or_directory")
+    stream = None
     try:
-        with target.open("rb") as stream:
-            metadata = os.fstat(stream.fileno())
-            if not stat.S_ISREG(metadata.st_mode):
-                raise StorageOperationError("not_a_regular_file_or_directory")
-            if metadata.st_size != expected_size:
-                raise StorageOperationError("file_changed")
-            content = stream.read(MAX_STORAGE_DOWNLOAD_BYTES + 1)
-            final_metadata = os.fstat(stream.fileno())
+        stream = target.open("rb")
+        metadata = os.fstat(stream.fileno())
+        if not stat.S_ISREG(metadata.st_mode):
+            raise StorageOperationError("not_a_regular_file_or_directory")
+        if metadata.st_size != expected_size:
+            raise StorageOperationError("file_changed")
+        return stream, metadata
     except StorageOperationError:
+        if stream is not None:
+            stream.close()
         raise
     except OSError as exc:
+        if stream is not None:
+            stream.close()
         raise StorageOperationError(_storage_os_error_code(exc)) from exc
-    if (len(content) != expected_size
-            or final_metadata.st_size != metadata.st_size
-            or final_metadata.st_mtime_ns != metadata.st_mtime_ns):
+
+
+def read_storage_file_chunk(stream, chunk_bytes: int) -> bytes:
+    try:
+        return stream.read(chunk_bytes)
+    except OSError as exc:
+        raise StorageOperationError(_storage_os_error_code(exc)) from exc
+
+
+def verify_storage_file_unchanged(stream, expected_size: int, bytes_read: int,
+                                  initial_metadata) -> None:
+    try:
+        final_metadata = os.fstat(stream.fileno())
+    except OSError as exc:
+        raise StorageOperationError(_storage_os_error_code(exc)) from exc
+    if (bytes_read != expected_size
+            or final_metadata.st_size != initial_metadata.st_size
+            or final_metadata.st_mtime_ns != initial_metadata.st_mtime_ns):
         raise StorageOperationError("file_changed")
-    return content
+
+
+def read_storage_file(path_text: str, expected_size: int) -> bytes:
+    """Read a scanned file with bounded per-read allocations for callers needing bytes."""
+    stream, metadata = open_storage_file(path_text, expected_size)
+    content = bytearray()
+    try:
+        while len(content) < expected_size:
+            chunk = read_storage_file_chunk(
+                stream, min(512 * 1024, expected_size - len(content)))
+            if not chunk:
+                break
+            content.extend(chunk)
+        verify_storage_file_unchanged(stream, expected_size, len(content), metadata)
+    finally:
+        stream.close()
+    return bytes(content)
 
 
 def prepare_storage_folder_zip(path_text: str) -> tuple[Path, Path, list[tuple[Path, str, bool, int, int]], int]:

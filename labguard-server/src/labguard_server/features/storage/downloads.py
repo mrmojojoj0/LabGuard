@@ -14,8 +14,8 @@ from uuid import UUID
 from labguard_server.features.screenshots.service import _storage_root
 
 MAX_STORAGE_DOWNLOAD_BYTES = 25 * 1024 * 1024 * 1024
-STORAGE_DOWNLOAD_CHUNK_BYTES = 32 * 1024
-STORAGE_DOWNLOAD_TIMEOUT_SECONDS = 600
+STORAGE_DOWNLOAD_CHUNK_BYTES = 512 * 1024
+STORAGE_DOWNLOAD_TIMEOUT_SECONDS = 2 * 60 * 60
 MAX_ACTIVE_STORAGE_DOWNLOADS = 8
 MAX_STORAGE_FOLDER_BYTES = 5 * 1024 * 1024 * 1024
 MAX_STORAGE_FOLDER_ZIP_BYTES = MAX_STORAGE_FOLDER_BYTES + 128 * 1024 * 1024
@@ -65,7 +65,13 @@ class StorageFolderDownloadTransfer:
 
 
 def _download_root(settings) -> Path:
-    return _storage_root(settings)
+    configured_dir = getattr(settings, "storage_download_dir", None)
+    if not configured_dir:
+        return _storage_root(settings)
+    root = Path(configured_dir).expanduser().resolve()
+    if root == Path(root.anchor):
+        raise RuntimeError("Storage download directory must be a subdirectory, not a volume root")
+    return _storage_root(settings, root)
 
 
 def create_storage_download(application, settings, request_id: UUID, device_id: UUID,
@@ -74,10 +80,15 @@ def create_storage_download(application, settings, request_id: UUID, device_id: 
     if len(downloads) >= MAX_ACTIVE_STORAGE_DOWNLOADS:
         raise RuntimeError("Storage download service is busy")
     root = _download_root(settings)
-    now = time.monotonic()
+    wall_time = time.time()
+    active_paths = {
+        transfer.path for transfer in downloads.values()
+        if isinstance(transfer, StorageDownloadTransfer)
+    }
     for stale in root.glob("*.part"):
         try:
-            if now - stale.stat().st_mtime > 3600:
+            if (stale not in active_paths
+                    and wall_time - stale.stat().st_mtime > STORAGE_DOWNLOAD_TIMEOUT_SECONDS + 3600):
                 stale.unlink(missing_ok=True)
         except OSError:
             continue
@@ -91,7 +102,7 @@ def create_storage_download(application, settings, request_id: UUID, device_id: 
         path=path,
         output=output,
         future=asyncio.get_running_loop().create_future(),
-        created_at=now,
+        created_at=time.monotonic(),
         expected_chunks=math.ceil(expected_size / STORAGE_DOWNLOAD_CHUNK_BYTES),
         digest=hashlib.sha256(),
     )

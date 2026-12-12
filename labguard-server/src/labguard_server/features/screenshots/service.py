@@ -28,8 +28,8 @@ def expired_at(value) -> bool:
     return value <= now_utc()
 
 
-def _storage_root(settings) -> Path:
-    root = Path(settings.screenshot_storage_dir).expanduser().resolve()
+def _storage_root(settings, directory: str | Path | None = None) -> Path:
+    root = Path(directory or settings.screenshot_storage_dir).expanduser().resolve()
     root.mkdir(parents=True, exist_ok=True)
     if root not in _secured_roots:
         if os.name == "nt":

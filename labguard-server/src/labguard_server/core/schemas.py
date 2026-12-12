@@ -575,15 +575,15 @@ class StorageDownloadCreateIn(BaseModel):
 class StorageDownloadChunkIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     request_id: UUID
-    chunk_index: StrictInt = Field(ge=0, le=799)
-    chunk_count: StrictInt = Field(ge=0, le=800)
-    data: StrictStr = Field(min_length=1, max_length=44000)
+    chunk_index: StrictInt = Field(ge=0, le=51_199)
+    chunk_count: StrictInt = Field(ge=0, le=51_200)
+    data: StrictStr = Field(min_length=1, max_length=710_000)
 
 
 class StorageDownloadCompleteIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     request_id: UUID
-    chunk_count: StrictInt = Field(ge=0, le=800)
+    chunk_count: StrictInt = Field(ge=0, le=51_200)
     size_bytes: StrictInt = Field(ge=0, le=25 * 1024 * 1024 * 1024)
     sha256: StrictStr = Field(pattern=r"^[0-9a-f]{64}$")
 
