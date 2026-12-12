@@ -2655,16 +2655,20 @@ class AgentClient:
             expires = datetime.fromisoformat(payload["expires_at"].replace("Z", "+00:00"))
             if operation not in {"LIST", "TERMINATE", "KILL"}:
                 raise ValueError("unsupported operation")
+            if expires.tzinfo is None:
+                raise ValueError("request expiry must include a timezone")
             now = datetime.now(UTC)
-            if expires.astimezone(UTC) > now + timedelta(minutes=2):
+            if (operation != "LIST"
+                    and expires.astimezone(UTC) > now + timedelta(minutes=2)):
                 raise ValueError("request expiry exceeds the supported window")
-            if expires.astimezone(UTC) <= now:
-                result_code = "request_expired"
-                processes = []
-                batch_count = 1
-            elif operation == "LIST":
+            expired_by_local_clock = expires.astimezone(UTC) <= now
+            if operation == "LIST":
                 if payload["target_pid"] is not None or payload["target_created_at_us"] is not None:
                     raise ValueError("list request has an unexpected target")
+                if (expired_by_local_clock
+                        or expires.astimezone(UTC) > now + timedelta(minutes=2)):
+                    logger.warning(
+                        "Process list expiry is outside the local clock window; relying on server expiry")
                 result_code = None
                 try:
                     processes = await asyncio.to_thread(list_processes, limit=MAX_PROCESSES + 1)
@@ -2678,6 +2682,10 @@ class AgentClient:
                 batches = [processes[index:index + batch_size]
                            for index in range(0, len(processes), batch_size)] or [[]]
                 batch_count = len(batches)
+            elif expired_by_local_clock:
+                result_code = "request_expired"
+                processes = []
+                batch_count = 1
             else:
                 pid, created_at_us = payload["target_pid"], payload["target_created_at_us"]
                 if (not isinstance(pid, int) or isinstance(pid, bool) or not 1 <= pid <= 2_147_483_647
@@ -2719,8 +2727,6 @@ class AgentClient:
             "storage_access_denied", "storage_file_busy", "storage_operation_failed",
         }
         try:
-            if expires.astimezone(UTC) <= datetime.now(UTC):
-                raise StorageOperationError("request_expired")
             expected_size = payload.get("size_bytes")
             if type(expected_size) is not int or expected_size < 0:
                 raise StorageOperationError("storage_operation_failed")
@@ -2792,8 +2798,6 @@ class AgentClient:
         write_fd = None
         writer_task = None
         try:
-            if expires.astimezone(UTC) <= datetime.now(UTC):
-                raise StorageOperationError("request_expired")
             _root, volume_root, entries, uncompressed_size = await asyncio.to_thread(
                 prepare_storage_folder_zip, payload.get("path"))
             file_count = sum(not is_directory
@@ -2901,6 +2905,9 @@ class AgentClient:
 
     async def _run_storage_request(self, payload: dict, ws, pending, send_lock):
         logger = logging.getLogger("labguard_client")
+        server_expiry_is_authoritative = {
+            "SCAN", "SCAN_FOLDER", "LIST_QUARANTINE", "DOWNLOAD", "DOWNLOAD_FOLDER",
+        }
         if not isinstance(payload, dict):
             logger.warning("Rejected malformed storage request")
             return
@@ -2938,6 +2945,8 @@ class AgentClient:
         try:
             request_id = str(UUID(payload["request_id"]))
             expires = datetime.fromisoformat(payload["expires_at"].replace("Z", "+00:00"))
+            if expires.tzinfo is None:
+                raise ValueError("request expiry must include a timezone")
             is_long_scan = (
                 action == "SCAN_FOLDER"
                 or action == "SCAN" and "path" in payload
@@ -2948,9 +2957,16 @@ class AgentClient:
                 else timedelta(hours=1, minutes=1) if is_long_scan
                 else timedelta(minutes=3)
             )
-            if (expires.tzinfo is None
-                    or expires.astimezone(UTC) > datetime.now(UTC) + maximum_expiry):
+            now = datetime.now(UTC)
+            expiry_utc = expires.astimezone(UTC)
+            if (action not in server_expiry_is_authoritative
+                    and expiry_utc > now + maximum_expiry):
                 raise ValueError("invalid expiry")
+            if (action in server_expiry_is_authoritative
+                    and (expiry_utc <= now or expiry_utc > now + maximum_expiry)):
+                logger.warning(
+                    "Read-only storage request expiry is outside the local clock window; "
+                    "relying on server expiry")
         except (TypeError, ValueError, AttributeError):
             logger.warning("Rejected invalid storage request identity or expiry")
             return
@@ -2985,7 +3001,8 @@ class AgentClient:
             "duration_ms": None,
         }
         try:
-            if expires.astimezone(UTC) <= datetime.now(UTC):
+            if (action not in server_expiry_is_authoritative
+                    and expires.astimezone(UTC) <= datetime.now(UTC)):
                 result["status"] = "FAILED"
                 result["result_code"] = "request_expired"
             else:
