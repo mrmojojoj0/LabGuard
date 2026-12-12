@@ -1,4 +1,4 @@
-import { api } from "../../lib/api";
+import { api, apiBaseUrl, apiBlob } from "../../lib/api";
 import type {
   Device,
   DeviceProcessRequest,
@@ -15,7 +15,6 @@ import type {
   TelemetrySummary,
   TerminalExecutionMode,
   TerminalSession,
-  TerminalSessionOutput,
   TerminalShell,
 } from "../../lib/types";
 export const devicesApi = {
@@ -82,6 +81,19 @@ export const devicesApi = {
         path,
       }),
     }),
+  downloadStorageFile: (deviceId: string, scanId: string, path: string) =>
+    apiBlob(`/devices/${deviceId}/storage/download`, {
+      method: "POST",
+      body: JSON.stringify({ scan_id: scanId, path }),
+    }),
+  startStorageFolderDownload: (deviceId: string, scanId: string, path: string) =>
+    api<{ request_id: string; download_url: string }>(
+      `/devices/${deviceId}/storage/download-folder`, {
+        method: "POST",
+        body: JSON.stringify({ scan_id: scanId, path }),
+      },
+    ),
+  storageFolderDownloadUrl: (path: string) => `${apiBaseUrl}/api/v1${path}`,
   quarantineStorageEntry: (deviceId: string, scanId: string, path: string) =>
     api<StorageOperationResponse>(`/devices/${deviceId}/storage/quarantine`, {
       method: "POST", body: JSON.stringify({ scan_id: scanId, path }),
@@ -109,8 +121,11 @@ export const devicesApi = {
   }) => api<TerminalSession>("/terminal/sessions", {
     method: "POST", body: JSON.stringify(request),
   }),
-  terminalSession: (sessionId: string, after: number) =>
-    api<TerminalSessionOutput>(`/terminal/sessions/${sessionId}?after=${after}&wait_seconds=1`),
+  terminalOutputStream: (sessionId: string, after: number) =>
+    new EventSource(
+      `${apiBaseUrl}/api/v1/terminal/sessions/${encodeURIComponent(sessionId)}/stream?after=${after}`,
+      { withCredentials: true },
+    ),
   sendTerminalInput: (sessionId: string, data: string) =>
     api<{ accepted: boolean }>(`/terminal/sessions/${sessionId}/input`, {
       method: "POST", body: JSON.stringify({ data }),

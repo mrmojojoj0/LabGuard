@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { ArrowLeft, ChevronRight, HardDrive, RefreshCw, RotateCcw, ShieldCheck, Trash2 } from "lucide-react";
+import { ArrowLeft, ChevronRight, Download, HardDrive, RefreshCw, RotateCcw, ShieldCheck, Trash2 } from "lucide-react";
 import { Button, Panel, PanelTitle } from "../../components/ui";
 import { useToast } from "../../components/Toast";
 import { devicesApi } from "./api";
@@ -11,6 +11,8 @@ import type {
 } from "../../lib/types";
 
 const chartColors = ["#4a83d4", "#20a078", "#c28b26", "#9b6bd3", "#d05b65", "#318ca5", "#d57939", "#66865b"];
+const maxDownloadBytes = 25 * 1024 * 1024;
+const maxFolderDownloadBytes = 5 * 1024 * 1024 * 1024;
 
 function normalizedPath(value: string) {
   return value.replace(/[\\/]+$/, "").toLocaleLowerCase();
@@ -47,6 +49,8 @@ function resultError(result: StorageOperationResponse) {
     path_not_allowed: "That path is outside a mounted volume, is a volume root, or contains a link.",
     path_not_found: "That path no longer exists. Run a new scan.",
     not_a_regular_file_or_directory: "Only regular files and folders can be quarantined.",
+    folder_too_large: "Folders larger than 5 GiB cannot be downloaded as a ZIP.",
+    folder_too_many_files: "This folder contains too many entries to package safely.",
     path_type_changed: "The item's type changed since it was scanned. Scan it again before quarantining.",
     quarantine_index_unavailable: "The endpoint quarantine index could not be read.",
     quarantine_index_invalid: "The endpoint quarantine index is invalid; no files were moved.",
@@ -63,6 +67,8 @@ function resultError(result: StorageOperationResponse) {
     request_expired: "The request expired before the endpoint completed it.",
     storage_operation_failed: "The endpoint could not complete the storage operation.",
     storage_result_too_large: "The endpoint result exceeded the supported response size.",
+    file_too_large: "Files larger than 25 MiB cannot be downloaded from Storage Explorer.",
+    file_changed: "The file changed after it was scanned. Refresh the folder and try again.",
   };
   return messages[result.result_code ?? ""] ?? `Storage operation failed (${result.result_code ?? "unknown error"}).`;
 }
@@ -175,6 +181,36 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
     },
     onError: (error: Error) => toast(`Could not quarantine item. ${error.message}`, "error"),
   });
+  const download = useMutation({
+    mutationFn: ({ scanId, entry }: { scanId: string; entry: StorageEntry }) =>
+      devicesApi.downloadStorageFile(deviceId, scanId, entry.path),
+    onSuccess: (blob, { entry }) => {
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = entry.name;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast(`Downloaded ${entry.name}.`);
+    },
+    onError: (error: Error) => toast(`Could not download file. ${error.message}`, "error"),
+  });
+  const folderDownload = useMutation({
+    mutationFn: ({ scanId, entry }: { scanId: string; entry: StorageEntry }) =>
+      devicesApi.startStorageFolderDownload(deviceId, scanId, entry.path),
+    onSuccess: (result, { entry }) => {
+      const link = document.createElement("a");
+      link.href = devicesApi.storageFolderDownloadUrl(result.download_url);
+      link.rel = "noopener";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      toast(`Preparing ${entry.name}.zip. The browser download will start when the ZIP is ready.`);
+    },
+    onError: (error: Error) => toast(`Could not download folder. ${error.message}`, "error"),
+  });
   const quarantineList = useMutation({
     mutationFn: () => devicesApi.listStorageQuarantine(deviceId),
     onSuccess: (result) => {
@@ -229,7 +265,8 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
     .sort((a, b) => b.size_bytes - a.size_bytes), [scanResult, activeVolume, currentPath]);
   const isScanning = scan.isPending || folderScan.isPending;
   const busy = scan.isPending || folderScan.isPending || quarantine.isPending
-    || quarantineList.isPending || restore.isPending || purge.isPending;
+    || quarantineList.isPending || restore.isPending || purge.isPending
+    || download.isPending || folderDownload.isPending;
   const canBrowse = isSuperAdmin;
   useEffect(() => {
     if (!isScanning) {
@@ -278,7 +315,7 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
           <div>
             <PanelTitle>Storage explorer</PanelTitle>
             <p className="mt-1 max-w-3xl text-[12px] leading-relaxed text-[var(--color-muted)]">
-              Browse and quarantine files or folders anywhere on mounted volumes that the agent account can access. Quarantine is recoverable until you permanently delete an item. Volume roots and linked paths cannot be quarantined; the volume overview is bounded, so open a folder to inspect its contents.
+              Browse and quarantine files or folders anywhere on mounted volumes that the agent account can access. Download scanned files up to 25 MiB, or folders up to 5 GiB as ZIP files. Quarantine is recoverable until you permanently delete an item. Volume roots and linked paths cannot be quarantined; the volume overview is bounded, so open a folder to inspect its contents.
             </p>
           </div>
           <div className="flex flex-wrap items-end gap-2">
@@ -448,6 +485,46 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
                         <td className="whitespace-nowrap p-2.5 font-semibold">{formatBytes(entry.size_bytes)}</td>
                         <td className="whitespace-nowrap p-2.5">
                           <div className="flex flex-wrap gap-1.5">
+                            {entry.kind === "FILE" && entry.quarantinable && scanResult?.scan_id && (
+                              <Button
+                                aria-label={`Download file ${entry.name}`}
+                                disabled={busy || !isOnline || entry.size_bytes > maxDownloadBytes}
+                                title={entry.size_bytes > maxDownloadBytes
+                                  ? "The download limit is 25 MiB"
+                                  : "Download this file"}
+                                onClick={() => download.mutate({
+                                  scanId: scanResult.scan_id!,
+                                  entry,
+                                })}
+                              >
+                                <span className="inline-flex items-center gap-1.5">
+                                  {download.isPending
+                                    ? <RefreshCw size={13} className="animate-spin" />
+                                    : <Download size={13} />}
+                                  {download.isPending ? "Downloading…" : "Download"}
+                                </span>
+                              </Button>
+                            )}
+                            {entry.kind === "DIRECTORY" && entry.quarantinable && scanResult?.scan_id && (
+                              <Button
+                                aria-label={`Download folder ${entry.name} as ZIP`}
+                                disabled={busy || !isOnline || entry.size_bytes > maxFolderDownloadBytes}
+                                title={entry.size_bytes > maxFolderDownloadBytes
+                                  ? "The ZIP download limit is 5 GiB of uncompressed folder contents"
+                                  : "Download this folder as a ZIP"}
+                                onClick={() => folderDownload.mutate({
+                                  scanId: scanResult.scan_id!,
+                                  entry,
+                                })}
+                              >
+                                <span className="inline-flex items-center gap-1.5">
+                                  {folderDownload.isPending
+                                    ? <RefreshCw size={13} className="animate-spin" />
+                                    : <Download size={13} />}
+                                  {folderDownload.isPending ? "Preparing…" : "Download .zip"}
+                                </span>
+                              </Button>
+                            )}
                             {entry.quarantinable ? (
                               <Button
                                 aria-label={`Quarantine ${entry.kind === "FILE" ? "file" : "folder"} ${entry.name}`}

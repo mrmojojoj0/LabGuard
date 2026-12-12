@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Activity, Cpu, HardDrive, List, Network, Play, RefreshCw, Terminal as TerminalIcon } from "lucide-react";
-import { Button, Panel, PanelTitle } from "../../components/ui";
+import { Button, Panel } from "../../components/ui";
 import { devicesApi } from "./api";
 import { DeviceTerminal } from "./DeviceTerminal";
 import { networkApi } from "../network/api";

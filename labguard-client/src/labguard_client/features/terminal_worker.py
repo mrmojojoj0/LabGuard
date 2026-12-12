@@ -112,6 +112,8 @@ class ActiveUserTerminal:
         self._sequence = 0
         self._lock = threading.Lock()
         self._closed = False
+        self._last_alive: bool | None = None
+        self._last_exit_code: int | None = None
 
     @classmethod
     def start(cls, shell: str, execution_mode: str, cols: int, rows: int):
@@ -308,7 +310,16 @@ class ActiveUserTerminal:
 
     def read(self, blocking: bool = False):
         del blocking
-        return self._request("read").get("data", "")
+        try:
+            result = self._request("read")
+        except TerminalError:
+            self._last_alive = False
+            raise
+        alive = result.get("alive")
+        self._last_alive = alive if type(alive) is bool else None
+        exit_code = result.get("exit_code")
+        self._last_exit_code = exit_code if type(exit_code) is int else None
+        return result.get("data", "")
 
     def write(self, data: str) -> None:
         self._request("write", {"data": data})
@@ -317,9 +328,13 @@ class ActiveUserTerminal:
         self._request("resize", {"cols": cols, "rows": rows})
 
     def isalive(self) -> bool:
+        if self._last_alive is not None:
+            return self._last_alive
         return bool(self._request("isalive").get("alive"))
 
     def get_exitstatus(self) -> int:
+        if self._last_exit_code is not None:
+            return self._last_exit_code
         result = self._request("exitstatus")
         value = result.get("exit_code")
         if type(value) is not int:
@@ -495,7 +510,14 @@ def _worker_main(port: int, secret: str, shell: str, mode: str, cols: int, rows:
                         pending_output[:_MAX_WORKER_OUTPUT_CHARS],
                         pending_output[_MAX_WORKER_OUTPUT_CHARS:],
                     )
-                    response = {"id": request_id, "result": {"data": data}}
+                    alive = bool(pty.isalive())
+                    result = {"data": data, "alive": alive}
+                    if not alive:
+                        try:
+                            result["exit_code"] = pty.get_exitstatus()
+                        except Exception:
+                            pass
+                    response = {"id": request_id, "result": result}
                 except Exception:
                     response = {"id": request_id, "error": "terminal_process_read_failed"}
             elif method == "write" and set(params) == {"data"}:

@@ -13,7 +13,10 @@ from labguard_server.core.models import DeviceProcessRequest, now_utc
 from labguard_server.core.services import audit, claim_device_ticket, record_agent_event
 from labguard_server.core.schemas import (TelemetrySnapshotIn, LiveNetworkInterfacesResultIn,
                                      DeviceShutdownResultIn, DeviceRestartResultIn,
-                                     StorageOperationResultIn)
+                                     StorageOperationResultIn, StorageDownloadChunkIn,
+                                     StorageDownloadCompleteIn, StorageDownloadFailedIn,
+                                     StorageFolderDownloadStartIn, StorageFolderDownloadChunkIn,
+                                     StorageFolderDownloadCompleteIn)
 from labguard_server.features.telemetry.service import (clear_live_telemetry, consume_rejected_telemetry_sequence,
     consume_live_report_sequence, record_telemetry)
 from labguard_server.core.schemas import SoftwareInventoryBatchIn
@@ -39,6 +42,16 @@ from labguard_server.core.schemas import FileDeliveryResultIn
 from labguard_server.features.files.deliveries import dispatch_pending_deliveries, record_delivery_result
 from labguard_server.core.schemas import ExamBrowserScanIn
 from labguard_server.features.screenshots.service import receive_chunk, fail_capture
+from labguard_server.features.storage.downloads import (
+    complete_storage_download,
+    disconnect_storage_downloads,
+    fail_storage_download,
+    receive_storage_download_chunk,
+    complete_storage_folder_download,
+    fail_storage_folder_download,
+    receive_storage_folder_download_chunk,
+    start_storage_folder_download,
+)
 from labguard_server.core.schemas import WfpEventBatchIn
 from labguard_server.features.network.wfp import record_wfp_batch
 from labguard_server.features.exams.management import record_browser_scan, dispatch_exam_capture
@@ -51,7 +64,7 @@ from labguard_server.features.terminal.sessions import (
 
 router = APIRouter(prefix="/api/v1")
 gui_interaction_logger = logging.getLogger("labguard_server.gui_interactions")
-MAX_FRAME_BYTES = 64 * 1024
+MAX_FRAME_BYTES = 768 * 1024
 TRANSIENT_GUI_DECISION_TTL = 300
 
 
@@ -578,7 +591,18 @@ async def agent_session(websocket: WebSocket):
                                   "client.gui.observation", "client.gui.action_result",
                                   "client.network.wfp", "client.screenshot.chunk", "client.screenshot.failed",
                                   "client.file.delivery.result", "client.terminal.event",
-                                  "client.storage.result"}:
+                                  "client.storage.result",
+                                  "client.storage.download.chunk",
+                                  "client.storage.download.complete",
+                                  "client.storage.download.failed",
+                                  "client.storage.folder_download.started",
+                                  "client.storage.folder_download.chunk",
+                                  "client.storage.folder_download.complete",
+                                  "client.storage.folder_download.failed"}:
+                logging.getLogger("labguard_server.api.websocket").warning(
+                    "Rejected unsupported device event type=%s device_id=%s",
+                    event.type, device_id,
+                )
                 await websocket.close(code=4400, reason="unsupported_event")
                 return
             if event.type == "client.terminal.event":
@@ -658,6 +682,107 @@ async def agent_session(websocket: WebSocket):
                 await _send(websocket, device_id, "server.ack", {
                     "event_id": str(event.event_id), "accepted": accepted,
                     "reason": None if accepted else "storage_request_not_found_or_invalid",
+                })
+                continue
+            if event.type in {
+                    "client.storage.download.chunk",
+                    "client.storage.download.complete",
+                    "client.storage.download.failed"}:
+                try:
+                    download_payload = (
+                        StorageDownloadChunkIn.model_validate(event.payload)
+                        if event.type == "client.storage.download.chunk"
+                        else StorageDownloadCompleteIn.model_validate(event.payload)
+                        if event.type == "client.storage.download.complete"
+                        else StorageDownloadFailedIn.model_validate(event.payload)
+                    )
+                except ValidationError:
+                    try:
+                        await asyncio.to_thread(_consume_invalid_telemetry,
+                            websocket.app.state.session_factory, device_id, event.sequence)
+                    except HTTPException:
+                        await websocket.close(code=4401, reason="device_not_authorized_or_replayed")
+                        return
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id), "accepted": False,
+                        "reason": "invalid_storage_download_event",
+                    })
+                    continue
+                try:
+                    await asyncio.to_thread(_record, device_id, event.sequence,
+                                            event.type, websocket)
+                    if event.type == "client.storage.download.chunk":
+                        result = receive_storage_download_chunk(
+                            websocket.app, device_id, download_payload)
+                    elif event.type == "client.storage.download.complete":
+                        result = complete_storage_download(
+                            websocket.app, device_id, download_payload)
+                    else:
+                        result = fail_storage_download(
+                            websocket.app, device_id, download_payload)
+                except HTTPException:
+                    await websocket.close(code=4401, reason="device_not_authorized_or_replayed")
+                    return
+                except Exception:
+                    logging.getLogger("labguard_server.api.websocket").exception(
+                        "Failed processing storage download event")
+                    result = {"accepted": False, "reason": "storage_download_error"}
+                await _send(websocket, device_id, "server.ack", {
+                    "event_id": str(event.event_id), **result,
+                })
+                continue
+            if event.type in {
+                    "client.storage.folder_download.started",
+                    "client.storage.folder_download.chunk",
+                    "client.storage.folder_download.complete",
+                    "client.storage.folder_download.failed"}:
+                try:
+                    folder_payload = (
+                        StorageFolderDownloadStartIn.model_validate(event.payload)
+                        if event.type == "client.storage.folder_download.started"
+                        else StorageFolderDownloadChunkIn.model_validate(event.payload)
+                        if event.type == "client.storage.folder_download.chunk"
+                        else StorageFolderDownloadCompleteIn.model_validate(event.payload)
+                        if event.type == "client.storage.folder_download.complete"
+                        else StorageDownloadFailedIn.model_validate(event.payload)
+                    )
+                except ValidationError:
+                    try:
+                        await asyncio.to_thread(_consume_invalid_telemetry,
+                            websocket.app.state.session_factory, device_id, event.sequence)
+                    except HTTPException:
+                        await websocket.close(code=4401, reason="device_not_authorized_or_replayed")
+                        return
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id), "accepted": False,
+                        "reason": "invalid_storage_folder_download_event",
+                    })
+                    continue
+                try:
+                    await asyncio.to_thread(_record, device_id, event.sequence,
+                                            event.type, websocket)
+                    if event.type == "client.storage.folder_download.started":
+                        result = start_storage_folder_download(
+                            websocket.app, device_id, folder_payload)
+                    elif event.type == "client.storage.folder_download.chunk":
+                        result = await receive_storage_folder_download_chunk(
+                            websocket.app, device_id, folder_payload)
+                    elif event.type == "client.storage.folder_download.complete":
+                        result = complete_storage_folder_download(
+                            websocket.app, device_id, folder_payload)
+                    else:
+                        result = fail_storage_folder_download(
+                            websocket.app, device_id, folder_payload.request_id,
+                            folder_payload.error_code)
+                except HTTPException:
+                    await websocket.close(code=4401, reason="device_not_authorized_or_replayed")
+                    return
+                except Exception:
+                    logging.getLogger("labguard_server.api.websocket").exception(
+                        "Failed processing storage folder download event")
+                    result = {"accepted": False, "reason": "storage_download_error"}
+                await _send(websocket, device_id, "server.ack", {
+                    "event_id": str(event.event_id), **result,
                 })
                 continue
             if event.type == "client.file.delivery.result":
@@ -1201,6 +1326,7 @@ async def agent_session(websocket: WebSocket):
         if active.get(device_id) is websocket:
             active.pop(device_id, None)
             websocket.app.state.active_device_send_locks.pop(device_id, None)
+            disconnect_storage_downloads(websocket.app, device_id)
             await mark_device_sessions_disconnected(websocket.app, device_id)
             clear_live_telemetry(websocket.app.state.live_telemetry, device_id)
             clear_live_peripherals(websocket.app.state.live_peripherals, device_id)

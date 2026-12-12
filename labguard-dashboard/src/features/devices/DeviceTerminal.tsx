@@ -5,10 +5,16 @@ import { Terminal } from "@xterm/xterm";
 import { AlertTriangle, Play, Plus, RefreshCw, X } from "lucide-react";
 import "@xterm/xterm/css/xterm.css";
 import { Button } from "../../components/ui";
-import type { TerminalExecutionMode, TerminalSession, TerminalShell } from "../../lib/types";
+import type {
+  TerminalExecutionMode,
+  TerminalSession,
+  TerminalSessionOutput,
+  TerminalShell,
+} from "../../lib/types";
 import { devicesApi } from "./api";
 
 const activeStatuses = new Set(["STARTING", "RUNNING", "CLOSING"]);
+const terminalInputBatchDelayMs = 16;
 
 function shellTitle(shell: TerminalShell) {
   return shell === "CMD" ? "Command Prompt" : "PowerShell";
@@ -42,50 +48,58 @@ function TerminalSessionPane({
   const cursor = useRef(0);
   const sessionStatus = useRef(session.status);
 
-  const sessionQuery = useQuery({
-    queryKey: ["terminal-session", session.id],
-    queryFn: () => devicesApi.terminalSession(session.id, cursor.current),
-    refetchInterval: (query) => {
-      const status = query.state.data?.status ?? session.status;
-      return activeStatuses.has(status) ? 650 : false;
-    },
-    retry: false,
-  });
+  useEffect(() => {
+    sessionStatus.current = session.status;
+  }, [session.status]);
 
   useEffect(() => {
-    const output = sessionQuery.data;
-    if (!output) return;
-    onSessionUpdate({
-      id: output.id,
-      device_id: output.device_id,
-      device_label: output.device_label,
-      shell: output.shell,
-      execution_mode: output.execution_mode,
-      reason: output.reason,
-      status: output.status,
-      created_at: output.created_at,
-      expires_at: output.expires_at,
-      identity: output.identity,
-      pid: output.pid,
-      error_code: output.error_code,
-      exit_code: output.exit_code,
-    });
-  }, [onSessionUpdate, sessionQuery.data]);
+    if (!selected) return;
+    const stream = devicesApi.terminalOutputStream(session.id, cursor.current);
+    stream.onmessage = (event: MessageEvent<string>) => {
+      let output: TerminalSessionOutput;
+      try {
+        output = JSON.parse(event.data) as TerminalSessionOutput;
+      } catch {
+        setTerminalError("The terminal output stream returned invalid data.");
+        return;
+      }
+      onSessionUpdate({
+        id: output.id,
+        device_id: output.device_id,
+        device_label: output.device_label,
+        shell: output.shell,
+        execution_mode: output.execution_mode,
+        reason: output.reason,
+        status: output.status,
+        created_at: output.created_at,
+        expires_at: output.expires_at,
+        identity: output.identity,
+        pid: output.pid,
+        error_code: output.error_code,
+        exit_code: output.exit_code,
+      });
+      const wasRunning = sessionStatus.current === "RUNNING";
+      sessionStatus.current = output.status;
+      if (!wasRunning && output.status === "RUNNING") fitTerminal.current?.();
 
-  useEffect(() => {
-    sessionStatus.current = sessionQuery.data?.status ?? session.status;
-  }, [session.status, sessionQuery.data?.status]);
-
-  useEffect(() => {
-    const instance = terminal.current;
-    const output = sessionQuery.data;
-    if (!instance || !output || output.cursor <= cursor.current) return;
-    if (output.truncated) {
-      instance.writeln("\r\n[Earlier terminal output was discarded to keep the session buffer bounded.]\r\n");
-    }
-    if (output.output) instance.write(output.output);
-    cursor.current = output.cursor;
-  }, [sessionQuery.data]);
+      const instance = terminal.current;
+      if (instance && output.cursor > cursor.current) {
+        if (output.truncated) {
+          instance.writeln("\r\n[Earlier terminal output was discarded to keep the session buffer bounded.]\r\n");
+        }
+        if (output.output) instance.write(output.output);
+        cursor.current = output.cursor;
+      }
+      setTerminalError(null);
+      if (!activeStatuses.has(output.status)) stream.close();
+    };
+    stream.onerror = () => {
+      if (activeStatuses.has(sessionStatus.current)) {
+        setTerminalError("Terminal output connection interrupted; reconnecting.");
+      }
+    };
+    return () => stream.close();
+  }, [onSessionUpdate, selected, session.id]);
 
   useEffect(() => {
     if (!terminalHost.current) return;
@@ -111,13 +125,13 @@ function TerminalSessionPane({
     let inputTimer: number | undefined;
     let resizeTimer: number | undefined;
     let resizeObserver: ResizeObserver | undefined;
-    let canSendInput = false;
-    let sendQueue = Promise.resolve();
+    let pacingQueue = Promise.resolve();
     let nextInputAt = 0;
+    const canSendInput = () => sessionStatus.current === "RUNNING";
 
     const flushInput = () => {
       inputTimer = undefined;
-      if (!canSendInput || inputBuffer.length === 0) return;
+      if (!canSendInput() || inputBuffer.length === 0) return;
       const data = inputBuffer.join("");
       inputBuffer.length = 0;
       const chunks: string[] = [];
@@ -136,30 +150,31 @@ function TerminalSessionPane({
       }
       if (chunk) chunks.push(chunk);
       for (const part of chunks) {
-        sendQueue = sendQueue.then(async () => {
+        pacingQueue = pacingQueue.then(async () => {
           const byteLength = encoder.encode(part).length;
           const delayMs = Math.max(0, nextInputAt - Date.now());
           if (delayMs) await new Promise((resolve) => window.setTimeout(resolve, delayMs));
-          await devicesApi.sendTerminalInput(session.id, part);
+          void devicesApi.sendTerminalInput(session.id, part)
+            .then(() => setTerminalError(null))
+            .catch((error: unknown) => {
+              setTerminalError(error instanceof Error ? error.message : "Terminal input failed.");
+            });
           nextInputAt = Date.now() + Math.ceil((byteLength / (24 * 1024)) * 1000);
-        })
-          .then(() => setTerminalError(null))
-          .catch((error: unknown) => {
-            nextInputAt = Date.now() + 250;
-            setTerminalError(error instanceof Error ? error.message : "Terminal input failed.");
-          });
+        });
       }
     };
 
     const dataSubscription = instance.onData((data) => {
-      if (!canSendInput) return;
+      if (!canSendInput()) return;
       inputBuffer.push(data);
-      if (inputTimer === undefined) inputTimer = window.setTimeout(flushInput, 35);
+      if (inputTimer === undefined) {
+        inputTimer = window.setTimeout(flushInput, terminalInputBatchDelayMs);
+      }
     });
     const fitAndResize = () => {
       try {
         fit.fit();
-        if (canSendInput) {
+        if (canSendInput()) {
           if (resizeTimer !== undefined) window.clearTimeout(resizeTimer);
           resizeTimer = window.setTimeout(() => {
             void devicesApi.resizeTerminal(session.id, instance.cols, instance.rows).catch((error: unknown) => {
@@ -176,18 +191,9 @@ function TerminalSessionPane({
     resizeObserver.observe(terminalHost.current);
     window.addEventListener("resize", fitAndResize);
 
-    const updateRunningState = () => {
-      const wasRunning = canSendInput;
-      canSendInput = sessionStatus.current === "RUNNING";
-      if (canSendInput && !wasRunning) fitAndResize();
-    };
-    updateRunningState();
-    const statusTimer = window.setInterval(updateRunningState, 250);
-
     return () => {
       if (inputTimer !== undefined) window.clearTimeout(inputTimer);
       if (resizeTimer !== undefined) window.clearTimeout(resizeTimer);
-      window.clearInterval(statusTimer);
       resizeObserver?.disconnect();
       window.removeEventListener("resize", fitAndResize);
       dataSubscription.dispose();
@@ -203,7 +209,7 @@ function TerminalSessionPane({
     return () => window.cancelAnimationFrame(frame);
   }, [selected]);
 
-  const currentSession = sessionQuery.data ?? session;
+  const currentSession = session;
   const isActive = activeStatuses.has(currentSession.status);
 
   return (
@@ -240,9 +246,9 @@ function TerminalSessionPane({
       <p className="border-t border-[var(--color-border)] px-3 py-2 text-[10px] text-[var(--color-muted)]">
         {isActive ? "Focus the terminal to type. Output is held in memory and discarded after the session closes." : "This session has ended. Its buffered output remains available until you close this tab."}
       </p>
-      {(terminalError || sessionQuery.error) && (
+      {terminalError && (
         <p role="alert" className="border-t border-red-200 px-3 py-2 text-[11px] text-red-700 dark:border-red-900 dark:text-red-300">
-          {terminalError ?? sessionQuery.error?.message}
+          {terminalError}
         </p>
       )}
     </section>

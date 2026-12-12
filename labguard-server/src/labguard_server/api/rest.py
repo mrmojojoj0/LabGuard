@@ -4,10 +4,12 @@ from datetime import timedelta
 import asyncio
 import json
 import getpass
+import logging
 from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import APIRouter, Depends, File, HTTPException, Path, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
+from starlette.background import BackgroundTask
 from sqlalchemy import delete, distinct, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -24,6 +26,7 @@ from labguard_server.core.schemas import (DeviceApproval, DeviceChallengeRequest
                                      ProcessRequestCreate, ProcessRequestOut, WingetCatalogImport,
                                      LiveNetworkInterfacesOut, StorageFolderScanCreateIn,
                                      StorageScanCreateIn,
+                                     StorageDownloadCreateIn,
                                      StoragePurgeCreateIn, StorageQuarantineCreateIn,
                                      StorageRestoreIn)
 from labguard_server.core.schemas import DeviceShutdownOut, DeviceRestartOut
@@ -69,9 +72,23 @@ from labguard_server.api.websocket import send_process_request
 from labguard_server.api.websocket import send_screenshot_request
 from labguard_server.api.websocket import (send_live_network_interfaces_request,
     send_device_shutdown_request, send_device_restart_request, send_storage_request)
+from labguard_server.features.storage.downloads import (
+    MAX_STORAGE_FOLDER_BYTES,
+    MAX_STORAGE_DOWNLOAD_BYTES,
+    STORAGE_DOWNLOAD_TIMEOUT_SECONDS,
+    STORAGE_FOLDER_DOWNLOAD_TIMEOUT_SECONDS,
+    StorageFolderDownloadTransfer,
+    create_storage_download,
+    create_storage_folder_download,
+    delete_storage_download_file,
+    iter_storage_folder_download,
+    remove_storage_download,
+    remove_storage_folder_download,
+)
 from labguard_server.features.screenshots.service import (capture_out, create_capture, delete_capture,
     expired_at, list_captures, REQUEST_TTL)
 from pathlib import Path as FilePath
+from urllib.parse import quote
 from labguard_server.features.software.discovery import (WingetDiscoveryError, get_winget_package_metadata,
                                               get_winget_version, list_winget_sources, search_winget_packages)
 from labguard_server.features.exams.management import cancel_exam, create_exam, exam_out, list_exams
@@ -499,6 +516,360 @@ async def scan_device_storage_folder(device_id: UUID, body: StorageFolderScanCre
     }
     return await _request_storage_operation(
         device_id, request, admin, db, "SCAN_FOLDER", payload)
+
+
+@router.post("/devices/{device_id}/storage/download")
+async def download_device_storage_file(device_id: UUID, body: StorageDownloadCreateIn,
+                                       request: Request,
+                                       admin=Depends(require_role("SUPER_ADMIN", csrf=True)),
+                                       db: Session = Depends(get_db)):
+    _prune_storage_scans(request.app)
+    scan = request.app.state.storage_scans.get(str(body.scan_id))
+    if (scan is None or scan["device_id"] != str(device_id)
+            or scan["administrator_id"] != str(admin.id)):
+        raise HTTPException(status_code=404, detail={
+            "code": "storage_scan_not_found",
+            "message": "Scan not found or expired; scan the device again"})
+    entry = scan["entries"].get(body.path)
+    if entry is None or entry["kind"] != "FILE" or not entry["quarantinable"]:
+        raise HTTPException(status_code=403, detail={
+            "code": "storage_file_not_allowed",
+            "message": "Only regular files from the current scan can be downloaded"})
+    size_bytes = entry["size_bytes"]
+    if size_bytes > MAX_STORAGE_DOWNLOAD_BYTES:
+        raise HTTPException(status_code=413, detail={
+            "code": "file_too_large",
+            "message": "Files larger than 25 MiB cannot be downloaded from Storage Explorer"})
+
+    device = db.get(Device, device_id)
+    if device is None:
+        raise HTTPException(status_code=404, detail={
+            "code": "device_not_found", "message": "Device not found"})
+    if not device.enabled or device.enrollment_state != "APPROVED":
+        raise HTTPException(status_code=409, detail={
+            "code": "device_not_authorized",
+            "message": "The device must be enabled and approved"})
+    if request.app.state.active_devices.get(device_id) is None:
+        raise HTTPException(status_code=409, detail={
+            "code": "device_offline", "message": "The device must be online"})
+    if any(item["device_id"] == str(device_id)
+           for item in request.app.state.storage_requests.values()):
+        raise HTTPException(status_code=409, detail={
+            "code": "storage_request_pending",
+            "message": "A storage request is already in progress for this device"})
+    if len(request.app.state.storage_requests) >= 64:
+        raise HTTPException(status_code=503, detail={
+            "code": "storage_service_busy",
+            "message": "Too many storage requests are currently in progress"})
+
+    request_id = uuid4()
+    expires_at = now_utc() + timedelta(seconds=STORAGE_DOWNLOAD_TIMEOUT_SECONDS + 20)
+    try:
+        transfer = create_storage_download(
+            request.app, request.app.state.settings, request_id, device_id,
+            admin.id, size_bytes)
+    except (OSError, RuntimeError):
+        raise HTTPException(status_code=503, detail={
+            "code": "storage_download_unavailable",
+            "message": "The server could not prepare a secure temporary download"})
+
+    request.app.state.storage_requests[str(request_id)] = {
+        "device_id": str(device_id),
+        "action": "DOWNLOAD",
+        "future": transfer.future,
+        "batch_count": None,
+        "batches": {},
+    }
+    try:
+        audit(db, admin.id, "device.storage.download.requested",
+              "storage_request", str(request_id), {
+                  "device_id": str(device_id),
+                  "scan_id": str(body.scan_id),
+                  "path": entry["path"],
+                  "size_bytes": size_bytes,
+              })
+        db.commit()
+    except Exception:
+        request.app.state.storage_requests.pop(str(request_id), None)
+        remove_storage_download(request.app, request_id, delete_file=True)
+        db.rollback()
+        raise
+    payload = {
+        "request_id": str(request_id),
+        "action": "DOWNLOAD",
+        "expires_at": expires_at.isoformat(),
+        "path": entry["path"],
+        "size_bytes": size_bytes,
+    }
+    file_path = None
+    try:
+        if not await send_storage_request(request.app, device_id, payload):
+            audit(db, admin.id, "device.storage.download.dispatch_failed",
+                  "storage_request", str(request_id), {"device_id": str(device_id)})
+            db.commit()
+            raise HTTPException(status_code=409, detail={
+                "code": "device_disconnected",
+                "message": "The device disconnected before the download started"})
+        try:
+            result = await asyncio.wait_for(
+                transfer.future, timeout=STORAGE_DOWNLOAD_TIMEOUT_SECONDS)
+        except asyncio.TimeoutError as exc:
+            audit(db, admin.id, "device.storage.download.timed_out",
+                  "storage_request", str(request_id), {
+                      "device_id": str(device_id), "path": entry["path"],
+                  })
+            db.commit()
+            raise HTTPException(status_code=504, detail={
+                "code": "storage_download_timeout",
+                "message": "The device did not finish the download in time"}) from exc
+        if not result.get("accepted"):
+            error_code = result.get("error_code", "storage_operation_failed")
+            audit(db, admin.id, "device.storage.download.failed",
+                  "storage_request", str(request_id), {
+                      "device_id": str(device_id),
+                      "path": entry["path"],
+                      "result_code": error_code,
+                  })
+            db.commit()
+            if error_code == "file_changed":
+                status_code = 409
+                message = "The file changed after it was scanned. Refresh the folder and try again."
+            elif error_code == "storage_access_denied":
+                status_code = 403
+                message = "The endpoint account cannot read this file. Check its Windows permissions."
+            elif error_code == "storage_file_busy":
+                status_code = 409
+                message = "The file is locked or changing. Close the application using it and retry."
+            else:
+                status_code = 400
+                message = f"The endpoint could not download this file ({error_code})"
+            raise HTTPException(status_code=status_code, detail={
+                "code": error_code, "message": message})
+
+        audit(db, admin.id, "device.storage.download.completed",
+              "storage_request", str(request_id), {
+                  "device_id": str(device_id),
+                  "path": entry["path"],
+                  "size_bytes": size_bytes,
+                  "sha256": result["sha256"],
+              })
+        db.commit()
+        file_path = remove_storage_download(request.app, request_id, delete_file=False)
+        if file_path is None:
+            raise HTTPException(status_code=500, detail={
+                "code": "storage_download_unavailable",
+                "message": "The temporary download is unavailable"})
+        filename = entry["name"]
+        filename = filename.replace("/", "_").replace("\\", "_")
+        if (not filename or filename in {".", ".."}
+                or any(ord(character) < 32 or ord(character) == 127
+                       for character in filename)):
+            filename = f"download-{request_id}"
+        return FileResponse(
+            file_path,
+            media_type="application/octet-stream",
+            filename=filename,
+            background=BackgroundTask(delete_storage_download_file, file_path),
+        )
+    finally:
+        request.app.state.storage_requests.pop(str(request_id), None)
+        if file_path is None:
+            remove_storage_download(request.app, request_id, delete_file=True)
+
+
+@router.post("/devices/{device_id}/storage/download-folder")
+async def start_device_storage_folder_download(
+        device_id: UUID, body: StorageDownloadCreateIn, request: Request,
+        admin=Depends(require_role("SUPER_ADMIN", csrf=True)),
+        db: Session = Depends(get_db)):
+    _prune_storage_scans(request.app)
+    scan = request.app.state.storage_scans.get(str(body.scan_id))
+    if (scan is None or scan["device_id"] != str(device_id)
+            or scan["administrator_id"] != str(admin.id)):
+        raise HTTPException(status_code=404, detail={
+            "code": "storage_scan_not_found",
+            "message": "Scan not found or expired; scan the device again"})
+    entry = scan["entries"].get(body.path)
+    if entry is None or entry["kind"] != "DIRECTORY" or not entry["quarantinable"]:
+        raise HTTPException(status_code=403, detail={
+            "code": "storage_folder_not_allowed",
+            "message": "Only folders from the current scan can be downloaded"})
+    if entry["size_bytes"] > MAX_STORAGE_FOLDER_BYTES:
+        raise HTTPException(status_code=413, detail={
+            "code": "folder_too_large",
+            "message": "Folders larger than 5 GiB cannot be downloaded as a ZIP"})
+
+    device = db.get(Device, device_id)
+    if device is None:
+        raise HTTPException(status_code=404, detail={
+            "code": "device_not_found", "message": "Device not found"})
+    if not device.enabled or device.enrollment_state != "APPROVED":
+        raise HTTPException(status_code=409, detail={
+            "code": "device_not_authorized",
+            "message": "The device must be enabled and approved"})
+    if request.app.state.active_devices.get(device_id) is None:
+        raise HTTPException(status_code=409, detail={
+            "code": "device_offline", "message": "The device must be online"})
+    if any(item["device_id"] == str(device_id)
+           for item in request.app.state.storage_requests.values()):
+        raise HTTPException(status_code=409, detail={
+            "code": "storage_request_pending",
+            "message": "A storage request is already in progress for this device"})
+    if len(request.app.state.storage_requests) >= 64:
+        raise HTTPException(status_code=503, detail={
+            "code": "storage_service_busy",
+            "message": "Too many storage requests are currently in progress"})
+
+    request_id = uuid4()
+    expires_at = now_utc() + timedelta(
+        seconds=STORAGE_FOLDER_DOWNLOAD_TIMEOUT_SECONDS + 20)
+    try:
+        transfer = create_storage_folder_download(
+            request.app, request_id, device_id, admin.id, entry["name"])
+    except RuntimeError:
+        raise HTTPException(status_code=503, detail={
+            "code": "storage_download_unavailable",
+            "message": "The server has too many active downloads"})
+    request.app.state.storage_requests[str(request_id)] = {
+        "device_id": str(device_id),
+        "action": "DOWNLOAD_FOLDER",
+        "future": transfer.finished,
+        "batch_count": None,
+        "batches": {},
+    }
+    try:
+        audit(db, admin.id, "device.storage.folder_download.requested",
+              "storage_request", str(request_id), {
+                  "device_id": str(device_id),
+                  "scan_id": str(body.scan_id),
+                  "path": entry["path"],
+                  "uncompressed_size_bytes": entry["size_bytes"],
+              })
+        db.commit()
+    except Exception:
+        request.app.state.storage_requests.pop(str(request_id), None)
+        remove_storage_folder_download(request.app, request_id)
+        db.rollback()
+        raise
+
+    payload = {
+        "request_id": str(request_id),
+        "action": "DOWNLOAD_FOLDER",
+        "expires_at": expires_at.isoformat(),
+        "path": entry["path"],
+    }
+    if not await send_storage_request(request.app, device_id, payload):
+        request.app.state.storage_requests.pop(str(request_id), None)
+        remove_storage_folder_download(request.app, request_id)
+        audit(db, admin.id, "device.storage.folder_download.dispatch_failed",
+              "storage_request", str(request_id), {"device_id": str(device_id)})
+        db.commit()
+        raise HTTPException(status_code=409, detail={
+            "code": "device_disconnected",
+            "message": "The device disconnected before the folder download started"})
+    return {
+        "request_id": str(request_id),
+        "download_url": f"/devices/{device_id}/storage/downloads/{request_id}",
+    }
+
+
+@router.get("/devices/{device_id}/storage/downloads/{request_id}")
+async def stream_device_storage_folder_download(
+        device_id: UUID, request_id: UUID, request: Request,
+        admin=Depends(require_role("SUPER_ADMIN"))):
+    transfer = request.app.state.storage_downloads.get(str(request_id))
+    rejection_reason = None
+    if not isinstance(transfer, StorageFolderDownloadTransfer):
+        rejection_reason = "missing_or_expired"
+    elif transfer.device_id != device_id:
+        rejection_reason = "device_mismatch"
+    elif transfer.administrator_id != admin.id:
+        rejection_reason = "administrator_mismatch"
+    elif transfer.consumed:
+        rejection_reason = "already_consumed"
+    if rejection_reason is not None:
+        logging.getLogger("labguard_server.api.rest").warning(
+            "Rejected storage folder download request_id=%s device_id=%s reason=%s",
+            request_id, device_id, rejection_reason,
+        )
+        raise HTTPException(status_code=404, detail={
+            "code": "storage_download_not_found",
+            "message": "The folder download is unavailable or expired"})
+    transfer.consumed = True
+    try:
+        ready = await asyncio.wait_for(
+            asyncio.shield(transfer.ready),
+            timeout=STORAGE_FOLDER_DOWNLOAD_TIMEOUT_SECONDS)
+    except asyncio.CancelledError:
+        remove_storage_folder_download(request.app, request_id)
+        request.app.state.storage_requests.pop(str(request_id), None)
+        raise
+    except asyncio.TimeoutError as exc:
+        remove_storage_folder_download(request.app, request_id)
+        request.app.state.storage_requests.pop(str(request_id), None)
+        raise HTTPException(status_code=504, detail={
+            "code": "storage_download_timeout",
+            "message": "The endpoint could not prepare the folder ZIP in time",
+            "details": {"storage_request_id": str(request_id)}}) from exc
+    if not ready.get("accepted"):
+        remove_storage_folder_download(request.app, request_id)
+        request.app.state.storage_requests.pop(str(request_id), None)
+        error_code = ready.get("error_code", "storage_operation_failed")
+        if error_code == "folder_too_large":
+            status_code = 413
+            message = "Folders larger than 5 GiB cannot be downloaded as a ZIP"
+        elif error_code == "folder_too_many_files":
+            status_code = 413
+            message = "This folder contains too many entries to package safely"
+        elif error_code == "path_not_found":
+            status_code = 409
+            message = "The folder changed or is no longer available. Scan it again."
+        elif error_code == "path_not_allowed":
+            status_code = 403
+            message = "The folder is outside the scanned storage area"
+        elif error_code == "file_changed":
+            status_code = 409
+            message = "The folder contents changed after scanning. Scan it again and retry."
+        elif error_code == "not_a_regular_file_or_directory":
+            status_code = 409
+            message = "The selected path is no longer a regular folder. Scan it again."
+        elif error_code == "storage_access_denied":
+            status_code = 403
+            message = "The endpoint account cannot read part of this folder. Check Windows permissions."
+        elif error_code == "storage_file_busy":
+            status_code = 409
+            message = "A file is locked or changing. Close the application using it and retry."
+        else:
+            status_code = 409
+            message = "The endpoint could not prepare this folder ZIP"
+        raise HTTPException(status_code=status_code, detail={
+            "code": error_code, "message": message,
+            "details": {"storage_request_id": str(request_id)}})
+
+    ascii_name = "".join(
+        character if (character.isascii() and character.isalnum())
+        or character in " ._-" else "_"
+        for character in transfer.filename).strip(" .") or "folder"
+    filename = f"{ascii_name}.zip"
+    encoded_filename = quote(
+        f"{transfer.filename}.zip", safe="", encoding="utf-8", errors="replace")
+    headers = {
+        "Content-Disposition": (
+            f'attachment; filename="{filename}"; '
+            f"filename*=UTF-8''{encoded_filename}"),
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+    }
+
+    async def body_stream():
+        try:
+            async for chunk in iter_storage_folder_download(transfer):
+                yield chunk
+        finally:
+            remove_storage_folder_download(request.app, request_id)
+            request.app.state.storage_requests.pop(str(request_id), None)
+
+    return StreamingResponse(body_stream(), media_type="application/zip", headers=headers)
 
 
 @router.post("/devices/{device_id}/storage/quarantine")

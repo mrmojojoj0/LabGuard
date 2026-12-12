@@ -107,7 +107,7 @@ function GuiCacheEntryCard({
     if (!draft) return;
     const interaction_sequence = draft.interaction_sequence.map((item, itemIndex) => {
       if (itemIndex !== index) return item;
-      const desired_state = action === "set_state"
+      const desired_state: GuiCacheAction["desired_state"] = action === "set_state"
         ? item.desired_state === "unchecked" ? "unchecked" : "checked"
         : action === "select" ? "selected" : null;
       return { ...item, action, desired_state };

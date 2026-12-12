@@ -130,6 +130,19 @@ class TerminalSession:
                 "truncated": truncated,
             }
 
+    async def wait_for_change(self, after: int, status: str,
+                              timeout_seconds: float = 15) -> bool:
+        async with self.changed:
+            try:
+                await asyncio.wait_for(
+                    self.changed.wait_for(
+                        lambda: self.output_sequence > after or self.status != status),
+                    timeout=max(0.1, timeout_seconds),
+                )
+                return True
+            except TimeoutError:
+                return False
+
 
 def active_sessions(application) -> dict[UUID, TerminalSession]:
     return application.state.terminal_sessions

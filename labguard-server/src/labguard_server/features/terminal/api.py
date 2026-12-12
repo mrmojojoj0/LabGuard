@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import json
 from typing import Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from labguard_server.core.db import get_db
@@ -165,6 +167,44 @@ async def get_terminal_session(session_id: UUID, request: Request,
                                admin=Depends(require_role("SUPER_ADMIN"))):
     session = _session_or_404(request, session_id, admin.id)
     return await session.read_output(after, wait_seconds)
+
+
+@router.get("/sessions/{session_id}/stream")
+async def stream_terminal_session(
+    session_id: UUID,
+    request: Request,
+    after: int = Query(default=0, ge=0),
+    last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
+    admin=Depends(require_role("SUPER_ADMIN")),
+):
+    session = _session_or_404(request, session_id, admin.id)
+    cursor = after
+    if last_event_id is not None:
+        try:
+            cursor = max(cursor, int(last_event_id))
+        except ValueError:
+            pass
+
+    async def stream():
+        current_cursor = cursor
+        snapshot = await session.read_output(current_cursor)
+        current_cursor = snapshot["cursor"]
+        current_status = snapshot["status"]
+        yield f"id: {current_cursor}\ndata: {json.dumps(snapshot, separators=(',', ':'))}\n\n"
+        while current_status not in {"CLOSED", "FAILED", "EXPIRED", "DISCONNECTED"}:
+            changed = await session.wait_for_change(current_cursor, current_status)
+            if not changed:
+                yield ": keep-alive\n\n"
+                continue
+            snapshot = await session.read_output(current_cursor)
+            current_cursor = snapshot["cursor"]
+            current_status = snapshot["status"]
+            yield f"id: {current_cursor}\ndata: {json.dumps(snapshot, separators=(',', ':'))}\n\n"
+
+    return StreamingResponse(stream(), media_type="text/event-stream", headers={
+        "Cache-Control": "no-cache, no-transform",
+        "X-Accel-Buffering": "no",
+    })
 
 
 @router.post("/sessions/{session_id}/input", status_code=202)

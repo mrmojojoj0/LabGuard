@@ -50,7 +50,7 @@ export function DeviceProcesses({ deviceId, totalMemoryBytes }: { deviceId: stri
   const [sortBy, setSortBy] = useState<"name" | "pid" | "cpu" | "memory" | "username" | "executable">("name");
   const [descending, setDescending] = useState(false);
   const [groupSimilar, setGroupSimilar] = useState(true);
-  const [hideSystemProcesses, setHideSystemProcesses] = useState(false);
+  const [hideSystemProcesses, setHideSystemProcesses] = useState(true);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
   const groupQueue = useRef<DeviceProcessEntry[]>([]);
   const groupKillState = useRef<{ active: boolean; total: number; completed: number; succeeded: number }>({ active: false, total: 0, completed: 0, succeeded: 0 });

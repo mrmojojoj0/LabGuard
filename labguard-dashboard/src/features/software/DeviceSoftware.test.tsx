@@ -11,7 +11,7 @@ vi.mock("../../components/Toast", () => ({ useToast: () => mocks.toast }));
 
 function renderPanel() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={queryClient}><DeviceSoftware id="device-1" /></QueryClientProvider>);
+  return render(<QueryClientProvider client={queryClient}><DeviceSoftware id="device-1" isOnline /></QueryClientProvider>);
 }
 beforeEach(() => {
   mocks.role.value = "LAB_ADMIN";

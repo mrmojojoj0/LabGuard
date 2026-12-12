@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ctypes
+import errno
 import json
 import os
 import platform
@@ -18,15 +19,33 @@ MAX_SCAN_DEPTH = 10
 MAX_SCAN_ENTRIES = 1500
 MAX_SCAN_SECONDS = 30
 MAX_STORAGE_VOLUMES = 64
+MAX_STORAGE_DOWNLOAD_BYTES = 25 * 1024 * 1024
+MAX_STORAGE_FOLDER_BYTES = 5 * 1024 * 1024 * 1024
+MAX_STORAGE_FOLDER_ENTRIES = 100_000
+MAX_STORAGE_FOLDER_DEPTH = 64
+MAX_STORAGE_FOLDER_NAME_BYTES = 64 * 1024 * 1024
 QUARANTINE_DIRECTORY = ".labguard-quarantine"
 LEGACY_PROFILE_EXCLUSIONS = {"all users", "default", "default user", "public", "defaultuser0"}
 LEGACY_USER_DATA_DIRECTORIES = ("Desktop", "Documents", "Downloads", "Users")
 
 
 class StorageOperationError(ValueError):
-    def __init__(self, code: str):
+    def __init__(self, code: str, diagnostic: str | None = None):
         super().__init__(code)
         self.code = code
+        self.diagnostic = diagnostic
+
+
+def _storage_os_error_code(exc: OSError) -> str:
+    if isinstance(exc, FileNotFoundError) or getattr(exc, "winerror", None) in {2, 3}:
+        return "file_changed"
+    if getattr(exc, "winerror", None) in {32, 33}:
+        return "storage_file_busy"
+    if (isinstance(exc, PermissionError)
+            or getattr(exc, "winerror", None) == 5
+            or exc.errno in {errno.EACCES, errno.EPERM}):
+        return "storage_access_denied"
+    return "storage_operation_failed"
 
 
 def _windows_logical_drive_roots(drive_types: set[int]) -> list[Path]:
@@ -383,26 +402,198 @@ def _save_quarantine_index(state_dir: Path, items: list[dict]) -> None:
 def _find_storage_target(path_text: str) -> tuple[Path, Path]:
     candidate = Path(path_text)
     if not candidate.is_absolute():
-        raise StorageOperationError("path_not_allowed")
+        raise StorageOperationError("path_not_allowed", "relative_path")
     try:
         lexical = Path(os.path.abspath(candidate))
         target = lexical.resolve(strict=True)
     except OSError as exc:
-        raise StorageOperationError("path_not_found") from exc
+        raise StorageOperationError(_storage_os_error_code(exc)) from exc
     roots = _mounted_volume_roots()
+    saw_volume_root = False
+    saw_reparse_component = False
+    saw_outside_target = False
     for root in roots:
         try:
             lexical_root = Path(os.path.abspath(root))
             resolved_root = lexical_root.resolve(strict=True)
         except OSError:
             continue
-        if (lexical != lexical_root and _is_within(lexical, lexical_root)
-                and not _has_reparse_component(lexical, lexical_root)
-                and target != resolved_root and _is_within(target, resolved_root)):
-            if not target.is_dir() and not target.is_file():
+        if lexical == lexical_root or target == resolved_root:
+            saw_volume_root = True
+            continue
+        if not _is_within(lexical, lexical_root):
+            continue
+        if _has_reparse_component(lexical, lexical_root):
+            saw_reparse_component = True
+            continue
+        if not _is_within(target, resolved_root):
+            saw_outside_target = True
+            continue
+        if not target.is_dir() and not target.is_file():
+            raise StorageOperationError("not_a_regular_file_or_directory")
+        return target, resolved_root
+    reason = (
+        "reparse_component" if saw_reparse_component
+        else "volume_root" if saw_volume_root
+        else "resolved_outside_volume" if saw_outside_target
+        else "no_matching_mounted_volume"
+    )
+    raise StorageOperationError("path_not_allowed", reason)
+
+
+def read_storage_file(path_text: str, expected_size: int) -> bytes:
+    if (not isinstance(path_text, str) or not path_text
+            or type(expected_size) is not int or expected_size < 0):
+        raise StorageOperationError("invalid_request")
+    if expected_size > MAX_STORAGE_DOWNLOAD_BYTES:
+        raise StorageOperationError("file_too_large")
+    target, _volume_root = _find_storage_target(path_text)
+    if not target.is_file() or any(
+            part.casefold() == QUARANTINE_DIRECTORY.casefold()
+            for part in target.parts):
+        raise StorageOperationError("not_a_regular_file_or_directory")
+    try:
+        with target.open("rb") as stream:
+            metadata = os.fstat(stream.fileno())
+            if not stat.S_ISREG(metadata.st_mode):
                 raise StorageOperationError("not_a_regular_file_or_directory")
-            return target, resolved_root
-    raise StorageOperationError("path_not_allowed")
+            if metadata.st_size != expected_size:
+                raise StorageOperationError("file_changed")
+            content = stream.read(MAX_STORAGE_DOWNLOAD_BYTES + 1)
+            final_metadata = os.fstat(stream.fileno())
+    except StorageOperationError:
+        raise
+    except OSError as exc:
+        raise StorageOperationError(_storage_os_error_code(exc)) from exc
+    if (len(content) != expected_size
+            or final_metadata.st_size != metadata.st_size
+            or final_metadata.st_mtime_ns != metadata.st_mtime_ns):
+        raise StorageOperationError("file_changed")
+    return content
+
+
+def prepare_storage_folder_zip(path_text: str) -> tuple[Path, Path, list[tuple[Path, str, bool, int, int]], int]:
+    if not isinstance(path_text, str) or not path_text:
+        raise StorageOperationError("path_not_allowed")
+    target, volume_root = _find_storage_target(path_text)
+    if not target.is_dir() or any(
+            part.casefold() == QUARANTINE_DIRECTORY.casefold()
+            for part in target.parts):
+        raise StorageOperationError("not_a_regular_file_or_directory")
+
+    entries: list[tuple[Path, str, bool, int, int]] = []
+    total_bytes = 0
+    total_entries = 0
+    total_name_bytes = len(f"{target.name}/".encode("utf-8", errors="replace"))
+    try:
+        root_metadata = target.lstat()
+    except OSError as exc:
+        raise StorageOperationError(_storage_os_error_code(exc)) from exc
+    if (not stat.S_ISDIR(root_metadata.st_mode)
+            or getattr(root_metadata, "st_file_attributes", 0) & 0x400):
+        raise StorageOperationError("path_not_allowed")
+    entries.append((target, f"{target.name}/", True, 0, root_metadata.st_mtime_ns))
+    pending: list[tuple[Path, str, int]] = [(target, "", 0)]
+
+    while pending:
+        directory, relative_directory, depth = pending.pop()
+        try:
+            with os.scandir(directory) as iterator:
+                children = list(iterator)
+        except OSError as exc:
+            raise StorageOperationError(_storage_os_error_code(exc)) from exc
+        for child in children:
+            if child.name.casefold() == QUARANTINE_DIRECTORY.casefold():
+                continue
+            relative = f"{relative_directory}/{child.name}" if relative_directory else child.name
+            archive_name = f"{target.name}/{relative}"
+            name_bytes = len(archive_name.encode("utf-8", errors="replace"))
+            total_name_bytes += name_bytes
+            if name_bytes > 4096 or total_name_bytes > MAX_STORAGE_FOLDER_NAME_BYTES:
+                raise StorageOperationError("folder_too_many_files")
+            child_path = Path(child.path)
+            try:
+                metadata = child.stat(follow_symlinks=False)
+            except OSError as exc:
+                raise StorageOperationError(_storage_os_error_code(exc)) from exc
+            if (stat.S_ISLNK(metadata.st_mode)
+                    or getattr(metadata, "st_file_attributes", 0) & 0x400):
+                raise StorageOperationError("path_not_allowed")
+            total_entries += 1
+            if total_entries > MAX_STORAGE_FOLDER_ENTRIES:
+                raise StorageOperationError("folder_too_many_files")
+            if stat.S_ISDIR(metadata.st_mode):
+                if depth >= MAX_STORAGE_FOLDER_DEPTH:
+                    raise StorageOperationError("folder_too_many_files")
+                entries.append((child_path, f"{archive_name}/", True,
+                                0, metadata.st_mtime_ns))
+                pending.append((child_path, relative, depth + 1))
+            elif stat.S_ISREG(metadata.st_mode):
+                size_bytes = max(0, metadata.st_size)
+                total_bytes += size_bytes
+                if total_bytes > MAX_STORAGE_FOLDER_BYTES:
+                    raise StorageOperationError("folder_too_large")
+                entries.append((child_path, archive_name, False,
+                                size_bytes, metadata.st_mtime_ns))
+            else:
+                raise StorageOperationError("path_not_allowed")
+
+    return target, volume_root, entries, total_bytes
+
+
+def write_storage_folder_zip(volume_root: Path,
+                             entries: list[tuple[Path, str, bool, int, int]],
+                             output) -> None:
+    import zipfile
+
+    try:
+        with zipfile.ZipFile(output, mode="w", compression=zipfile.ZIP_DEFLATED,
+                             compresslevel=6, allowZip64=True) as archive:
+            for path, archive_name, is_directory, size_bytes, modified_ns in entries:
+                if _has_reparse_component(path, volume_root):
+                    raise StorageOperationError("path_not_allowed")
+                try:
+                    metadata = path.lstat()
+                except OSError as exc:
+                    raise StorageOperationError(_storage_os_error_code(exc)) from exc
+                if (getattr(metadata, "st_file_attributes", 0) & 0x400
+                        or is_directory and not stat.S_ISDIR(metadata.st_mode)
+                        or not is_directory and (
+                            not stat.S_ISREG(metadata.st_mode)
+                            or metadata.st_size != size_bytes
+                            or metadata.st_mtime_ns != modified_ns)):
+                    raise StorageOperationError("file_changed")
+                if is_directory:
+                    archive.writestr(archive_name, b"")
+                    continue
+                try:
+                    with path.open("rb") as source, archive.open(archive_name, "w") as destination:
+                        opened = os.fstat(source.fileno())
+                        if (not stat.S_ISREG(opened.st_mode)
+                                or opened.st_size != size_bytes
+                                or opened.st_mtime_ns != modified_ns):
+                            raise StorageOperationError("file_changed")
+                        remaining = size_bytes
+                        while remaining:
+                            block = source.read(min(1024 * 1024, remaining))
+                            if not block:
+                                raise StorageOperationError("file_changed")
+                            destination.write(block)
+                            remaining -= len(block)
+                        if source.read(1):
+                            raise StorageOperationError("file_changed")
+                        final_metadata = os.fstat(source.fileno())
+                        if (final_metadata.st_size != size_bytes
+                                or final_metadata.st_mtime_ns != modified_ns):
+                            raise StorageOperationError("file_changed")
+                except StorageOperationError:
+                    raise
+                except OSError as exc:
+                    raise StorageOperationError(_storage_os_error_code(exc)) from exc
+    except StorageOperationError:
+        raise
+    except (OSError, zipfile.BadZipFile, RuntimeError) as exc:
+        raise StorageOperationError("storage_operation_failed") from exc
 
 
 def quarantine_path(path: str, request_id: str, size_bytes: int,

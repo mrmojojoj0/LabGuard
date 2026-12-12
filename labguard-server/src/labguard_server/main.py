@@ -94,6 +94,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         application.state.live_network_interface_requests = {}
         application.state.storage_requests = {}
         application.state.storage_scans = {}
+        application.state.storage_downloads = {}
         application.state.device_shutdown_requests = {}
         application.state.device_restart_requests = {}
         application.state.camera_frames = {}

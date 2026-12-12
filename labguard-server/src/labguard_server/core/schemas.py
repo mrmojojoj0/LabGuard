@@ -566,6 +566,61 @@ class StorageFolderScanCreateIn(BaseModel):
     scan_approach: Literal["CURRENT", "OPTIMIZED"] | None = None
 
 
+class StorageDownloadCreateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    scan_id: UUID
+    path: StrictStr = Field(min_length=1, max_length=1024)
+
+
+class StorageDownloadChunkIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_id: UUID
+    chunk_index: StrictInt = Field(ge=0, le=799)
+    chunk_count: StrictInt = Field(ge=0, le=800)
+    data: StrictStr = Field(min_length=1, max_length=44000)
+
+
+class StorageDownloadCompleteIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_id: UUID
+    chunk_count: StrictInt = Field(ge=0, le=800)
+    size_bytes: StrictInt = Field(ge=0, le=25 * 1024 * 1024)
+    sha256: StrictStr = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class StorageDownloadFailedIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_id: UUID
+    error_code: Literal[
+        "file_too_large", "folder_too_large", "folder_too_many_files",
+        "file_changed", "path_not_allowed", "path_not_found",
+        "not_a_regular_file_or_directory", "request_expired",
+        "storage_access_denied", "storage_file_busy", "storage_operation_failed",
+    ]
+
+
+class StorageFolderDownloadStartIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_id: UUID
+    uncompressed_size: StrictInt = Field(ge=0, le=2**63 - 1)
+    file_count: StrictInt = Field(ge=0, le=2**31 - 1)
+
+
+class StorageFolderDownloadChunkIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_id: UUID
+    chunk_index: StrictInt = Field(ge=0, le=11_999)
+    data: StrictStr = Field(min_length=1, max_length=710_000)
+
+
+class StorageFolderDownloadCompleteIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_id: UUID
+    chunk_count: StrictInt = Field(ge=0, le=12_000)
+    size_bytes: StrictInt = Field(ge=0, le=5 * 1024 * 1024 * 1024 + 128 * 1024 * 1024)
+    sha256: StrictStr = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class StorageRestoreIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     quarantine_id: UUID
