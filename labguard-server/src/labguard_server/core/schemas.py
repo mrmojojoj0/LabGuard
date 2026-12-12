@@ -584,7 +584,7 @@ class StorageDownloadCompleteIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     request_id: UUID
     chunk_count: StrictInt = Field(ge=0, le=800)
-    size_bytes: StrictInt = Field(ge=0, le=25 * 1024 * 1024)
+    size_bytes: StrictInt = Field(ge=0, le=25 * 1024 * 1024 * 1024)
     sha256: StrictStr = Field(pattern=r"^[0-9a-f]{64}$")
 
 

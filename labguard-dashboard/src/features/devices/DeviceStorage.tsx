@@ -11,7 +11,7 @@ import type {
 } from "../../lib/types";
 
 const chartColors = ["#4a83d4", "#20a078", "#c28b26", "#9b6bd3", "#d05b65", "#318ca5", "#d57939", "#66865b"];
-const maxDownloadBytes = 25 * 1024 * 1024;
+const maxDownloadBytes = 25  * 1024 * 1024 * 1024;
 const maxFolderDownloadBytes = 5 * 1024 * 1024 * 1024;
 
 function normalizedPath(value: string) {
@@ -67,7 +67,7 @@ function resultError(result: StorageOperationResponse) {
     request_expired: "The request expired before the endpoint completed it.",
     storage_operation_failed: "The endpoint could not complete the storage operation.",
     storage_result_too_large: "The endpoint result exceeded the supported response size.",
-    file_too_large: "Files larger than 25 MiB cannot be downloaded from Storage Explorer.",
+    file_too_large: "Files larger than 25 GiB cannot be downloaded from Storage Explorer.",
     file_changed: "The file changed after it was scanned. Refresh the folder and try again.",
   };
   return messages[result.result_code ?? ""] ?? `Storage operation failed (${result.result_code ?? "unknown error"}).`;
@@ -315,7 +315,7 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
           <div>
             <PanelTitle>Storage explorer</PanelTitle>
             <p className="mt-1 max-w-3xl text-[12px] leading-relaxed text-[var(--color-muted)]">
-              Browse and quarantine files or folders anywhere on mounted volumes that the agent account can access. Download scanned files up to 25 MiB, or folders up to 5 GiB as ZIP files. Quarantine is recoverable until you permanently delete an item. Volume roots and linked paths cannot be quarantined; the volume overview is bounded, so open a folder to inspect its contents.
+              Browse and quarantine files or folders anywhere on mounted volumes that the agent account can access. Download scanned files up to 25 GiB, or folders up to 5 GiB as ZIP files. Quarantine is recoverable until you permanently delete an item. Volume roots and linked paths cannot be quarantined; the volume overview is bounded, so open a folder to inspect its contents.
             </p>
           </div>
           <div className="flex flex-wrap items-end gap-2">
@@ -490,7 +490,7 @@ export function DeviceStorage({ deviceId, isOnline, isSuperAdmin }: {
                                 aria-label={`Download file ${entry.name}`}
                                 disabled={busy || !isOnline || entry.size_bytes > maxDownloadBytes}
                                 title={entry.size_bytes > maxDownloadBytes
-                                  ? "The download limit is 25 MiB"
+                                  ? "The download limit is 25 GiB"
                                   : "Download this file"}
                                 onClick={() => download.mutate({
                                   scanId: scanResult.scan_id!,

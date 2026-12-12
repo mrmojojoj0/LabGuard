@@ -539,7 +539,7 @@ async def download_device_storage_file(device_id: UUID, body: StorageDownloadCre
     if size_bytes > MAX_STORAGE_DOWNLOAD_BYTES:
         raise HTTPException(status_code=413, detail={
             "code": "file_too_large",
-            "message": "Files larger than 25 MiB cannot be downloaded from Storage Explorer"})
+            "message": "Files larger than 25 GiB cannot be downloaded from Storage Explorer"})
 
     device = db.get(Device, device_id)
     if device is None:
