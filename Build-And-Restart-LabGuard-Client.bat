@@ -175,7 +175,6 @@ sc.exe queryex "%SERVICE%"
 echo.
 echo Setup/build/restart completed. Device identity and service configuration are in %STATE_DIR%.
 popd
-pause
 exit /b 0
 
 :fail_popd
@@ -183,5 +182,4 @@ popd
 :fail
 echo.
 echo Setup/build/restart failed. Review the error above before retrying.
-pause
 exit /b 1
