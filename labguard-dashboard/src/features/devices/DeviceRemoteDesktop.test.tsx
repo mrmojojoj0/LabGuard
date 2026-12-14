@@ -175,6 +175,26 @@ describe("interactive Remote Desktop", () => {
     expect(await screen.findByRole("button", { name: "Stop Remote Desktop" })).toBeTruthy();
   });
 
+  it("shows endpoint elevation failures as a visible alert", async () => {
+    mocks.start.mockRejectedValue(new Error(
+      "The endpoint did not approve elevated Remote Desktop control.",
+    ));
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <DeviceRemoteDesktop deviceId="device-1" />
+      </QueryClientProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Authorize and start control" }));
+
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "The endpoint did not approve elevated Remote Desktop control.",
+    );
+  });
+
   it("requests session cleanup when the page is refreshed or left", async () => {
     const user = userEvent.setup();
     vi.spyOn(window, "confirm").mockReturnValue(true);

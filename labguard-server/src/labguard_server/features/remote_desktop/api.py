@@ -238,6 +238,10 @@ async def start_remote_desktop(
                 502,
                 "The endpoint could not prepare its interactive Remote Desktop session.",
             ),
+            "remote_desktop_start_cancelled": (
+                409,
+                "Remote Desktop startup was canceled.",
+            ),
             "no_active_session": (
                 409,
                 "A user must be logged in at the PC to start Remote Desktop.",

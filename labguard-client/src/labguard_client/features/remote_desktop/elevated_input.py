@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import ctypes
+import hmac
 import json
 import logging
 import os
+import secrets
 import socket
-import struct
 import subprocess
 import sys
 import time
@@ -212,72 +213,6 @@ def _read_handshake(connection: socket.socket) -> tuple[object, object]:
     return reader, payload
 
 
-def _tcp_client_process_id(connection: socket.socket) -> int:
-    from ctypes import wintypes
-
-    class TcpRowOwnerPid(ctypes.Structure):
-        _fields_ = [
-            ("state", wintypes.DWORD),
-            ("local_address", wintypes.DWORD),
-            ("local_port", wintypes.DWORD),
-            ("remote_address", wintypes.DWORD),
-            ("remote_port", wintypes.DWORD),
-            ("process_id", wintypes.DWORD),
-        ]
-
-    ip_helper = ctypes.WinDLL("iphlpapi", use_last_error=True)
-    get_tcp_table = ip_helper.GetExtendedTcpTable
-    get_tcp_table.argtypes = (
-        ctypes.c_void_p,
-        ctypes.POINTER(wintypes.ULONG),
-        wintypes.BOOL,
-        wintypes.ULONG,
-        ctypes.c_int,
-        wintypes.ULONG,
-    )
-    get_tcp_table.restype = wintypes.ULONG
-    required_size = wintypes.ULONG()
-    result = get_tcp_table(
-        None, ctypes.byref(required_size), False, socket.AF_INET, 5, 0,
-    )
-    if result != 122:
-        raise OSError(result, "Could not query local TCP process ownership")
-    table = ctypes.create_string_buffer(required_size.value)
-    result = get_tcp_table(
-        table,
-        ctypes.byref(required_size),
-        False,
-        socket.AF_INET,
-        5,
-        0,
-    )
-    if result != 0:
-        raise OSError(result, "Could not query local TCP process ownership")
-
-    local = connection.getsockname()
-    remote = connection.getpeername()
-    local_address = struct.unpack("=I", socket.inet_aton(local[0]))[0]
-    remote_address = struct.unpack("=I", socket.inet_aton(remote[0]))[0]
-    local_port = local[1]
-    remote_port = remote[1]
-    count = ctypes.cast(table, ctypes.POINTER(wintypes.DWORD)).contents.value
-    rows = ctypes.cast(
-        ctypes.addressof(table) + ctypes.sizeof(wintypes.DWORD),
-        ctypes.POINTER(TcpRowOwnerPid),
-    )
-    for index in range(count):
-        row = rows[index]
-        if (
-            row.state == 5
-            and row.local_address == remote_address
-            and row.remote_address == local_address
-            and socket.ntohs(row.local_port & 0xFFFF) == remote_port
-            and socket.ntohs(row.remote_port & 0xFFFF) == local_port
-        ):
-            return int(row.process_id)
-    raise RuntimeError("remote_desktop_peer_process_unavailable")
-
-
 def start_elevated_input_bridge(cancel_event=None):
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 0)
@@ -285,6 +220,7 @@ def start_elevated_input_bridge(cancel_event=None):
     listener.listen(1)
     listener.settimeout(0.25)
     port = listener.getsockname()[1]
+    secret = secrets.token_urlsafe(32)
     command = [
         sys.executable,
         "-I",
@@ -292,6 +228,7 @@ def start_elevated_input_bridge(cancel_event=None):
         "labguard_client.features.screenshots.helper",
         "--elevated-input-broker",
         str(port),
+        secret,
     ]
     process = None
     connection = None
@@ -309,10 +246,6 @@ def start_elevated_input_bridge(cancel_event=None):
                 raise RuntimeError("remote_desktop_elevation_timeout")
             try:
                 connection, _address = listener.accept()
-                if _tcp_client_process_id(connection) != process.pid:
-                    connection.close()
-                    connection = None
-                    continue
                 break
             except socket.timeout:
                 continue
@@ -320,6 +253,8 @@ def start_elevated_input_bridge(cancel_event=None):
         handshake_reader, payload = _read_handshake(connection)
         if (
             not isinstance(payload, dict)
+            or not isinstance(payload.get("secret"), str)
+            or not hmac.compare_digest(payload["secret"], secret)
             or payload.get("type") not in {"hello", "failed"}
         ):
             raise RuntimeError("remote_desktop_elevation_authentication_failed")
@@ -373,7 +308,7 @@ def _stop_broker_process(process) -> None:
             close()
 
 
-def run_elevated_input_broker(port: int) -> int:
+def run_elevated_input_broker(port: int, secret: str) -> int:
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 0)
     listener.bind(("127.0.0.1", 0))
@@ -414,6 +349,7 @@ def run_elevated_input_broker(port: int) -> int:
             "labguard_client.features.screenshots.helper",
             "--elevated-input-worker",
             str(worker_port),
+            secret,
         ]
         info = ShellExecuteInfo()
         info.cbSize = ctypes.sizeof(info)
@@ -430,11 +366,11 @@ def run_elevated_input_broker(port: int) -> int:
         if not shell32.ShellExecuteExW(ctypes.byref(info)):
             error = ctypes.get_last_error()
             code = "uac_cancelled" if error == 1223 else "elevation_failed"
-            _report_broker_failure(port, code)
+            _report_broker_failure(port, secret, code)
             return 1
 
         if not info.hProcess:
-            _report_broker_failure(port, "elevation_failed")
+            _report_broker_failure(port, secret, "elevation_failed")
             return 1
         process_handle = info.hProcess
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -446,32 +382,33 @@ def run_elevated_input_broker(port: int) -> int:
         kernel32.CloseHandle.restype = wintypes.BOOL
         worker_process = int(kernel32.GetProcessId(process_handle))
         if not worker_process:
-            _report_broker_failure(port, "elevation_failed")
+            _report_broker_failure(port, secret, "elevation_failed")
             return 1
         while True:
             if time.monotonic() >= deadline:
-                _report_broker_failure(port, "elevation_timeout")
+                _report_broker_failure(port, secret, "elevation_timeout")
                 return 1
             result = kernel32.WaitForSingleObject(process_handle, 0)
             if result != 0x00000102:
-                _report_broker_failure(port, "elevation_failed")
+                _report_broker_failure(port, secret, "elevation_failed")
                 return 1
             try:
                 worker_connection, _address = listener.accept()
-                if _tcp_client_process_id(worker_connection) != worker_process:
-                    worker_connection.close()
-                    worker_connection = None
-                    continue
                 break
             except socket.timeout:
                 continue
         worker_connection.settimeout(5)
         worker_reader, payload = _read_handshake(worker_connection)
         if payload.get("type") == "failed":
-            _report_broker_failure(port, payload.get("code", "elevation_failed"))
+            _report_broker_failure(port, secret, payload.get("code", "elevation_failed"))
             return 1
-        if payload != {"type": "hello", "elevated": True}:
-            _report_broker_failure(port, "elevation_required")
+        if (
+            payload.get("type") != "hello"
+            or payload.get("elevated") is not True
+            or not isinstance(payload.get("secret"), str)
+            or not hmac.compare_digest(payload["secret"], secret)
+        ):
+            _report_broker_failure(port, secret, "elevation_required")
             return 1
         worker_reader.close()
         worker_reader = None
@@ -479,7 +416,13 @@ def run_elevated_input_broker(port: int) -> int:
             ("127.0.0.1", port),
             timeout=10,
         )
-        parent_connection.sendall(b'{"type":"hello","elevated":true}\n')
+        parent_connection.sendall((
+            json.dumps({
+                "type": "hello",
+                "secret": secret,
+                "elevated": True,
+            }, separators=(",", ":")) + "\n"
+        ).encode("utf-8"))
         parent_reader = parent_connection.makefile("rb", buffering=0)
         if parent_reader.readline(128) != b'{"accepted":true}\n':
             parent_reader.close()
@@ -497,7 +440,7 @@ def run_elevated_input_broker(port: int) -> int:
         return 0
     except Exception:
         logger.exception("Could not launch the elevated Remote Desktop input helper")
-        _report_broker_failure(port, "elevation_failed")
+        _report_broker_failure(port, secret, "elevation_failed")
         return 1
     finally:
         listener.close()
@@ -511,12 +454,13 @@ def run_elevated_input_broker(port: int) -> int:
             _close_process_handle(process_handle)
 
 
-def _report_broker_failure(port: int, code: str) -> None:
+def _report_broker_failure(port: int, secret: str, code: str) -> None:
     try:
         with socket.create_connection(("127.0.0.1", port), timeout=5) as connection:
             connection.sendall((
                 json.dumps({
                     "type": "failed",
+                    "secret": secret,
                     "code": code,
                 }, separators=(",", ":")) + "\n"
             ).encode("utf-8"))
@@ -536,18 +480,19 @@ def _is_elevated() -> bool:
         return False
 
 
-def run_elevated_input_worker(port: int) -> int:
+def run_elevated_input_worker(port: int, secret: str) -> int:
     connection = None
     reader = None
     try:
         if not _is_elevated():
-            _report_broker_failure(port, "elevation_required")
+            _report_broker_failure(port, secret, "elevation_required")
             return 1
         connection = socket.create_connection(("127.0.0.1", port), timeout=10)
         connection.settimeout(10)
         connection.sendall((
             json.dumps({
                 "type": "hello",
+                "secret": secret,
                 "elevated": True,
             }, separators=(",", ":")) + "\n"
         ).encode("utf-8"))

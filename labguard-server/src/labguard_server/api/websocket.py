@@ -847,6 +847,7 @@ async def agent_session(websocket: WebSocket):
                     "remote_desktop_elevation_broker_start_failed",
                     "remote_desktop_elevation_failed",
                     "remote_desktop_elevation_required",
+                    "remote_desktop_start_cancelled",
                     "remote_desktop_elevation_authentication_failed",
                     "remote_desktop_elevation_handshake_invalid",
                     "remote_desktop_elevation_broker_failed",

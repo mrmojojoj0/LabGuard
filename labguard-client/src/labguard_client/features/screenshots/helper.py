@@ -248,7 +248,7 @@ def _monitor_desktop_state(stop_event: threading.Event,
 
 
 def main() -> int:
-    if len(sys.argv) == 3 and sys.argv[1] == "--elevated-input-broker":
+    if len(sys.argv) == 4 and sys.argv[1] == "--elevated-input-broker":
         try:
             port = int(sys.argv[2])
         except ValueError:
@@ -257,8 +257,8 @@ def main() -> int:
             run_elevated_input_broker,
         )
 
-        return run_elevated_input_broker(port)
-    if len(sys.argv) == 3 and sys.argv[1] == "--elevated-input-worker":
+        return run_elevated_input_broker(port, sys.argv[3])
+    if len(sys.argv) == 4 and sys.argv[1] == "--elevated-input-worker":
         try:
             port = int(sys.argv[2])
         except ValueError:
@@ -267,7 +267,7 @@ def main() -> int:
             run_elevated_input_worker,
         )
 
-        return run_elevated_input_worker(port)
+        return run_elevated_input_worker(port, sys.argv[3])
     if len(sys.argv) >= 5 and sys.argv[1] == "--stream":
         try:
             width, height, quality = map(int, sys.argv[2:5])
