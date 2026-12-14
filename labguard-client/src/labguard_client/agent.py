@@ -1331,6 +1331,7 @@ class AgentClient:
                 )
                 from labguard_client.features.screenshots.webrtc import (
                     ScreenCaptureVideoTrack,
+                    configure_h264_sender_bitrate,
                 )
 
                 peer_connection = RTCPeerConnection(
@@ -1341,6 +1342,7 @@ class AgentClient:
                     fps=payload["target_fps"],
                 )
                 sender = peer_connection.addTrack(track)
+                configure_h264_sender_bitrate(sender)
                 input_channel = peer_connection.createDataChannel(
                     "labguard-input",
                     ordered=True,

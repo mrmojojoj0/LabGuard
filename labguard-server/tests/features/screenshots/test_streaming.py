@@ -22,7 +22,7 @@ def _frame_packet(stream_id, frame_number, content):
 
 def test_stream_frame_packet_decodes_bound_device_frame():
     stream_id = uuid4()
-    content = b"\xff\xd8\xffjpeg\xff\xd9"
+    content = b"\xff\xd8\xff" + b"x" * (1024 * 1024) + b"\xff\xd9"
 
     assert decode_screen_frame(_frame_packet(stream_id, 3, content)) == (
         stream_id,

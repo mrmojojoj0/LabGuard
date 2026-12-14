@@ -146,12 +146,10 @@ def _read_remote_input(stop_event: threading.Event,
                     pressed_buttons.discard(event["button"])
         except Exception as exc:
             print(
-                f"input_apply_failed:{type(exc).__name__}",
+                f"input_apply_failed:{type(exc).__name__}:{str(exc)[:96]}",
                 file=sys.stderr,
                 flush=True,
             )
-            stop_event.set()
-            break
 
 
 def main() -> int:

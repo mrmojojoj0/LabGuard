@@ -18,6 +18,7 @@ from labguard_server.features.screenshots.streaming import (
 
 logger = logging.getLogger("labguard_server.remote_desktop")
 INPUT_LABEL = "labguard-input"
+REMOTE_DESKTOP_H264_BITRATE = 3_000_000
 MAX_INPUT_MESSAGE_BYTES = 4096
 MAX_INPUT_MESSAGES_PER_SECOND = 240
 _BUTTONS = {"left", "middle", "right"}
@@ -145,6 +146,15 @@ def _message_rate_allowed(session: RemoteDesktopSession) -> bool:
         return False
     session.recent_input_at.append(now)
     return True
+
+
+def _configure_h264_sender_bitrate(sender) -> None:
+    from aiortc.codecs.h264 import H264Encoder
+
+    encoder = H264Encoder()
+    encoder.target_bitrate = REMOTE_DESKTOP_H264_BITRATE
+    # aiortc has no public sender bitrate setter; seed its encoder before sending.
+    setattr(sender, "_RTCRtpSender__encoder", encoder)
 
 
 def _send_ack(session: RemoteDesktopSession, event_id: str, accepted: bool,
@@ -336,7 +346,8 @@ async def accept_remote_desktop_viewer_offer(
             raise RuntimeError("h264_encoder_unavailable")
         for transceiver in video_transceivers:
             transceiver.setCodecPreferences(h264_codecs)
-        peer_connection.addTrack(session.media.source_track)
+        sender = peer_connection.addTrack(session.media.source_track)
+        _configure_h264_sender_bitrate(sender)
         answer = await peer_connection.createAnswer()
         await peer_connection.setLocalDescription(answer)
         if session.closed:

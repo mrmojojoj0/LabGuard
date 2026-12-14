@@ -132,6 +132,13 @@ class ScreenStreamCapture:
                         raise RuntimeError("remote_desktop_input_write_failed")
                     self.input_writer.flush()
             except Exception as exc:
+                logger.warning(
+                    "Remote Desktop input write failed "
+                    "(type=%s winerror=%s errno=%s)",
+                    type(exc).__name__,
+                    getattr(exc, "winerror", None),
+                    getattr(exc, "errno", None),
+                )
                 if (isinstance(exc, BrokenPipeError)
                         or getattr(exc, "winerror", None) in {109, 232}
                         or getattr(exc, "errno", None) == errno.EPIPE):
@@ -238,6 +245,7 @@ def start_screen_stream_capture(width: int, height: int, quality: int,
         import win32process
         import win32profile
         import win32security
+        import win32ts
         import pywintypes
     except ImportError as exc:
         raise RuntimeError("windows_capture_dependencies_missing") from exc
@@ -280,25 +288,20 @@ def start_screen_stream_capture(width: int, height: int, quality: int,
     get_console_session = ctypes.windll.kernel32.WTSGetActiveConsoleSessionId
     get_console_session.restype = ctypes.c_ulong
     session_id = get_console_session()
-    if session_id == 0xFFFFFFFF:
+    if session_id in (0, 0xFFFFFFFF):
         raise RuntimeError("no_active_session")
 
-    system_token = primary_token = None
+    user_token = primary_token = environment = None
     process_handle = thread_handle = read_pipe = write_pipe = None
     input_read_pipe = input_write_pipe = error_read_pipe = error_write_pipe = None
     try:
-        system_token = win32security.OpenProcessToken(
-            win32api.GetCurrentProcess(), win32security.TOKEN_ALL_ACCESS,
-        )
+        user_token = win32ts.WTSQueryUserToken(session_id)
         primary_token = win32security.DuplicateTokenEx(
-            system_token,
+            user_token,
             win32security.SecurityImpersonation,
             win32con.MAXIMUM_ALLOWED,
             win32security.TokenPrimary,
             None,
-        )
-        win32security.SetTokenInformation(
-            primary_token, win32security.TokenSessionId, session_id,
         )
         environment = win32profile.CreateEnvironmentBlock(primary_token, False)
         attributes = pywintypes.SECURITY_ATTRIBUTES()
@@ -348,25 +351,34 @@ def start_screen_stream_capture(width: int, height: int, quality: int,
         if error_write_pipe is not None:
             error_write_pipe.Close()
             error_write_pipe = None
+        parent_input_writer = input_write_pipe
+        input_write_pipe = None
+        parent_error_reader = error_read_pipe
+        error_read_pipe = None
         return ScreenStreamCapture(
             process_handle,
             read_pipe,
             win32_handles=True,
-            input_writer=input_write_pipe,
-            error_reader=error_read_pipe,
+            input_writer=parent_input_writer,
+            error_reader=parent_error_reader,
         )
     except Exception as exc:
         raise RuntimeError(_win_error(exc)) from exc
     finally:
         for handle in (
             write_pipe, input_read_pipe, input_write_pipe, error_read_pipe,
-            error_write_pipe, thread_handle, primary_token, system_token,
+            error_write_pipe, thread_handle, primary_token, user_token,
         ):
             if handle is not None:
                 try:
                     handle.Close()
                 except Exception:
                     pass
+        if environment is not None:
+            try:
+                win32profile.DestroyEnvironmentBlock(environment)
+            except Exception:
+                pass
         if process_handle is None and read_pipe is not None:
             read_pipe.Close()
 

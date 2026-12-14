@@ -18,8 +18,8 @@ type ActiveSession = {
 };
 
 const baseSettings = {
-  resolution: "720p" as const,
-  quality: 40,
+  resolution: "1080p" as const,
+  quality: 70,
 };
 
 export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
@@ -282,6 +282,15 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
   const allowed = admin?.role === "LAB_ADMIN" || admin?.role === "SUPER_ADMIN";
   const active = Boolean(session);
 
+  useEffect(() => {
+    if (!active) return;
+    const stage = stageRef.current;
+    if (!stage) return;
+    const suppressPageScroll = (event: WheelEvent) => event.preventDefault();
+    stage.addEventListener("wheel", suppressPageScroll, { passive: false });
+    return () => stage.removeEventListener("wheel", suppressPageScroll);
+  }, [active]);
+
   return <Panel>
     <PanelTitle>Interactive Remote Desktop</PanelTitle>
     <p className="my-3 text-[12px] leading-relaxed text-[var(--color-muted)]">
@@ -307,7 +316,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
     </div>
     <div
       ref={stageRef}
-      className={`aspect-video overflow-hidden rounded-lg border border-[var(--color-border)] bg-black ${isFullscreen ? "h-screen w-screen aspect-auto rounded-none" : ""}`}
+      className={`aspect-video overflow-hidden overscroll-contain rounded-lg border border-[var(--color-border)] bg-black ${isFullscreen ? "h-screen w-screen aspect-auto rounded-none" : ""}`}
     >
       {active
         ? <div

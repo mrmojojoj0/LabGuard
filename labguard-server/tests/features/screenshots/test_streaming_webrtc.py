@@ -20,6 +20,7 @@ from labguard_server.features.screenshots.streaming import (
 )
 from labguard_server.features.remote_desktop.sessions import (
     INPUT_LABEL,
+    REMOTE_DESKTOP_H264_BITRATE,
     RemoteDesktopSession,
     accept_remote_desktop_device_offer,
     accept_remote_desktop_viewer_offer,
@@ -171,6 +172,13 @@ def test_remote_desktop_relays_video_and_authenticated_input_channel():
                 sdp=viewer_answer["sdp"],
                 type=viewer_answer["type"],
             ))
+            viewer_sender = next(
+                sender for sender in _server_viewer.getSenders()
+                if sender.kind == "video"
+            )
+            encoder = getattr(viewer_sender, "_RTCRtpSender__encoder")
+            assert encoder.target_bitrate == REMOTE_DESKTOP_H264_BITRATE
+
             await asyncio.wait_for(device_ready.wait(), timeout=20)
             await asyncio.wait_for(viewer_ready.wait(), timeout=20)
             assert "H264" in device_answer["sdp"]

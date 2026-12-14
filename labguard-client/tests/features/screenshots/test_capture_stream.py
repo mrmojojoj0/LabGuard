@@ -1,4 +1,6 @@
 from io import BytesIO
+import sys
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
@@ -79,3 +81,130 @@ def test_remote_desktop_capture_reports_when_the_helper_input_pipe_is_closed():
 
     with pytest.raises(RuntimeError, match="remote_desktop_input_pipe_closed"):
         capture.send_input_event(event)
+
+
+def test_interactive_capture_transfers_parent_pipe_handles_to_capture(monkeypatch):
+    from labguard_client.features.screenshots import capture as capture_module
+
+    class Handle:
+        def __init__(self):
+            self.closed = False
+
+        def Close(self):
+            self.closed = True
+
+    class FakePipeModule(ModuleType):
+        def __init__(self):
+            super().__init__("win32pipe")
+            self.handles = []
+
+        def CreatePipe(self, *_args):
+            pair = (Handle(), Handle())
+            self.handles.extend(pair)
+            return pair
+
+    pipes = FakePipeModule()
+    win32api = ModuleType("win32api")
+    win32api.GetCurrentProcess = lambda: Handle()
+    win32api.SetHandleInformation = lambda *_args: None
+    win32con = ModuleType("win32con")
+    for name in (
+        "HANDLE_FLAG_INHERIT", "TOKEN_ALL_ACCESS", "MAXIMUM_ALLOWED",
+        "TokenPrimary", "TokenSessionId", "STARTF_USESHOWWINDOW",
+        "STARTF_USESTDHANDLES", "SW_HIDE", "CREATE_NO_WINDOW",
+        "CREATE_UNICODE_ENVIRONMENT",
+    ):
+        setattr(win32con, name, 1)
+    win32process = ModuleType("win32process")
+    win32process.STARTUPINFO = lambda: SimpleNamespace(
+        dwFlags=0, wShowWindow=0, lpDesktop=None,
+        hStdInput=None, hStdOutput=None, hStdError=None,
+    )
+    process_handle = Handle()
+    thread_handle = Handle()
+    win32process.CreateProcessAsUser = lambda *_args: (
+        process_handle, thread_handle, 123, 123,
+    )
+    win32profile = ModuleType("win32profile")
+    win32profile.CreateEnvironmentBlock = lambda *_args: {}
+    win32security = ModuleType("win32security")
+    win32security.TOKEN_ALL_ACCESS = 1
+    win32security.SecurityImpersonation = 1
+    win32security.TokenPrimary = 1
+    win32security.TokenSessionId = 1
+    user_token = Handle()
+    primary_token = Handle()
+    win32security.DuplicateTokenEx = lambda *_args: primary_token
+    win32security.SetTokenInformation = lambda *_args: None
+    win32ts = ModuleType("win32ts")
+    requested_sessions = []
+
+    def query_user_token(session_id):
+        requested_sessions.append(session_id)
+        return user_token
+
+    win32ts.WTSQueryUserToken = query_user_token
+    environment = {"USERPROFILE": "C:\\Users\\test"}
+    pywintypes = ModuleType("pywintypes")
+    pywintypes.SECURITY_ATTRIBUTES = lambda: SimpleNamespace(bInheritHandle=False)
+    win32file = ModuleType("win32file")
+    win32file.ReadFile = lambda *_args: (0, b"")
+    for module in (
+        win32api, win32con, win32process, win32profile, win32security,
+        win32ts, pywintypes, win32file, pipes,
+    ):
+        monkeypatch.setitem(sys.modules, module.__name__, module)
+    win32profile.CreateEnvironmentBlock = lambda *_args: environment
+    destroyed_environments = []
+    win32profile.DestroyEnvironmentBlock = lambda value: destroyed_environments.append(value)
+
+    def active_console_session_id():
+        return 2
+
+    active_console_session_id.restype = None
+    monkeypatch.setattr(capture_module.os, "name", "nt")
+    monkeypatch.setattr(capture_module, "_python_executable", lambda: "python.exe")
+    monkeypatch.setattr(capture_module, "_current_process_session_id", lambda: 0)
+    monkeypatch.setattr(
+        capture_module.ctypes,
+        "windll",
+        SimpleNamespace(kernel32=SimpleNamespace(
+            WTSGetActiveConsoleSessionId=active_console_session_id,
+        )),
+        raising=False,
+    )
+
+    result = capture_module.start_screen_stream_capture(
+        1280, 720, 40, interactive=True,
+    )
+    output_read, output_write, input_read, input_write, error_read, error_write = pipes.handles
+
+    assert result.input_writer is input_write
+    assert result.error_reader is error_read
+    assert requested_sessions == [2]
+    assert destroyed_environments == [environment]
+    assert not input_write.closed
+    assert not error_read.closed
+    assert not output_read.closed
+    assert output_write.closed
+    assert input_read.closed
+    assert error_write.closed
+
+
+def test_remote_desktop_h264_sender_uses_higher_initial_bitrate():
+    from aiortc.codecs.h264 import H264Encoder
+
+    from labguard_client.features.screenshots.webrtc import (
+        REMOTE_DESKTOP_H264_BITRATE,
+        configure_h264_sender_bitrate,
+    )
+
+    class Sender:
+        pass
+
+    sender = Sender()
+    configure_h264_sender_bitrate(sender)
+    encoder = getattr(sender, "_RTCRtpSender__encoder")
+
+    assert isinstance(encoder, H264Encoder)
+    assert encoder.target_bitrate == REMOTE_DESKTOP_H264_BITRATE == 3_000_000

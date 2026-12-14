@@ -26,19 +26,26 @@ class FakeChannel {
   onopen: (() => void) | null = null;
   onclose: (() => void) | null = null;
   onmessage: ((event: { data: string }) => void) | null = null;
+  messages: string[] = [];
   close() {
     this.readyState = "closed";
   }
-  send() {}
+  send(message: string) {
+    this.messages.push(message);
+  }
 }
 
 class FakePeerConnection {
+  static latest: FakePeerConnection | null = null;
   iceGatheringState = "complete";
   localDescription: { type: string; sdp: string } | null = null;
   connectionState = "new";
   ontrack: ((event: { streams: MediaStream[]; track: MediaStreamTrack }) => void) | null = null;
   onconnectionstatechange: (() => void) | null = null;
   channel = new FakeChannel();
+  constructor() {
+    FakePeerConnection.latest = this;
+  }
   addTransceiver() {
     return { setCodecPreferences() {} };
   }
@@ -109,8 +116,8 @@ describe("interactive Remote Desktop", () => {
 
     expect(mocks.start).toHaveBeenCalledWith("device-1", {
       authorized: true,
-      resolution: "720p",
-      quality: 40,
+      resolution: "1080p",
+      quality: 70,
     });
     expect(mocks.negotiate).toHaveBeenCalledWith("device-1", "session-1", {
       type: "offer",
@@ -139,5 +146,32 @@ describe("interactive Remote Desktop", () => {
     expect(mocks.stop).toHaveBeenCalledOnce();
     expect(mocks.stop).toHaveBeenCalledWith("device-1", "session-1");
     expect(await screen.findByRole("button", { name: "Authorize and start control" })).toBeTruthy();
+  });
+
+  it("prevents browser scrolling while forwarding wheel input to the remote desktop", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <DeviceRemoteDesktop deviceId="device-1" />
+      </QueryClientProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Authorize and start control" }));
+    const remoteDesktop = await screen.findByRole("application", {
+      name: /Focus this view to send keyboard input/,
+    });
+    const wheel = new WheelEvent("wheel", {
+      bubbles: true,
+      cancelable: true,
+      deltaY: 120,
+    });
+    remoteDesktop.dispatchEvent(wheel);
+
+    expect(wheel.defaultPrevented).toBe(true);
+    expect(FakePeerConnection.latest?.channel.messages.map((message) => JSON.parse(message))).toContainEqual(
+      expect.objectContaining({ kind: "pointer.wheel", delta_y: 120 }),
+    );
   });
 });

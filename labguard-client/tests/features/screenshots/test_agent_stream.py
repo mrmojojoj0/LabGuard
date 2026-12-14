@@ -265,3 +265,58 @@ def test_stream_capture_helper_accepts_interactive_input_mode(monkeypatch):
 
     assert helper.main() == 0
     assert calls == [(1280, 720, 40, True, 512 * 1024)]
+
+
+def test_remote_input_apply_failure_does_not_stop_video_capture(monkeypatch):
+    import io
+    import sys
+    import threading
+    from uuid import uuid4
+
+    from labguard_client.features.remote_desktop import input as remote_input
+    from labguard_client.features.screenshots import helper
+
+    events = [
+        {
+            "event_id": str(uuid4()),
+            "kind": "pointer.move",
+            "x": 0.2,
+            "y": 0.3,
+        },
+        {
+            "event_id": str(uuid4()),
+            "kind": "pointer.move",
+            "x": 0.7,
+            "y": 0.8,
+        },
+    ]
+
+    class InputBuffer:
+        def __init__(self):
+            self.lines = [
+                (json.dumps(event) + "\n").encode()
+                for event in events
+            ]
+
+        def readline(self, _limit):
+            return self.lines.pop(0) if self.lines else b""
+
+    class FakeStdin:
+        buffer = InputBuffer()
+
+    attempts = []
+
+    def apply(event):
+        attempts.append(event)
+        if len(attempts) == 1:
+            raise RuntimeError("desktop_changed")
+
+    monkeypatch.setattr(remote_input, "apply_remote_input", apply)
+    monkeypatch.setattr(sys, "stdin", FakeStdin())
+    monkeypatch.setattr(sys, "stderr", io.StringIO())
+
+    stop_event = threading.Event()
+    helper._read_remote_input(stop_event, set(), set())
+
+    assert len(attempts) == 2
+    assert stop_event.is_set()
