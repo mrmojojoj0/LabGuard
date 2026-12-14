@@ -212,6 +212,95 @@ def test_remote_desktop_relays_video_and_authenticated_input_channel():
     asyncio.run(negotiate())
 
 
+def test_remote_desktop_mjpeg_negotiates_input_channel_without_video():
+    async def negotiate():
+        session_id = uuid4()
+        media = ScreenStream(session_id, uuid4(), uuid4())
+        session = RemoteDesktopSession(
+            id=session_id,
+            device_id=media.device_id,
+            administrator_id=media.administrator_id,
+            media=media,
+            expires_at=datetime.now(UTC) + timedelta(minutes=60),
+            video_transport="mjpeg",
+        )
+        device = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+        viewer = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+        device_input = device.createDataChannel(INPUT_LABEL, ordered=True)
+        viewer_input = viewer.createDataChannel(INPUT_LABEL, ordered=True)
+        device_ready = asyncio.Event()
+        viewer_ready = asyncio.Event()
+        forwarded_input = asyncio.get_running_loop().create_future()
+        forwarded_cursor = asyncio.get_running_loop().create_future()
+
+        @device_input.on("open")
+        def on_device_open():
+            device_ready.set()
+
+        @device_input.on("message")
+        def on_device_message(message):
+            if not forwarded_input.done():
+                forwarded_input.set_result(message)
+
+        @viewer_input.on("open")
+        def on_viewer_open():
+            viewer_ready.set()
+
+        @viewer_input.on("message")
+        def on_viewer_message(message):
+            if not forwarded_cursor.done():
+                forwarded_cursor.set_result(message)
+
+        try:
+            offer = await device.createOffer()
+            await device.setLocalDescription(offer)
+            device_answer = await accept_remote_desktop_device_offer(
+                session,
+                device.localDescription.sdp,
+                device.localDescription.type,
+            )
+            await device.setRemoteDescription(RTCSessionDescription(
+                sdp=device_answer["sdp"],
+                type=device_answer["type"],
+            ))
+
+            offer = await viewer.createOffer()
+            await viewer.setLocalDescription(offer)
+            _server_viewer, viewer_answer = await accept_remote_desktop_viewer_offer(
+                session,
+                viewer.localDescription.sdp,
+                viewer.localDescription.type,
+            )
+            await viewer.setRemoteDescription(RTCSessionDescription(
+                sdp=viewer_answer["sdp"],
+                type=viewer_answer["type"],
+            ))
+            await asyncio.wait_for(device_ready.wait(), timeout=20)
+            await asyncio.wait_for(viewer_ready.wait(), timeout=20)
+            assert "m=video" not in device_answer["sdp"]
+            assert "m=video" not in viewer_answer["sdp"]
+            assert not media.source_ready.is_set()
+
+            event = {
+                "event_id": str(uuid4()),
+                "kind": "pointer.move",
+                "x": 0.5,
+                "y": 0.5,
+            }
+            viewer_input.send(json.dumps(event))
+            assert json.loads(await asyncio.wait_for(forwarded_input, timeout=5)) == event
+
+            cursor = {"kind": "cursor", "cursor": "text"}
+            device_input.send(json.dumps(cursor))
+            assert json.loads(await asyncio.wait_for(forwarded_cursor, timeout=5)) == cursor
+        finally:
+            await close_screen_stream_connections(media)
+            await device.close()
+            await viewer.close()
+
+    asyncio.run(negotiate())
+
+
 def test_view_only_screen_rejects_webrtc_data_channels():
     async def rejects_offer():
         stream = ScreenStream(uuid4(), uuid4(), uuid4())

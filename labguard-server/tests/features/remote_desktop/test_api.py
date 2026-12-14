@@ -1,3 +1,4 @@
+import asyncio
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -9,9 +10,13 @@ from labguard_server.features.remote_desktop.api import RemoteDesktopStart
 from labguard_server.features.remote_desktop.sessions import (
     _valid_clipboard_update,
     _valid_cursor_update,
+    publish_remote_desktop_frame,
     validate_remote_input,
 )
-from labguard_server.features.screenshots.streaming import ScreenStream
+from labguard_server.features.screenshots.streaming import (
+    SCREEN_STREAM_HEADER,
+    ScreenStream,
+)
 from tests.conftest import login
 
 
@@ -73,6 +78,7 @@ def test_remote_desktop_start_requires_explicit_confirmation():
     assert settings.authorized is True
     assert settings.resolution == "720p"
     assert settings.quality == 70
+    assert settings.video_transport == "webrtc"
     for settings in ({}, {"authorized": False}, {"authorized": True, "extra": 1}):
         try:
             RemoteDesktopStart(**settings)
@@ -141,16 +147,27 @@ def test_remote_desktop_session_is_audited_and_stops_independently(client, monke
     started = client.post(
         f"/api/v1/devices/{device_id}/remote-desktop",
         headers=headers,
-        json={"authorized": True},
+        json={"authorized": True, "video_transport": "mjpeg"},
     )
     assert started.status_code == 202, started.text
     session = started.json()
     assert session["recorded"] is False
+    assert session["video_transport"] == "mjpeg"
     assert socket.messages[0]["type"] == "server.remote_desktop.command"
     assert socket.messages[0]["payload"]["operation"] == "start"
     assert socket.messages[0]["payload"]["session_id"] == session["session_id"]
+    assert socket.messages[0]["payload"]["video_transport"] == "mjpeg"
 
     remote_session = client.app.state.remote_desktop_sessions[device_id]
+    jpeg_frame = b"\xff\xd8\xffjpeg\xff\xd9"
+    packet = (
+        SCREEN_STREAM_HEADER
+        + UUID(session["session_id"]).bytes
+        + (1).to_bytes(4, "big")
+        + jpeg_frame
+    )
+    assert publish_remote_desktop_frame(client.app, device_id, packet)
+    assert remote_session.media.frames.get_nowait() == jpeg_frame
     assert remote_session.clipboard_enabled is False
     device_channel = FakeDataChannel()
     remote_session.device_input_channel = device_channel
@@ -181,6 +198,7 @@ def test_remote_desktop_session_is_audited_and_stops_independently(client, monke
         assert audit_row.target_id == str(device_id)
         assert audit_row.metadata_json is not None
         assert "administrator_confirmation" in audit_row.metadata_json
+        assert '"video_transport":"mjpeg"' in audit_row.metadata_json
 
     clipboard_disabled = client.put(
         f"/api/v1/devices/{device_id}/remote-desktop/{session['session_id']}/clipboard",
@@ -238,3 +256,37 @@ def test_remote_desktop_start_times_out_and_cleans_up_if_endpoint_never_offers_v
     assert started.json()["error"]["code"] == "remote_desktop_source_timeout"
     assert device_id not in client.app.state.remote_desktop_sessions
     assert socket.messages[-1]["payload"]["operation"] == "stop"
+
+
+def test_remote_desktop_mjpeg_video_endpoint_streams_original_frames_and_closes_session(
+    client,
+    monkeypatch,
+):
+    monkeypatch.setattr(remote_api, "_require_webrtc_runtime", lambda: None)
+    device_id_text, headers = _approved_device(client)
+    device_id = UUID(device_id_text)
+    socket = FakeAgentSocket(client.app)
+    client.app.state.active_devices[device_id] = socket
+
+    started = client.post(
+        f"/api/v1/devices/{device_id}/remote-desktop",
+        headers=headers,
+        json={"authorized": True, "video_transport": "mjpeg"},
+    )
+    assert started.status_code == 202, started.text
+    session = started.json()
+    remote_session = client.app.state.remote_desktop_sessions[device_id]
+    remote_session.media.frames = asyncio.Queue()
+    remote_session.media.frames.put_nowait(b"\xff\xd8\xffframe\xff\xd9")
+    remote_session.media.frames.put_nowait(None)
+
+    response = client.get(
+        f"/api/v1/devices/{device_id}/remote-desktop/{session['session_id']}/video",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    assert "multipart/x-mixed-replace" in response.headers["content-type"]
+    assert b"Content-Type: image/jpeg" in response.content
+    assert b"\xff\xd8\xffframe\xff\xd9" in response.content
+    assert device_id not in client.app.state.remote_desktop_sessions

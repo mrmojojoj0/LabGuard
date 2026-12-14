@@ -15,6 +15,7 @@ import { waitForIceGathering } from "./ScreenshotMonitoringPage";
 type ActiveSession = {
   session_id: string;
   expires_at: string;
+  video_transport: "webrtc" | "mjpeg";
 };
 
 const REMOTE_CURSOR_STYLES = new Set([
@@ -30,6 +31,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
   const [phase, setPhase] = useState<"stopped" | "starting" | "connecting" | "active" | "stopping">("stopped");
   const [resolution, setResolution] = useState<"720p" | "1080p">("720p");
   const [quality, setQuality] = useState(70);
+  const [videoTransport, setVideoTransport] = useState<"webrtc" | "mjpeg">("webrtc");
   const [clipboardEnabled, setClipboardEnabled] = useState(false);
   const [clipboardUpdating, setClipboardUpdating] = useState(false);
   const [clipboardPayload, setClipboardPayload] = useState<string | null>(null);
@@ -105,19 +107,24 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
     const sessionId = session.session_id;
     let disposed = false;
     const peer = new RTCPeerConnection({ iceServers: [] });
-    const videoTransceiver = peer.addTransceiver("video", { direction: "recvonly" });
+    const usesWebRtcVideo = session.video_transport === "webrtc";
+    const videoTransceiver = usesWebRtcVideo
+      ? peer.addTransceiver("video", { direction: "recvonly" })
+      : null;
     const inputChannel = peer.createDataChannel("labguard-input", { ordered: true });
     inputChannelRef.current = inputChannel;
     setPhase("connecting");
-    const h264 = RTCRtpSender.getCapabilities("video")?.codecs.filter(
-      (codec) => codec.mimeType.toLowerCase() === "video/h264",
-    ) ?? [];
-    if (!h264.length) {
-      setError("This browser does not support H.264 WebRTC video.");
-      void stopSession(sessionId, "Remote Desktop requires H.264 WebRTC video.");
-      return () => peer.close();
+    if (usesWebRtcVideo) {
+      const h264 = RTCRtpSender.getCapabilities("video")?.codecs.filter(
+        (codec) => codec.mimeType.toLowerCase() === "video/h264",
+      ) ?? [];
+      if (!h264.length || videoTransceiver === null) {
+        setError("This browser does not support H.264 WebRTC video.");
+        void stopSession(sessionId, "Remote Desktop requires H.264 WebRTC video.");
+        return () => peer.close();
+      }
+      videoTransceiver.setCodecPreferences(h264);
     }
-    videoTransceiver.setCodecPreferences(h264);
     peer.ontrack = (event) => {
       if (videoRef.current) {
         videoRef.current.srcObject = event.streams[0] ?? new MediaStream([event.track]);
@@ -195,8 +202,9 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
   const start = async () => {
     if (
       typeof RTCPeerConnection === "undefined"
-      || typeof RTCRtpSender === "undefined"
-      || typeof RTCRtpSender.getCapabilities !== "function"
+      || (videoTransport === "webrtc"
+        && (typeof RTCRtpSender === "undefined"
+          || typeof RTCRtpSender.getCapabilities !== "function"))
     ) {
       setError("This browser does not support WebRTC Remote Desktop.");
       return;
@@ -217,12 +225,17 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
         authorized: true,
         resolution,
         quality,
+        video_transport: videoTransport,
       });
       if (!mountedRef.current) {
         stopMessageForDevice(deviceId, result.session_id);
       } else if (!sessionIdRef.current) {
         sessionIdRef.current = result.session_id;
-        setSession({ session_id: result.session_id, expires_at: result.expires_at });
+        setSession({
+          session_id: result.session_id,
+          expires_at: result.expires_at,
+          video_transport: result.video_transport,
+        });
       } else {
         stopMessageForDevice(deviceId, result.session_id);
       }
@@ -395,7 +408,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
   return <Panel>
     <PanelTitle>Interactive Remote Desktop</PanelTitle>
     <p className="my-3 text-[12px] leading-relaxed text-[var(--color-muted)]">
-      Live H.264 video with mouse and keyboard control. Starting a session requires explicit administrator confirmation, is audit logged, and expires after 60 minutes. This is separate from view-only Remote Screen.
+      Live H.264 or original MJPEG video with mouse and keyboard control. Starting a session requires explicit administrator confirmation, is audit logged, and expires after 60 minutes. This is separate from view-only Remote Screen.
     </p>
     {!allowed && <p className="mb-3 text-[12px] text-[var(--color-muted)]">LAB_ADMIN access is required for interactive control.</p>}
     <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -444,6 +457,18 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
     </div>}
     <div className="mb-3 flex flex-wrap items-end gap-5">
       <label className="grid gap-1 text-[12px] font-medium">
+        Video transport
+        <select
+          className="min-h-9 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[12px]"
+          value={videoTransport}
+          disabled={active || phase === "starting"}
+          onChange={(event) => setVideoTransport(event.target.value === "mjpeg" ? "mjpeg" : "webrtc")}
+        >
+          <option value="webrtc">H.264 WebRTC (lower bandwidth)</option>
+          <option value="mjpeg">Original MJPEG (consistent detail; higher bandwidth)</option>
+        </select>
+      </label>
+      <label className="grid gap-1 text-[12px] font-medium">
         Resolution
         <select
           className="min-h-9 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[12px]"
@@ -470,7 +495,9 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
           onChange={(event) => setQuality(Number(event.target.value))}
         />
         <span className="text-[11px] font-normal text-[var(--color-muted)]">
-          Higher resolution needs more bitrate; 720p can look sharper on slower links.
+          {videoTransport === "webrtc"
+            ? "Higher resolution needs more bitrate; 720p can look sharper on slower links."
+            : "Higher quality and resolution increase MJPEG bandwidth."}
         </span>
       </label>
     </div>
@@ -502,14 +529,25 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
             onBlur={releasePressedInput}
             onContextMenu={(event) => event.preventDefault()}
           >
-            <video
-              ref={videoRef}
-              className="h-full w-full object-contain"
-              autoPlay
-              muted
-              playsInline
-              aria-label="Remote desktop video"
-            />
+            {session?.video_transport === "mjpeg"
+              ? <img
+                  className="h-full w-full object-contain"
+                  src={devicesApi.remoteDesktopVideoUrl(deviceId, session.session_id)}
+                  alt="Remote desktop video"
+                  draggable={false}
+                  onError={() => void stopSession(
+                    session.session_id,
+                    "The Remote Desktop MJPEG stream stopped.",
+                  )}
+                />
+              : <video
+                  ref={videoRef}
+                  className="h-full w-full object-contain"
+                  autoPlay
+                  muted
+                  playsInline
+                  aria-label="Remote desktop video"
+                />}
           </div>
         : <div className="grid h-full place-items-center text-white/70">
             <div className="text-center"><Monitor className="mx-auto mb-2" size={28} /><p className="m-0 text-[12px]">No interactive session is active.</p></div>

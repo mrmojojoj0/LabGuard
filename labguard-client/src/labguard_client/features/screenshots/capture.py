@@ -28,6 +28,29 @@ SCREEN_STREAM_PACKET_HEADER = b"LGSC"
 logger = logging.getLogger("labguard_client.remote_desktop")
 
 
+def encode_screen_stream_packet(
+    stream_id: UUID,
+    frame_number: int,
+    content: bytes,
+) -> bytes:
+    if (
+        not isinstance(stream_id, UUID)
+        or type(frame_number) is not int
+        or not 1 <= frame_number <= 0xFFFFFFFF
+        or not isinstance(content, bytes)
+        or len(content) > MAX_STREAM_IMAGE_BYTES
+        or not content.startswith(b"\xff\xd8\xff")
+        or not content.endswith(b"\xff\xd9")
+    ):
+        raise ValueError("screen_stream_frame_invalid")
+    return (
+        SCREEN_STREAM_PACKET_HEADER
+        + stream_id.bytes
+        + frame_number.to_bytes(4, "big")
+        + content
+    )
+
+
 def _python_executable() -> str:
     candidate = Path(sys.prefix) / "Scripts" / "python.exe" if os.name == "nt" else Path(sys.executable)
     return str(candidate if candidate.is_file() else Path(sys.executable))

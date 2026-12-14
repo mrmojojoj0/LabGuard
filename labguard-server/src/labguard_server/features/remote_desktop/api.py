@@ -9,6 +9,7 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
@@ -32,6 +33,9 @@ router = APIRouter(prefix="/api/v1")
 logger = logging.getLogger("labguard_server.remote_desktop")
 REMOTE_DESKTOP_TTL = timedelta(minutes=60)
 REMOTE_DESKTOP_START_TIMEOUT_SECONDS = 35
+REMOTE_DESKTOP_BOUNDARY = "labguard-remote-desktop-frame"
+REMOTE_DESKTOP_FIRST_FRAME_TIMEOUT_SECONDS = 20
+REMOTE_DESKTOP_FRAME_STALL_TIMEOUT_SECONDS = 10
 
 
 class RemoteDesktopStart(BaseModel):
@@ -40,6 +44,7 @@ class RemoteDesktopStart(BaseModel):
     authorized: Literal[True]
     resolution: Literal["720p", "1080p"] = "720p"
     quality: int = Field(default=70, ge=20, le=80, strict=True)
+    video_transport: Literal["webrtc", "mjpeg"] = "webrtc"
 
 
 class RemoteDesktopOffer(BaseModel):
@@ -151,6 +156,7 @@ async def start_remote_desktop(
         administrator_id=admin.id,
         media=media,
         expires_at=now_utc() + REMOTE_DESKTOP_TTL,
+        video_transport=settings.video_transport,
     )
     async with request.app.state.remote_desktop_session_lock:
         if device_id in sessions:
@@ -164,14 +170,21 @@ async def start_remote_desktop(
                 "message": "The server is at its interactive Remote Desktop capacity.",
             })
         sessions[device_id] = session
-    sent = await send_remote_desktop_command(request.app, device_id, {
+    start_command = {
         "operation": "start",
         "session_id": str(session.id),
         "target_fps": SCREEN_STREAM_FPS,
         "width": width,
         "height": height,
         "quality": settings.quality,
-    })
+    }
+    if settings.video_transport == "mjpeg":
+        start_command["video_transport"] = "mjpeg"
+    sent = await send_remote_desktop_command(
+        request.app,
+        device_id,
+        start_command,
+    )
     if not sent:
         if sessions.get(device_id) is session:
             sessions.pop(device_id, None)
@@ -184,6 +197,7 @@ async def start_remote_desktop(
             "session_id": str(session.id),
             "resolution": settings.resolution,
             "quality": settings.quality,
+            "video_transport": settings.video_transport,
             "authorized": True,
             "authorization_source": "administrator_confirmation",
             "recorded": False,
@@ -218,7 +232,10 @@ async def start_remote_desktop(
             "code": "remote_desktop_source_timeout",
             "message": "The endpoint did not establish its video source in time. Check the endpoint agent logs and active Windows desktop session.",
         }) from exc
-    if session.device_offer_error is not None or not session.media.source_ready.is_set():
+    if (
+        session.device_offer_error is not None
+        or settings.video_transport == "webrtc" and not session.media.source_ready.is_set()
+    ):
         await stop_remote_desktop(
             request.app,
             device_id,
@@ -235,8 +252,91 @@ async def start_remote_desktop(
         "expires_at": session.expires_at.isoformat(),
         "resolution": settings.resolution,
         "quality": settings.quality,
+        "video_transport": settings.video_transport,
         "recorded": False,
     }
+
+
+@router.get("/devices/{device_id}/remote-desktop/{session_id}/video")
+async def view_remote_desktop_mjpeg(
+    device_id: UUID,
+    session_id: UUID,
+    request: Request,
+    admin=Depends(require_role("LAB_ADMIN")),
+):
+    session = request.app.state.remote_desktop_sessions.get(device_id)
+    if (
+        session is None
+        or session.id != session_id
+        or session.administrator_id != admin.id
+        or session.closed
+    ):
+        raise HTTPException(status_code=404, detail={
+            "code": "remote_desktop_not_found",
+            "message": "The interactive Remote Desktop session is no longer active.",
+        })
+    if session.video_transport != "mjpeg":
+        raise HTTPException(status_code=409, detail={
+            "code": "remote_desktop_video_transport_mismatch",
+            "message": "This Remote Desktop session is not using MJPEG video.",
+        })
+    if session.mjpeg_viewer_connected:
+        raise HTTPException(status_code=409, detail={
+            "code": "remote_desktop_viewer_already_connected",
+            "message": "An MJPEG viewer is already connected to this Remote Desktop session.",
+        })
+    session.mjpeg_viewer_connected = True
+    try:
+        first_frame = await asyncio.wait_for(
+            session.media.frames.get(),
+            timeout=REMOTE_DESKTOP_FIRST_FRAME_TIMEOUT_SECONDS,
+        )
+    except asyncio.TimeoutError as exc:
+        await stop_remote_desktop(
+            request.app,
+            device_id,
+            session_id,
+            "first_mjpeg_frame_timeout",
+        )
+        raise HTTPException(status_code=504, detail={
+            "code": "remote_desktop_video_timeout",
+            "message": "The device did not provide an MJPEG frame in time.",
+        }) from exc
+    if first_frame is None:
+        raise HTTPException(status_code=410, detail={
+            "code": "remote_desktop_stopped",
+            "message": "The interactive Remote Desktop session has stopped.",
+        })
+
+    async def body():
+        frame = first_frame
+        try:
+            while frame is not None:
+                yield (
+                    f"--{REMOTE_DESKTOP_BOUNDARY}\r\n"
+                    "Content-Type: image/jpeg\r\n"
+                    f"Content-Length: {len(frame)}\r\n\r\n"
+                ).encode("ascii") + frame + b"\r\n"
+                try:
+                    frame = await asyncio.wait_for(
+                        session.media.frames.get(),
+                        timeout=REMOTE_DESKTOP_FRAME_STALL_TIMEOUT_SECONDS,
+                    )
+                except asyncio.TimeoutError:
+                    break
+        finally:
+            await stop_remote_desktop(
+                request.app,
+                device_id,
+                session_id,
+                "mjpeg_viewer_disconnected",
+            )
+
+    return StreamingResponse(
+        body(),
+        media_type=f"multipart/x-mixed-replace; boundary={REMOTE_DESKTOP_BOUNDARY}",
+        headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.put("/devices/{device_id}/remote-desktop/{session_id}/clipboard")

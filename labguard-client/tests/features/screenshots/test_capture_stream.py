@@ -7,6 +7,7 @@ import pytest
 from labguard_client.features.screenshots.capture import (
     MAX_STREAM_IMAGE_BYTES,
     ScreenStreamCapture,
+    encode_screen_stream_packet,
 )
 
 
@@ -19,6 +20,20 @@ def test_screen_stream_capture_reads_a_framed_jpeg():
     capture = ScreenStreamCapture(None, _encoded_frame(image))
 
     assert capture.read_frame() == image
+
+
+def test_screen_stream_packet_encodes_frame_identity_and_jpeg():
+    from uuid import uuid4
+
+    stream_id = uuid4()
+    image = b"\xff\xd8\xffjpeg\xff\xd9"
+
+    packet = encode_screen_stream_packet(stream_id, 7, image)
+
+    assert packet[:4] == b"LGSC"
+    assert packet[4:20] == stream_id.bytes
+    assert int.from_bytes(packet[20:24], "big") == 7
+    assert packet[24:] == image
 
 
 def test_screen_stream_capture_rejects_oversized_frames():

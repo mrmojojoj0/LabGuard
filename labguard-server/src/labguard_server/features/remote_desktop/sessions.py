@@ -53,9 +53,11 @@ class RemoteDesktopSession:
     administrator_id: UUID
     media: ScreenStream
     expires_at: datetime
+    video_transport: str = "webrtc"
     device_input_channel: object | None = None
     viewer_input_channel: object | None = None
     viewer_negotiating: bool = False
+    mjpeg_viewer_connected: bool = False
     closed: bool = False
     device_offer_ready: asyncio.Event = field(default_factory=asyncio.Event)
     device_offer_error: str | None = None
@@ -183,6 +185,24 @@ def _valid_clipboard_update(payload) -> bool:
     except (binascii.Error, UnicodeDecodeError, ValueError):
         return False
     return len(decoded) <= MAX_CLIPBOARD_BYTES
+
+
+def publish_remote_desktop_frame(application, device_id: UUID, packet: bytes) -> bool:
+    from labguard_server.features.screenshots.streaming import decode_screen_frame
+
+    decoded = decode_screen_frame(packet)
+    if decoded is None:
+        return False
+    session_id, frame_number, content = decoded
+    session = application.state.remote_desktop_sessions.get(device_id)
+    if (
+        session is None
+        or session.id != session_id
+        or session.video_transport != "mjpeg"
+        or session.closed
+    ):
+        return False
+    return session.media.publish(frame_number, content)
 
 
 def _decode_message(message) -> dict | None:
@@ -317,18 +337,21 @@ async def accept_remote_desktop_device_offer(
             transceiver for transceiver in peer_connection.getTransceivers()
             if transceiver.kind == "video"
         ]
-        h264_codecs = [
-            codec for codec in RTCRtpSender.getCapabilities("video").codecs
-            if codec.mimeType.lower() == "video/h264"
-        ]
-        if not video_transceivers or not h264_codecs:
-            raise ValueError("h264_video_track_required")
-        for transceiver in video_transceivers:
-            transceiver.setCodecPreferences(h264_codecs)
-        if not session.media.source_ready.is_set():
-            await asyncio.wait_for(session.media.source_ready.wait(), timeout=5)
-        if session.media.source_track is None:
-            raise ValueError("remote_desktop_source_track_missing")
+        if session.video_transport == "webrtc":
+            h264_codecs = [
+                codec for codec in RTCRtpSender.getCapabilities("video").codecs
+                if codec.mimeType.lower() == "video/h264"
+            ]
+            if not video_transceivers or not h264_codecs:
+                raise ValueError("h264_video_track_required")
+            for transceiver in video_transceivers:
+                transceiver.setCodecPreferences(h264_codecs)
+            if not session.media.source_ready.is_set():
+                await asyncio.wait_for(session.media.source_ready.wait(), timeout=5)
+            if session.media.source_track is None:
+                raise ValueError("remote_desktop_source_track_missing")
+        elif video_transceivers:
+            raise ValueError("unexpected_remote_desktop_video_track")
         answer = await peer_connection.createAnswer()
         await peer_connection.setLocalDescription(answer)
         if session.closed:
@@ -363,13 +386,14 @@ async def accept_remote_desktop_viewer_offer(
     if session.viewer_input_channel is not None or session.viewer_negotiating:
         raise RuntimeError("remote_desktop_viewer_already_connected")
     session.viewer_negotiating = True
-    if not session.media.source_ready.is_set():
+    if session.video_transport == "webrtc" and not session.media.source_ready.is_set():
         try:
             await asyncio.wait_for(session.media.source_ready.wait(), timeout=20)
         except BaseException:
             session.viewer_negotiating = False
             raise
-    if session.closed or session.media.source_track is None:
+    if (session.closed
+            or session.video_transport == "webrtc" and session.media.source_track is None):
         session.viewer_negotiating = False
         raise RuntimeError("remote_desktop_source_unavailable")
 
@@ -438,18 +462,21 @@ async def accept_remote_desktop_viewer_offer(
             transceiver for transceiver in peer_connection.getTransceivers()
             if transceiver.kind == "video"
         ]
-        if not video_transceivers:
-            raise ValueError("remote_desktop_video_track_required")
-        h264_codecs = [
-            codec for codec in RTCRtpSender.getCapabilities("video").codecs
-            if codec.mimeType.lower() == "video/h264"
-        ]
-        if not h264_codecs:
-            raise RuntimeError("h264_encoder_unavailable")
-        for transceiver in video_transceivers:
-            transceiver.setCodecPreferences(h264_codecs)
-        sender = peer_connection.addTrack(session.media.source_track)
-        _configure_h264_sender_bitrate(sender)
+        if session.video_transport == "webrtc":
+            if not video_transceivers:
+                raise ValueError("remote_desktop_video_track_required")
+            h264_codecs = [
+                codec for codec in RTCRtpSender.getCapabilities("video").codecs
+                if codec.mimeType.lower() == "video/h264"
+            ]
+            if not h264_codecs:
+                raise RuntimeError("h264_encoder_unavailable")
+            for transceiver in video_transceivers:
+                transceiver.setCodecPreferences(h264_codecs)
+            sender = peer_connection.addTrack(session.media.source_track)
+            _configure_h264_sender_bitrate(sender)
+        elif video_transceivers:
+            raise ValueError("unexpected_remote_desktop_video_track")
         answer = await peer_connection.createAnswer()
         await peer_connection.setLocalDescription(answer)
         if session.closed:

@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   start: vi.fn(),
   negotiate: vi.fn(),
   setClipboard: vi.fn(),
+  videoUrl: vi.fn(),
   stop: vi.fn(),
 }));
 const originalClipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
@@ -17,6 +18,7 @@ vi.mock("./api", () => ({
     startRemoteDesktop: mocks.start,
     negotiateRemoteDesktop: mocks.negotiate,
     setRemoteDesktopClipboardSharing: mocks.setClipboard,
+    remoteDesktopVideoUrl: mocks.videoUrl,
     stopRemoteDesktop: mocks.stop,
   },
 }));
@@ -68,12 +70,17 @@ class FakePeerConnection {
 }
 
 beforeEach(() => {
-  mocks.start.mockResolvedValue({
+  mocks.start.mockImplementation(async (
+    _deviceId: string,
+    settings: { video_transport: "webrtc" | "mjpeg" },
+  ) => ({
     session_id: "session-1",
     expires_at: "2099-01-01T12:00:00Z",
-  });
+    video_transport: settings.video_transport,
+  }));
   mocks.negotiate.mockResolvedValue({ type: "answer", sdp: "v=0" });
   mocks.setClipboard.mockImplementation(async (_deviceId: string, _sessionId: string, enabled: boolean) => ({ enabled }));
+  mocks.videoUrl.mockReturnValue("/api/v1/devices/device-1/remote-desktop/session-1/video");
   mocks.stop.mockResolvedValue(undefined);
   vi.stubGlobal("RTCPeerConnection", FakePeerConnection);
   vi.stubGlobal("RTCRtpSender", {
@@ -127,6 +134,7 @@ describe("interactive Remote Desktop", () => {
       authorized: true,
       resolution: "720p",
       quality: 70,
+      video_transport: "webrtc",
     });
     expect(mocks.negotiate).toHaveBeenCalledWith("device-1", "session-1", {
       type: "offer",
@@ -204,7 +212,35 @@ describe("interactive Remote Desktop", () => {
       authorized: true,
       resolution: "1080p",
       quality: 65,
+      video_transport: "webrtc",
     });
+  });
+
+  it("starts MJPEG video without requiring browser H.264 support", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.stubGlobal("RTCRtpSender", undefined);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <DeviceRemoteDesktop deviceId="device-1" />
+      </QueryClientProvider>,
+    );
+
+    await user.selectOptions(screen.getByLabelText("Video transport"), "mjpeg");
+    await user.click(screen.getByRole("button", { name: "Authorize and start control" }));
+
+    expect(mocks.start).toHaveBeenCalledWith("device-1", {
+      authorized: true,
+      resolution: "720p",
+      quality: 70,
+      video_transport: "mjpeg",
+    });
+    const image = await screen.findByAltText("Remote desktop video");
+    expect(image.getAttribute("src")).toBe(
+      "/api/v1/devices/device-1/remote-desktop/session-1/video",
+    );
+    expect(FakePeerConnection.latest?.channel).toBeTruthy();
   });
 
   it("requires session opt-in and provides deliberate clipboard transfer in both directions", async () => {

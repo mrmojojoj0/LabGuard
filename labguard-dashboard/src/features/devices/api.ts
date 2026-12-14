@@ -96,12 +96,18 @@ export const devicesApi = {
     ),
   startRemoteDesktop: (
     deviceId: string,
-    settings: { authorized: true; resolution: "720p" | "1080p"; quality: number },
+    settings: {
+      authorized: true;
+      resolution: "720p" | "1080p";
+      quality: number;
+      video_transport: "webrtc" | "mjpeg";
+    },
   ) => api<{
     session_id: string;
     expires_at: string;
     resolution: "720p" | "1080p";
     quality: number;
+    video_transport: "webrtc" | "mjpeg";
     recorded: false;
   }>(`/devices/${deviceId}/remote-desktop`, {
     method: "POST",
@@ -115,6 +121,8 @@ export const devicesApi = {
     `/devices/${deviceId}/remote-desktop/${encodeURIComponent(sessionId)}/offer`,
     { method: "POST", body: JSON.stringify(offer) },
   ),
+  remoteDesktopVideoUrl: (deviceId: string, sessionId: string) =>
+    `${apiBaseUrl}/api/v1/devices/${encodeURIComponent(deviceId)}/remote-desktop/${encodeURIComponent(sessionId)}/video`,
   setRemoteDesktopClipboardSharing: (
     deviceId: string,
     sessionId: string,

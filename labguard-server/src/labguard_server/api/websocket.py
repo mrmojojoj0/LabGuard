@@ -55,6 +55,7 @@ from labguard_server.features.remote_desktop.sessions import (
     RemoteDesktopSession,
     accept_remote_desktop_device_offer,
     close_remote_desktop_connections,
+    publish_remote_desktop_frame,
 )
 from labguard_server.features.storage.downloads import (
     complete_storage_download,
@@ -660,7 +661,8 @@ async def agent_session(websocket: WebSocket):
                 if len(binary) > SCREEN_STREAM_HEADER_BYTES + MAX_SCREEN_FRAME_BYTES:
                     await websocket.close(code=4400, reason="screen_frame_too_large")
                     return
-                publish_screen_frame(websocket.app, device_id, binary)
+                if not publish_screen_frame(websocket.app, device_id, binary):
+                    publish_remote_desktop_frame(websocket.app, device_id, binary)
                 continue
             raw = message.get("text")
             if not isinstance(raw, str):

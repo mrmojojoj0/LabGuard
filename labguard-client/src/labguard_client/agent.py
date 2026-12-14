@@ -60,8 +60,8 @@ from labguard_client.features.processes.control import MAX_PROCESSES, list_proce
 from labguard_client.features.peripherals.collector import collect_peripherals
 from labguard_client.features.screenshots.capture import (
     MAX_STREAM_IMAGE_BYTES,
-    SCREEN_STREAM_PACKET_HEADER,
     capture_screenshot,
+    encode_screen_stream_packet,
     start_screen_stream_capture,
 )
 from labguard_client.features.files.delivery import receive_file_delivery
@@ -719,9 +719,11 @@ class AgentClient:
                     continue
                 operation = payload.get("operation")
                 valid = False
-                if operation == "start" and set(payload) == {
+                start_fields = {
                     "operation", "session_id", "target_fps", "width", "height", "quality",
-                }:
+                }
+                if (operation == "start"
+                        and set(payload) in (start_fields, start_fields | {"video_transport"})):
                     try:
                         UUID(payload["session_id"])
                         valid = (
@@ -731,6 +733,7 @@ class AgentClient:
                             }
                             and type(payload["quality"]) is int
                             and 20 <= payload["quality"] <= 80
+                            and payload.get("video_transport", "webrtc") in {"webrtc", "mjpeg"}
                         )
                     except (TypeError, ValueError):
                         valid = False
@@ -1167,11 +1170,10 @@ class AgentClient:
                     while not stop.is_set():
                         content = await asyncio.to_thread(capture.read_frame)
                         frame_number += 1
-                        packet = (
-                            SCREEN_STREAM_PACKET_HEADER
-                            + stream_id.bytes
-                            + frame_number.to_bytes(4, "big")
-                            + content
+                        packet = encode_screen_stream_packet(
+                            stream_id,
+                            frame_number,
+                            content,
                         )
                         async with send_lock:
                             await ws.send(packet)
@@ -1207,6 +1209,8 @@ class AgentClient:
 
                 connected = asyncio.Event()
                 connection_failed = asyncio.Event()
+                if video_transport == "mjpeg":
+                    mjpeg_task = asyncio.create_task(send_mjpeg_frames())
 
                 @peer_connection.on("connectionstatechange")
                 async def on_connection_state_change():
@@ -1308,6 +1312,7 @@ class AgentClient:
             capture = None
             peer_connection = None
             desktop_state_task = None
+            mjpeg_task = None
             capture_task = asyncio.create_task(
                 asyncio.to_thread(
                     start_screen_stream_capture,
@@ -1324,6 +1329,9 @@ class AgentClient:
                     capture = await capture_task
                     raise
                 session_id = UUID(payload["session_id"])
+                video_transport = payload.get("video_transport", "webrtc")
+                if video_transport not in {"webrtc", "mjpeg"}:
+                    raise ValueError("remote_desktop_video_transport_invalid")
                 from aiortc import (
                     RTCConfiguration,
                     RTCPeerConnection,
@@ -1338,26 +1346,29 @@ class AgentClient:
                 peer_connection = RTCPeerConnection(
                     RTCConfiguration(iceServers=[]),
                 )
-                track = ScreenCaptureVideoTrack(
-                    capture,
-                    fps=payload["target_fps"],
-                )
-                sender = peer_connection.addTrack(track)
-                configure_h264_sender_bitrate(sender)
+                sender = None
+                if video_transport == "webrtc":
+                    track = ScreenCaptureVideoTrack(
+                        capture,
+                        fps=payload["target_fps"],
+                    )
+                    sender = peer_connection.addTrack(track)
+                    configure_h264_sender_bitrate(sender)
                 input_channel = peer_connection.createDataChannel(
                     "labguard-input",
                     ordered=True,
                 )
-                h264_codecs = [
-                    codec
-                    for codec in RTCRtpSender.getCapabilities("video").codecs
-                    if codec.mimeType.lower() == "video/h264"
-                ]
-                if not h264_codecs:
-                    raise RuntimeError("h264_encoder_unavailable")
-                for transceiver in peer_connection.getTransceivers():
-                    if transceiver.sender is sender:
-                        transceiver.setCodecPreferences(h264_codecs)
+                if video_transport == "webrtc":
+                    h264_codecs = [
+                        codec
+                        for codec in RTCRtpSender.getCapabilities("video").codecs
+                        if codec.mimeType.lower() == "video/h264"
+                    ]
+                    if not h264_codecs:
+                        raise RuntimeError("h264_encoder_unavailable")
+                    for transceiver in peer_connection.getTransceivers():
+                        if transceiver.sender is sender:
+                            transceiver.setCodecPreferences(h264_codecs)
 
                 connected = asyncio.Event()
                 connection_failed = asyncio.Event()
@@ -1426,6 +1437,28 @@ class AgentClient:
                                 )
                         await asyncio.sleep(0.1)
 
+                async def send_mjpeg_frames():
+                    frame_number = 0
+                    try:
+                        while not stop.is_set():
+                            content = await asyncio.to_thread(capture.read_frame)
+                            frame_number += 1
+                            packet = encode_screen_stream_packet(
+                                session_id,
+                                frame_number,
+                                content,
+                            )
+                            async with send_lock:
+                                await ws.send(packet)
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as exc:
+                        logging.getLogger("labguard_client.remote_desktop").warning(
+                            "Remote Desktop MJPEG transport stopped (%s)",
+                            type(exc).__name__,
+                        )
+                        connection_failed.set()
+
                 @peer_connection.on("connectionstatechange")
                 async def on_connection_state_change():
                     if peer_connection.connectionState == "connected":
@@ -1464,7 +1497,27 @@ class AgentClient:
                     RTCSessionDescription(sdp=answer["sdp"], type=answer["type"]),
                 )
                 desktop_state_task = asyncio.create_task(send_desktop_state())
-                await asyncio.wait_for(connected.wait(), timeout=30)
+                connected_wait = asyncio.create_task(connected.wait())
+                connection_failed_wait = asyncio.create_task(connection_failed.wait())
+                try:
+                    connection_events, _pending = await asyncio.wait(
+                        {connected_wait, connection_failed_wait},
+                        timeout=30,
+                        return_when=asyncio.FIRST_COMPLETED,
+                    )
+                    if not connection_events:
+                        raise RuntimeError("remote_desktop_connection_timeout")
+                    if connection_failed_wait in connection_events:
+                        raise RuntimeError("remote_desktop_connection_failed")
+                finally:
+                    for task in (connected_wait, connection_failed_wait):
+                        if not task.done():
+                            task.cancel()
+                    await asyncio.gather(
+                        connected_wait,
+                        connection_failed_wait,
+                        return_exceptions=True,
+                    )
                 stop_wait = asyncio.create_task(stop.wait())
                 failed_wait = asyncio.create_task(connection_failed.wait())
                 try:
@@ -1487,6 +1540,9 @@ class AgentClient:
                     type(exc).__name__, str(exc)[:256],
                 )
             finally:
+                if mjpeg_task is not None:
+                    mjpeg_task.cancel()
+                    await asyncio.gather(mjpeg_task, return_exceptions=True)
                 if desktop_state_task is not None:
                     desktop_state_task.cancel()
                     await asyncio.gather(desktop_state_task, return_exceptions=True)
