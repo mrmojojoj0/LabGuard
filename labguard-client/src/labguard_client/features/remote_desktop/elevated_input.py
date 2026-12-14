@@ -117,7 +117,6 @@ def _launch_broker_in_active_session(command: list[str]):
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         return process
 
@@ -151,11 +150,9 @@ def _launch_broker_in_active_session(command: list[str]):
         environment = win32profile.CreateEnvironmentBlock(primary_token, False)
         startup = win32process.STARTUPINFO()
         startup.dwFlags |= win32con.STARTF_USESHOWWINDOW
-        startup.wShowWindow = win32con.SW_HIDE
+        startup.wShowWindow = win32con.SW_SHOWNORMAL
         startup.lpDesktop = r"winsta0\default"
-        flags = win32con.CREATE_NO_WINDOW | getattr(
-            win32con, "CREATE_UNICODE_ENVIRONMENT", 0,
-        )
+        flags = getattr(win32con, "CREATE_UNICODE_ENVIRONMENT", 0)
         process_handle, thread_handle, process_id, _tid = (
             win32process.CreateProcessAsUser(
                 primary_token,
@@ -264,6 +261,11 @@ def start_elevated_input_bridge(cancel_event=None):
                 raise RuntimeError("remote_desktop_elevation_timeout")
             if code == "elevation_required":
                 raise RuntimeError("remote_desktop_elevation_required")
+            if isinstance(code, str) and code.startswith("elevation_failed_"):
+                suffix = code[len("elevation_failed_"):][:32]
+                raise RuntimeError(
+                    f"remote_desktop_elevation_failed_windows_{suffix}",
+                )
             raise RuntimeError("remote_desktop_elevation_failed")
         if payload.get("type") != "hello" or payload.get("elevated") is not True:
             raise RuntimeError("remote_desktop_elevation_required")
@@ -345,14 +347,14 @@ def run_elevated_input_broker(port: int, secret: str) -> int:
         info.lpFile = sys.executable
         info.lpParameters = subprocess.list2cmdline(worker_args)
         info.lpDirectory = str(Path(sys.executable).resolve().parent)
-        info.nShow = 0
+        info.nShow = 1
 
         shell32 = ctypes.WinDLL("shell32", use_last_error=True)
         shell32.ShellExecuteExW.argtypes = [ctypes.POINTER(ShellExecuteInfo)]
         shell32.ShellExecuteExW.restype = wintypes.BOOL
         if not shell32.ShellExecuteExW(ctypes.byref(info)):
             error = ctypes.get_last_error()
-            code = "uac_cancelled" if error == 1223 else "elevation_failed"
+            code = "uac_cancelled" if error == 1223 else f"elevation_failed_{error}"
             logger.info(
                 "Remote Desktop UAC launch returned Windows error %s",
                 error,

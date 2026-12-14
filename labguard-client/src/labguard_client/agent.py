@@ -1362,7 +1362,12 @@ class AgentClient:
                         "remote_desktop_elevation_broker_failed",
                     }
                     if failure_code not in reportable_failure_codes:
-                        failure_code = "remote_desktop_start_failed"
+                        if failure_code.startswith(
+                            "remote_desktop_elevation_failed_windows_",
+                        ):
+                            pass
+                        else:
+                            failure_code = "remote_desktop_start_failed"
                     try:
                         acknowledgement = await self._send_session_event(
                             ws,

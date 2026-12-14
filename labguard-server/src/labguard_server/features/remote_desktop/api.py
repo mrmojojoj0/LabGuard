@@ -289,7 +289,7 @@ async def start_remote_desktop(
             ),
             "remote_desktop_elevation_failed": (
                 403,
-                "The endpoint did not approve elevated Remote Desktop control.",
+                "Windows did not launch the elevation prompt. Confirm UAC is enabled and the endpoint can use the active desktop.",
             ),
             "remote_desktop_elevation_required": (
                 403,
@@ -315,6 +315,15 @@ async def start_remote_desktop(
                 "The endpoint could not establish its interactive Remote Desktop source.",
             ),
         )
+        if session.device_offer_error.startswith(
+            "remote_desktop_elevation_failed_windows_",
+        ):
+            windows_error = session.device_offer_error.rsplit("_", 1)[-1]
+            status_code = 403
+            message = (
+                "Windows did not launch the elevation prompt "
+                f"(ShellExecuteEx error {windows_error})."
+            )
         await stop_remote_desktop(
             request.app,
             device_id,

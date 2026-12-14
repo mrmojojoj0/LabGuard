@@ -856,7 +856,10 @@ async def agent_session(websocket: WebSocket):
                     set(payload) != {"session_id", "code"}
                     or not isinstance(session_id, str)
                     or not isinstance(code, str)
-                    or code not in allowed_codes
+                    or (
+                        code not in allowed_codes
+                        and not code.startswith("remote_desktop_elevation_failed_windows_")
+                    )
                 ):
                     await _send(websocket, device_id, "server.ack", {
                         "event_id": str(event.event_id),
