@@ -120,6 +120,7 @@ export function DeviceScreenshotPanel({ deviceId }: { deviceId: string }) {
   const [resolution, setResolution] = useState<"720p" | "1080p">("720p");
   const [quality, setQuality] = useState(70);
   const streamIdRef = useRef<string | null>(null);
+  const imageErrorStreamRef = useRef<string | null>(null);
   const mountedRef = useRef(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const captures = useQuery({ queryKey: ["screenshots", deviceId], queryFn: () => devicesApi.screenshots(deviceId),
@@ -149,6 +150,7 @@ export function DeviceScreenshotPanel({ deviceId }: { deviceId: string }) {
         return;
       }
       streamIdRef.current = result.stream_id;
+      imageErrorStreamRef.current = null;
       setActiveTransport(result.transport ?? transport);
       setStreamId(result.stream_id);
       setStreamError(null);
@@ -298,6 +300,8 @@ export function DeviceScreenshotPanel({ deviceId }: { deviceId: string }) {
                 src={devicesApi.screenStreamUrl(deviceId, streamId)}
                 alt="Live client screen preview"
                 onError={() => {
+                  if (imageErrorStreamRef.current === streamId) return;
+                  imageErrorStreamRef.current = streamId;
                   setStreamError("The live screen stream stopped or could not be loaded.");
                   stopLivePreview(streamId);
                 }}

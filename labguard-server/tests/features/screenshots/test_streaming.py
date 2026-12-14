@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from uuid import uuid4
 
 from labguard_server.features.screenshots.streaming import (
@@ -6,6 +7,7 @@ from labguard_server.features.screenshots.streaming import (
     SCREEN_STREAM_HEADER_BYTES,
     ScreenStream,
     decode_screen_frame,
+    end_screen_stream,
 )
 
 
@@ -57,3 +59,20 @@ def test_closed_stream_rejects_new_frames_and_signals_viewer():
 
     assert stream.frames.get_nowait() is None
     assert not stream.publish(1, b"\xff\xd8\xffframe\xff\xd9")
+
+
+def test_ending_stream_records_the_reason_for_diagnostics():
+    stream = ScreenStream(uuid4(), uuid4(), uuid4())
+    application = SimpleNamespace(
+        state=SimpleNamespace(screen_streams={stream.device_id: stream}),
+    )
+
+    assert end_screen_stream(
+        application,
+        stream.device_id,
+        stream.id,
+        reason="device_disconnected",
+    ) is stream
+    assert stream.close_reason == "device_disconnected"
+    assert stream.closed
+    assert stream.device_id not in application.state.screen_streams

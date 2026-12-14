@@ -593,7 +593,11 @@ async def agent_session(websocket: WebSocket):
             device_id,
             "agent_connection_replaced",
         )
-        old_stream = end_screen_stream(websocket.app, device_id)
+        old_stream = end_screen_stream(
+            websocket.app,
+            device_id,
+            reason="agent_connection_replaced",
+        )
         if old_stream is not None:
             await close_screen_stream_connections(old_stream)
             await asyncio.to_thread(
@@ -1545,7 +1549,11 @@ async def agent_session(websocket: WebSocket):
                 device_id,
                 "device_disconnected",
             )
-            stream = end_screen_stream(websocket.app, device_id)
+            stream = end_screen_stream(
+                websocket.app,
+                device_id,
+                reason="device_disconnected",
+            )
             if stream is not None:
                 await close_screen_stream_connections(stream)
                 await asyncio.to_thread(

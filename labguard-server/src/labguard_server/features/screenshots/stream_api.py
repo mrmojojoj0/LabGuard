@@ -61,7 +61,12 @@ def _require_webrtc_runtime() -> None:
 
 
 async def _stop_stream(application, device_id: UUID, stream_id: UUID, reason: str) -> None:
-    stream = end_screen_stream(application, device_id, stream_id)
+    stream = end_screen_stream(
+        application,
+        device_id,
+        stream_id,
+        reason=reason,
+    )
     if stream is None:
         return
     await close_screen_stream_connections(stream)
@@ -132,7 +137,12 @@ async def start_screen_stream(
         "max_frame_bytes": max_frame_bytes,
     })
     if not sent:
-        end_screen_stream(request.app, device_id, stream.id)
+        end_screen_stream(
+            request.app,
+            device_id,
+            stream.id,
+            reason="device_offline_during_start",
+        )
         raise HTTPException(status_code=409, detail={"code": "device_offline", "message": "The device disconnected before the preview could start."})
 
     try:
@@ -238,6 +248,13 @@ async def view_screen_stream(
         await _stop_stream(request.app, device_id, stream_id, "first_frame_timeout")
         raise HTTPException(status_code=504, detail={"code": "screen_stream_timeout", "message": "The device did not provide a screen frame in time."}) from exc
     if first_frame is None:
+        logger.warning(
+            "Screen stream closed before its first frame device_id=%s "
+            "stream_id=%s reason=%s",
+            device_id,
+            stream_id,
+            stream.close_reason or "unspecified",
+        )
         raise HTTPException(status_code=410, detail={"code": "screen_stream_stopped", "message": "The screen preview has stopped."})
 
     async def body():

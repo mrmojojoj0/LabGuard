@@ -160,4 +160,28 @@ describe("device live screen preview", () => {
     });
     expect(mocks.negotiateScreenStream).not.toHaveBeenCalled();
   });
+
+  it("requests stop only once when the MJPEG image errors repeatedly", async () => {
+    const user = userEvent.setup();
+    mocks.startScreenStream.mockResolvedValue({
+      stream_id: "stream-1",
+      target_fps: 24,
+      recorded: false,
+      transport: "mjpeg",
+    });
+    render(
+      <QueryClientProvider client={new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })}>
+        <DeviceScreenshotPanel deviceId="device-1" />
+      </QueryClientProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Start Remote Screen" }));
+    const image = await screen.findByRole("img", { name: "Live client screen preview" });
+    fireEvent.error(image);
+    fireEvent.error(image);
+
+    await waitFor(() => expect(mocks.stopScreenStream).toHaveBeenCalledTimes(1));
+  });
 });

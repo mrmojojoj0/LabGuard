@@ -30,6 +30,7 @@ class ScreenStream:
     )
     viewer_connected: bool = False
     closed: bool = False
+    close_reason: str | None = None
     last_frame_number: int = 0
     source_ready: asyncio.Event = field(default_factory=asyncio.Event)
     source_track: object | None = None
@@ -242,12 +243,25 @@ def publish_screen_frame(application, device_id: UUID, packet: bytes) -> bool:
     return stream.publish(frame_number, content)
 
 
-def end_screen_stream(application, device_id: UUID, stream_id: UUID | None = None) -> ScreenStream | None:
+def end_screen_stream(
+    application,
+    device_id: UUID,
+    stream_id: UUID | None = None,
+    *,
+    reason: str | None = None,
+) -> ScreenStream | None:
     stream = application.state.screen_streams.get(device_id)
     if stream is None or (stream_id is not None and stream.id != stream_id):
         return None
     application.state.screen_streams.pop(device_id, None)
+    stream.close_reason = reason
     stream.close()
+    logger.info(
+        "Ended screen stream device_id=%s stream_id=%s reason=%s",
+        device_id,
+        stream.id,
+        reason or "unspecified",
+    )
     return stream
 
 
