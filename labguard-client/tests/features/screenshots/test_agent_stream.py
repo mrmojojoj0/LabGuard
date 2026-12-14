@@ -69,6 +69,7 @@ def test_agent_queues_remote_desktop_commands_separately_from_view_only_screen()
         "width": 1280,
         "height": 720,
         "quality": 40,
+        "video_transport": "mjpeg",
     }
     messages = [json.dumps({
         "protocol": "labguard.agent",

@@ -1209,8 +1209,6 @@ class AgentClient:
 
                 connected = asyncio.Event()
                 connection_failed = asyncio.Event()
-                if video_transport == "mjpeg":
-                    mjpeg_task = asyncio.create_task(send_mjpeg_frames())
 
                 @peer_connection.on("connectionstatechange")
                 async def on_connection_state_change():
@@ -1458,6 +1456,9 @@ class AgentClient:
                             type(exc).__name__,
                         )
                         connection_failed.set()
+
+                if video_transport == "mjpeg":
+                    mjpeg_task = asyncio.create_task(send_mjpeg_frames())
 
                 @peer_connection.on("connectionstatechange")
                 async def on_connection_state_change():
