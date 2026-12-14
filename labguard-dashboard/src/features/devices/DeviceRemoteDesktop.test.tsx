@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { DeviceRemoteDesktop } from "./DeviceRemoteDesktop";
@@ -7,13 +7,16 @@ import { DeviceRemoteDesktop } from "./DeviceRemoteDesktop";
 const mocks = vi.hoisted(() => ({
   start: vi.fn(),
   negotiate: vi.fn(),
+  setClipboard: vi.fn(),
   stop: vi.fn(),
 }));
+const originalClipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
 
 vi.mock("./api", () => ({
   devicesApi: {
     startRemoteDesktop: mocks.start,
     negotiateRemoteDesktop: mocks.negotiate,
+    setRemoteDesktopClipboardSharing: mocks.setClipboard,
     stopRemoteDesktop: mocks.stop,
   },
 }));
@@ -70,6 +73,7 @@ beforeEach(() => {
     expires_at: "2099-01-01T12:00:00Z",
   });
   mocks.negotiate.mockResolvedValue({ type: "answer", sdp: "v=0" });
+  mocks.setClipboard.mockImplementation(async (_deviceId: string, _sessionId: string, enabled: boolean) => ({ enabled }));
   mocks.stop.mockResolvedValue(undefined);
   vi.stubGlobal("RTCPeerConnection", FakePeerConnection);
   vi.stubGlobal("RTCRtpSender", {
@@ -83,6 +87,11 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  if (originalClipboardDescriptor) {
+    Object.defineProperty(navigator, "clipboard", originalClipboardDescriptor);
+  } else {
+    Reflect.deleteProperty(navigator, "clipboard");
+  }
 });
 
 describe("interactive Remote Desktop", () => {
@@ -116,7 +125,7 @@ describe("interactive Remote Desktop", () => {
 
     expect(mocks.start).toHaveBeenCalledWith("device-1", {
       authorized: true,
-      resolution: "1080p",
+      resolution: "720p",
       quality: 70,
     });
     expect(mocks.negotiate).toHaveBeenCalledWith("device-1", "session-1", {
@@ -173,5 +182,93 @@ describe("interactive Remote Desktop", () => {
     expect(FakePeerConnection.latest?.channel.messages.map((message) => JSON.parse(message))).toContainEqual(
       expect.objectContaining({ kind: "pointer.wheel", delta_y: 120 }),
     );
+  });
+
+  it("uses the selected resolution and source quality when starting", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <DeviceRemoteDesktop deviceId="device-1" />
+      </QueryClientProvider>,
+    );
+
+    await user.selectOptions(screen.getByLabelText("Resolution"), "1080p");
+    fireEvent.change(screen.getByRole("slider", {
+      name: "Remote Desktop source image quality",
+    }), { target: { value: "65" } });
+    await user.click(screen.getByRole("button", { name: "Authorize and start control" }));
+
+    expect(mocks.start).toHaveBeenCalledWith("device-1", {
+      authorized: true,
+      resolution: "1080p",
+      quality: 65,
+    });
+  });
+
+  it("requires session opt-in and provides deliberate clipboard transfer in both directions", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const clipboard = {
+      readText: vi.fn().mockResolvedValue("dashboard text"),
+      writeText: vi.fn().mockResolvedValue(undefined),
+    };
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: clipboard,
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <DeviceRemoteDesktop deviceId="device-1" />
+      </QueryClientProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Authorize and start control" }));
+    await screen.findByRole("button", { name: "Stop Remote Desktop" });
+    act(() => FakePeerConnection.latest?.channel.onopen?.());
+
+    const optIn = screen.getByRole("checkbox", {
+      name: "Enable clipboard sharing for this session",
+    });
+    expect(optIn).toHaveProperty("checked", false);
+    await user.click(optIn);
+    expect(mocks.setClipboard).toHaveBeenCalledWith("device-1", "session-1", true);
+    await screen.findByText("Clipboard sharing is enabled for this session.");
+
+    await user.click(screen.getByRole("button", { name: "Send dashboard clipboard to PC" }));
+    expect(clipboard.readText).toHaveBeenCalledOnce();
+    expect(FakePeerConnection.latest?.channel.messages.map((message) => JSON.parse(message))).toContainEqual(
+      expect.objectContaining({ kind: "clipboard.write" }),
+    );
+
+    const remoteTextBase64 = btoa("remote text");
+    act(() => FakePeerConnection.latest?.channel.onmessage?.({
+      data: JSON.stringify({ kind: "clipboard.changed", text_base64: remoteTextBase64 }),
+    }));
+    await user.click(screen.getByRole("button", { name: "Copy latest remote clipboard" }));
+    expect(clipboard.writeText).toHaveBeenCalledWith("remote text");
+  });
+
+  it("uses the remote client's cursor style in the interactive desktop view", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <DeviceRemoteDesktop deviceId="device-1" />
+      </QueryClientProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Authorize and start control" }));
+    const remoteDesktop = await screen.findByRole("application", {
+      name: /Focus this view to send keyboard input/,
+    });
+    act(() => FakePeerConnection.latest?.channel.onmessage?.({
+      data: JSON.stringify({ kind: "cursor", cursor: "text" }),
+    }));
+
+    expect(remoteDesktop.style.cursor).toBe("text");
   });
 });

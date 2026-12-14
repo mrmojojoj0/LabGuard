@@ -1307,6 +1307,7 @@ class AgentClient:
         async def run_remote_desktop(payload: dict):
             capture = None
             peer_connection = None
+            desktop_state_task = None
             capture_task = asyncio.create_task(
                 asyncio.to_thread(
                     start_screen_stream_capture,
@@ -1366,7 +1367,7 @@ class AgentClient:
                     try:
                         if isinstance(message, bytes):
                             message = message.decode("utf-8")
-                        if not isinstance(message, str) or len(message) > 4096:
+                        if not isinstance(message, str) or len(message.encode("utf-8")) > 48 * 1024:
                             raise ValueError("remote_input_invalid")
                         event = validate_remote_input(json.loads(message))
                         capture.send_input_event(event)
@@ -1395,6 +1396,35 @@ class AgentClient:
                         }
                     if input_channel.readyState == "open":
                         input_channel.send(json.dumps(response, separators=(",", ":")))
+
+                async def send_desktop_state():
+                    last_cursor = None
+                    while not stop.is_set() and input_channel.readyState != "closed":
+                        if input_channel.readyState == "open":
+                            try:
+                                cursor_type = capture.cursor_type
+                                if cursor_type != last_cursor:
+                                    input_channel.send(json.dumps({
+                                        "kind": "cursor",
+                                        "cursor": cursor_type,
+                                    }, separators=(",", ":")))
+                                    last_cursor = cursor_type
+                                clipboard_payload = capture.take_clipboard_payload()
+                                if clipboard_payload is not None:
+                                    try:
+                                        input_channel.send(json.dumps({
+                                            "kind": "clipboard.changed",
+                                            "text_base64": clipboard_payload,
+                                        }, separators=(",", ":")))
+                                    except Exception:
+                                        capture.restore_clipboard_payload(clipboard_payload)
+                                        raise
+                            except Exception as exc:
+                                logging.getLogger("labguard_client.remote_desktop").warning(
+                                    "Could not send Remote Desktop session metadata (%s)",
+                                    type(exc).__name__,
+                                )
+                        await asyncio.sleep(0.1)
 
                 @peer_connection.on("connectionstatechange")
                 async def on_connection_state_change():
@@ -1433,6 +1463,7 @@ class AgentClient:
                 await peer_connection.setRemoteDescription(
                     RTCSessionDescription(sdp=answer["sdp"], type=answer["type"]),
                 )
+                desktop_state_task = asyncio.create_task(send_desktop_state())
                 await asyncio.wait_for(connected.wait(), timeout=30)
                 stop_wait = asyncio.create_task(stop.wait())
                 failed_wait = asyncio.create_task(connection_failed.wait())
@@ -1456,6 +1487,9 @@ class AgentClient:
                     type(exc).__name__, str(exc)[:256],
                 )
             finally:
+                if desktop_state_task is not None:
+                    desktop_state_task.cancel()
+                    await asyncio.gather(desktop_state_task, return_exceptions=True)
                 if peer_connection is not None:
                     try:
                         await peer_connection.close()

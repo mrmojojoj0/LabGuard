@@ -83,6 +83,87 @@ def test_remote_desktop_capture_reports_when_the_helper_input_pipe_is_closed():
         capture.send_input_event(event)
 
 
+def test_remote_desktop_capture_receives_cursor_and_opted_in_clipboard_updates():
+    import base64
+    from uuid import uuid4
+
+    class Writer:
+        def write(self, content):
+            return len(content)
+
+        def flush(self):
+            pass
+
+    clipboard_payload = base64.b64encode("remote text".encode()).decode()
+    errors = BytesIO(
+        f"LG_CURSOR:pointer\nLG_CLIPBOARD:{clipboard_payload}\n".encode(),
+    )
+    capture = ScreenStreamCapture(
+        None,
+        None,
+        input_writer=Writer(),
+    )
+    capture.send_input_event({
+        "event_id": str(uuid4()),
+        "kind": "clipboard.enabled",
+        "enabled": True,
+    })
+
+    capture._handle_helper_line(errors.readline().rstrip(b"\r\n"))
+    capture._handle_helper_line(errors.readline().rstrip(b"\r\n"))
+
+    assert capture.cursor_type == "pointer"
+    assert capture.take_clipboard_payload() == clipboard_payload
+    assert capture.take_clipboard_payload() is None
+
+
+def test_desktop_state_monitor_reads_clipboard_only_when_opted_in(monkeypatch):
+    import base64
+    import ctypes
+    import sys
+    import threading
+    from io import StringIO
+    from types import ModuleType, SimpleNamespace
+    from labguard_client.features.remote_desktop import input as remote_input
+    from labguard_client.features.screenshots import helper
+
+    class StopAfterOnePoll:
+        def __init__(self):
+            self.waits = 0
+
+        def wait(self, _timeout):
+            self.waits += 1
+            return self.waits > 1
+
+    clipboard = ModuleType("win32clipboard")
+    clipboard.CF_UNICODETEXT = 13
+    clipboard.OpenClipboard = lambda: None
+    clipboard.CloseClipboard = lambda: None
+    clipboard.IsClipboardFormatAvailable = lambda _format: True
+    clipboard.GetClipboardData = lambda _format: "remote text"
+    constants = ModuleType("win32con")
+    constants.CF_UNICODETEXT = 13
+    monkeypatch.setitem(sys.modules, "win32clipboard", clipboard)
+    monkeypatch.setitem(sys.modules, "win32con", constants)
+    monkeypatch.setattr(remote_input, "get_windows_cursor_type", lambda: "text")
+    monkeypatch.setattr(
+        ctypes,
+        "windll",
+        SimpleNamespace(user32=SimpleNamespace(GetClipboardSequenceNumber=lambda: 7)),
+        raising=False,
+    )
+    stderr = StringIO()
+    monkeypatch.setattr(sys, "stderr", stderr)
+    enabled = threading.Event()
+    enabled.set()
+
+    helper._monitor_desktop_state(StopAfterOnePoll(), enabled)
+
+    output = stderr.getvalue()
+    assert "LG_CURSOR:text" in output
+    assert f"LG_CLIPBOARD:{base64.b64encode(b'remote text').decode()}" in output
+
+
 def test_interactive_capture_transfers_parent_pipe_handles_to_capture(monkeypatch):
     from labguard_client.features.screenshots import capture as capture_module
 

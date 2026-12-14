@@ -6,6 +6,11 @@ from sqlalchemy import select
 from labguard_server.core.models import AuditEvent
 from labguard_server.features.remote_desktop import api as remote_api
 from labguard_server.features.remote_desktop.api import RemoteDesktopStart
+from labguard_server.features.remote_desktop.sessions import (
+    _valid_clipboard_update,
+    _valid_cursor_update,
+    validate_remote_input,
+)
 from labguard_server.features.screenshots.streaming import ScreenStream
 from tests.conftest import login
 
@@ -26,6 +31,18 @@ class FakeAgentSocket:
             ]
             session.media.source_ready.set()
             session.device_offer_ready.set()
+
+
+class FakeDataChannel:
+    def __init__(self):
+        self.readyState = "open"
+        self.messages = []
+
+    def send(self, message):
+        self.messages.append(message)
+
+    def close(self):
+        self.readyState = "closed"
 
 
 def _approved_device(client):
@@ -52,13 +69,40 @@ def _approved_device(client):
 
 
 def test_remote_desktop_start_requires_explicit_confirmation():
-    assert RemoteDesktopStart(authorized=True).authorized is True
+    settings = RemoteDesktopStart(authorized=True)
+    assert settings.authorized is True
+    assert settings.resolution == "720p"
+    assert settings.quality == 70
     for settings in ({}, {"authorized": False}, {"authorized": True, "extra": 1}):
         try:
             RemoteDesktopStart(**settings)
         except ValidationError:
             continue
         raise AssertionError(f"Accepted invalid Remote Desktop settings: {settings}")
+
+
+def test_remote_desktop_relay_validates_cursor_and_bounded_clipboard_messages():
+    import base64
+    from uuid import uuid4
+
+    clipboard_payload = base64.b64encode("hello 🌍".encode()).decode()
+    clipboard_message = {
+        "kind": "clipboard.changed",
+        "text_base64": clipboard_payload,
+    }
+
+    assert _valid_cursor_update({"kind": "cursor", "cursor": "text"})
+    assert not _valid_cursor_update({"kind": "cursor", "cursor": ["pointer"]})
+    assert _valid_clipboard_update(clipboard_message)
+    assert not _valid_clipboard_update({
+        **clipboard_message,
+        "text_base64": base64.b64encode(b"x" * (32 * 1024 + 1)).decode(),
+    })
+    assert validate_remote_input({
+        "event_id": str(uuid4()),
+        "kind": "clipboard.write",
+        "text_base64": clipboard_payload,
+    }) is not None
 
 
 def test_remote_desktop_is_restricted_to_lab_admin_roles(client):
@@ -106,6 +150,28 @@ def test_remote_desktop_session_is_audited_and_stops_independently(client, monke
     assert socket.messages[0]["payload"]["operation"] == "start"
     assert socket.messages[0]["payload"]["session_id"] == session["session_id"]
 
+    remote_session = client.app.state.remote_desktop_sessions[device_id]
+    assert remote_session.clipboard_enabled is False
+    device_channel = FakeDataChannel()
+    remote_session.device_input_channel = device_channel
+    not_ready = client.put(
+        f"/api/v1/devices/{device_id}/remote-desktop/{session['session_id']}/clipboard",
+        headers=headers,
+        json={"enabled": True},
+    )
+    assert not_ready.status_code == 409
+    assert remote_session.clipboard_enabled is False
+    remote_session.viewer_input_channel = FakeDataChannel()
+    clipboard_enabled = client.put(
+        f"/api/v1/devices/{device_id}/remote-desktop/{session['session_id']}/clipboard",
+        headers=headers,
+        json={"enabled": True},
+    )
+    assert clipboard_enabled.status_code == 200, clipboard_enabled.text
+    assert clipboard_enabled.json() == {"enabled": True}
+    assert remote_session.clipboard_enabled is True
+    assert device_channel.messages[0].find('"kind":"clipboard.enabled"') >= 0
+
     with client.app.state.session_factory() as db:
         audit_row = db.scalar(select(AuditEvent).where(
             AuditEvent.action == "device.remote_desktop.started",
@@ -115,6 +181,21 @@ def test_remote_desktop_session_is_audited_and_stops_independently(client, monke
         assert audit_row.target_id == str(device_id)
         assert audit_row.metadata_json is not None
         assert "administrator_confirmation" in audit_row.metadata_json
+
+    clipboard_disabled = client.put(
+        f"/api/v1/devices/{device_id}/remote-desktop/{session['session_id']}/clipboard",
+        headers=headers,
+        json={"enabled": False},
+    )
+    assert clipboard_disabled.status_code == 200
+    assert remote_session.clipboard_enabled is False
+    assert len(device_channel.messages) == 2
+    with client.app.state.session_factory() as db:
+        clipboard_audit = db.scalar(select(AuditEvent).where(
+            AuditEvent.action == "device.remote_desktop.clipboard_sharing_changed",
+        ))
+        assert clipboard_audit is not None
+        assert '"enabled":true' in clipboard_audit.metadata_json
 
     stopped = client.post(
         f"/api/v1/devices/{device_id}/remote-desktop/{session['session_id']}/stop",

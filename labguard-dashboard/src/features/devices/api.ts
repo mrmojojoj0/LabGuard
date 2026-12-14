@@ -115,6 +115,14 @@ export const devicesApi = {
     `/devices/${deviceId}/remote-desktop/${encodeURIComponent(sessionId)}/offer`,
     { method: "POST", body: JSON.stringify(offer) },
   ),
+  setRemoteDesktopClipboardSharing: (
+    deviceId: string,
+    sessionId: string,
+    enabled: boolean,
+  ) => api<{ enabled: boolean }>(
+    `/devices/${deviceId}/remote-desktop/${encodeURIComponent(sessionId)}/clipboard`,
+    { method: "PUT", body: JSON.stringify({ enabled }) },
+  ),
   stopRemoteDesktop: (deviceId: string, sessionId: string) =>
     api<void>(
       `/devices/${deviceId}/remote-desktop/${encodeURIComponent(sessionId)}/stop`,

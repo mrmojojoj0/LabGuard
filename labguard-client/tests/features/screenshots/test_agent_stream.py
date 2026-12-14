@@ -316,7 +316,7 @@ def test_remote_input_apply_failure_does_not_stop_video_capture(monkeypatch):
     monkeypatch.setattr(sys, "stderr", io.StringIO())
 
     stop_event = threading.Event()
-    helper._read_remote_input(stop_event, set(), set())
+    helper._read_remote_input(stop_event, set(), set(), threading.Event())
 
     assert len(attempts) == 2
     assert stop_event.is_set()

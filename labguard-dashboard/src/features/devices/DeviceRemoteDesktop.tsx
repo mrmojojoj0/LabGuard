@@ -17,15 +17,24 @@ type ActiveSession = {
   expires_at: string;
 };
 
-const baseSettings = {
-  resolution: "1080p" as const,
-  quality: 70,
-};
+const REMOTE_CURSOR_STYLES = new Set([
+  "default", "text", "wait", "crosshair", "n-resize", "nesw-resize",
+  "ew-resize", "nwse-resize", "move", "not-allowed", "pointer",
+  "progress", "help", "ns-resize",
+]);
+const MAX_CLIPBOARD_BYTES = 32 * 1024;
 
 export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
   const { admin } = useAuth();
   const [session, setSession] = useState<ActiveSession | null>(null);
   const [phase, setPhase] = useState<"stopped" | "starting" | "connecting" | "active" | "stopping">("stopped");
+  const [resolution, setResolution] = useState<"720p" | "1080p">("720p");
+  const [quality, setQuality] = useState(70);
+  const [clipboardEnabled, setClipboardEnabled] = useState(false);
+  const [clipboardUpdating, setClipboardUpdating] = useState(false);
+  const [clipboardPayload, setClipboardPayload] = useState<string | null>(null);
+  const [clipboardStatus, setClipboardStatus] = useState<string | null>(null);
+  const [remoteCursor, setRemoteCursor] = useState("default");
   const [error, setError] = useState<string | null>(null);
   const [inputError, setInputError] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -35,6 +44,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
   const inputChannelRef = useRef<RTCDataChannel | null>(null);
   const pressedKeysRef = useRef(new Set<string>());
   const pressedButtonsRef = useRef(new Set<string>());
+  const clipboardEnabledRef = useRef(false);
   const lastMoveAtRef = useRef(0);
   const mountedRef = useRef(false);
 
@@ -42,6 +52,9 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
     if (sessionIdRef.current !== sessionId) return;
     sessionIdRef.current = null;
     setSession(null);
+    clipboardEnabledRef.current = false;
+    setClipboardEnabled(false);
+    setClipboardPayload(null);
     setPhase("stopping");
     if (reason) setError(reason);
     try {
@@ -63,6 +76,9 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
       if (!sessionId) return;
       sessionIdRef.current = null;
       setSession(null);
+      clipboardEnabledRef.current = false;
+      setClipboardEnabled(false);
+      setClipboardPayload(null);
       setPhase("stopped");
       stopMessageForDevice(deviceId, sessionId);
     };
@@ -126,7 +142,20 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
           kind?: string;
           accepted?: boolean;
           code?: string;
+          cursor?: string;
+          text_base64?: string;
         };
+        if (message.kind === "cursor" && message.cursor
+          && REMOTE_CURSOR_STYLES.has(message.cursor)) {
+          setRemoteCursor(message.cursor);
+          return;
+        }
+        if (message.kind === "clipboard.changed" && clipboardEnabledRef.current
+          && typeof message.text_base64 === "string") {
+          setClipboardPayload(message.text_base64);
+          setClipboardStatus("Remote PC clipboard updated. Use Copy latest remote clipboard to copy it here.");
+          return;
+        }
         if (message.kind === "ack" && message.accepted === false) {
           setInputError(message.code?.replaceAll("_", " ") ?? "Remote input was not accepted.");
         }
@@ -177,11 +206,17 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
     )) return;
     setError(null);
     setInputError(null);
+    setClipboardEnabled(false);
+    clipboardEnabledRef.current = false;
+    setClipboardPayload(null);
+    setClipboardStatus(null);
+    setRemoteCursor("default");
     setPhase("starting");
     try {
       const result = await devicesApi.startRemoteDesktop(deviceId, {
         authorized: true,
-        ...baseSettings,
+        resolution,
+        quality,
       });
       if (!mountedRef.current) {
         stopMessageForDevice(deviceId, result.session_id);
@@ -201,11 +236,77 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
 
   const sendInput = (payload: Record<string, unknown>) => {
     const channel = inputChannelRef.current;
-    if (channel?.readyState !== "open") return;
+    if (channel?.readyState !== "open") return false;
     channel.send(JSON.stringify({
       ...payload,
       event_id: crypto.randomUUID(),
     }));
+    return true;
+  };
+
+  const updateClipboardSharing = async (enabled: boolean) => {
+    const activeSession = session;
+    if (!activeSession) return;
+    const previousEnabled = clipboardEnabledRef.current;
+    clipboardEnabledRef.current = enabled;
+    setClipboardEnabled(enabled);
+    setClipboardUpdating(true);
+    setClipboardStatus(enabled ? "Enabling clipboard sharing…" : "Disabling clipboard sharing…");
+    try {
+      await devicesApi.setRemoteDesktopClipboardSharing(
+        deviceId,
+        activeSession.session_id,
+        enabled,
+      );
+      setClipboardStatus(enabled
+        ? "Clipboard sharing is enabled for this session."
+        : "Clipboard sharing is disabled.");
+      if (!enabled) setClipboardPayload(null);
+    } catch (clipboardError) {
+      clipboardEnabledRef.current = previousEnabled;
+      setClipboardEnabled(previousEnabled);
+      setClipboardStatus(clipboardError instanceof Error
+        ? clipboardError.message
+        : "Could not update clipboard sharing.");
+    } finally {
+      setClipboardUpdating(false);
+    }
+  };
+
+  const sendDashboardClipboard = async () => {
+    try {
+      if (!clipboardEnabledRef.current) {
+        throw new Error("Enable clipboard sharing for this session first.");
+      }
+      if (!navigator.clipboard?.readText) {
+        throw new Error("This browser does not allow reading the dashboard clipboard.");
+      }
+      const text = await navigator.clipboard.readText();
+      const textBase64 = encodeClipboardText(text);
+      if (!sendInput({ kind: "clipboard.write", text_base64: textBase64 })) {
+        throw new Error("The Remote Desktop input channel is not ready.");
+      }
+      setClipboardStatus("Dashboard clipboard sent to the remote PC.");
+    } catch (clipboardError) {
+      setClipboardStatus(clipboardError instanceof Error
+        ? clipboardError.message
+        : "Could not send the dashboard clipboard.");
+    }
+  };
+
+  const copyRemoteClipboard = async () => {
+    if (!clipboardEnabledRef.current || !clipboardPayload) return;
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error("This browser does not allow writing to the dashboard clipboard.");
+      }
+      await navigator.clipboard.writeText(decodeClipboardText(clipboardPayload));
+      setClipboardStatus("Remote PC clipboard copied to the dashboard.");
+    } catch (clipboardError) {
+      setClipboardStatus(clipboardError instanceof Error
+        ? clipboardError.message
+        : "Could not copy the remote clipboard.");
+    }
   };
 
   const pointerPosition = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -314,6 +415,65 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
                 : "Stopped"}
       </span>
     </div>
+    {active && <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-[var(--color-border)] p-3">
+      <label className="flex items-center gap-2 text-[12px] font-medium">
+        <input
+          type="checkbox"
+          checked={clipboardEnabled}
+          disabled={phase !== "active" || clipboardUpdating}
+          onChange={(event) => void updateClipboardSharing(event.target.checked)}
+        />
+        Enable clipboard sharing for this session
+      </label>
+      <Button
+        disabled={!clipboardEnabled || phase !== "active"}
+        onClick={() => void sendDashboardClipboard()}
+      >
+        Send dashboard clipboard to PC
+      </Button>
+      <Button
+        disabled={!clipboardEnabled || !clipboardPayload}
+        onClick={() => void copyRemoteClipboard()}
+      >
+        Copy latest remote clipboard
+      </Button>
+      <span className="basis-full text-[11px] text-[var(--color-muted)]">
+        Text only, up to 32 KiB. Clipboard content is not logged and is shared only while enabled.
+      </span>
+      {clipboardStatus && <span className="basis-full text-[11px]" role="status">{clipboardStatus}</span>}
+    </div>}
+    <div className="mb-3 flex flex-wrap items-end gap-5">
+      <label className="grid gap-1 text-[12px] font-medium">
+        Resolution
+        <select
+          className="min-h-9 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[12px]"
+          value={resolution}
+          disabled={active || phase === "starting"}
+          onChange={(event) => setResolution(event.target.value === "1080p" ? "1080p" : "720p")}
+        >
+          <option value="720p">720p (1280×720)</option>
+          <option value="1080p">1080p (1920×1080)</option>
+        </select>
+      </label>
+      <label className="grid min-w-48 gap-1 text-[12px] font-medium">
+        <span className="flex items-center justify-between gap-3">
+          Source image quality <output>{quality}</output>
+        </span>
+        <input
+          type="range"
+          min={20}
+          max={80}
+          step={5}
+          value={quality}
+          aria-label="Remote Desktop source image quality"
+          disabled={active || phase === "starting"}
+          onChange={(event) => setQuality(Number(event.target.value))}
+        />
+        <span className="text-[11px] font-normal text-[var(--color-muted)]">
+          Higher resolution needs more bitrate; 720p can look sharper on slower links.
+        </span>
+      </label>
+    </div>
     <div
       ref={stageRef}
       className={`aspect-video overflow-hidden overscroll-contain rounded-lg border border-[var(--color-border)] bg-black ${isFullscreen ? "h-screen w-screen aspect-auto rounded-none" : ""}`}
@@ -321,6 +481,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
       {active
         ? <div
             className="relative h-full w-full outline-none"
+            style={{ cursor: remoteCursor }}
             tabIndex={0}
             role="application"
             aria-label="Interactive remote desktop. Focus this view to send keyboard input."
@@ -360,6 +521,27 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
     {inputError && <p className="mb-0 mt-2 text-[12px] text-amber-700" role="status">{inputError}</p>}
     {error && <p className="mb-0 mt-2 text-[12px] text-red-600" role="alert">{error}</p>}
   </Panel>;
+}
+
+function encodeClipboardText(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  if (bytes.length > MAX_CLIPBOARD_BYTES) {
+    throw new Error("Clipboard text exceeds the 32 KiB sharing limit.");
+  }
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 8192) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+  }
+  return btoa(binary);
+}
+
+function decodeClipboardText(encoded: string): string {
+  const binary = atob(encoded);
+  const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+  if (bytes.length > MAX_CLIPBOARD_BYTES) {
+    throw new Error("Remote clipboard text exceeds the 32 KiB sharing limit.");
+  }
+  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 }
 
 function stopMessageForDevice(deviceId: string, sessionId: string): void {

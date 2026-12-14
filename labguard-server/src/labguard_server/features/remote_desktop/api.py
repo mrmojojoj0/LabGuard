@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import json
 import logging
 from datetime import timedelta
 from typing import Literal
@@ -38,7 +39,7 @@ class RemoteDesktopStart(BaseModel):
 
     authorized: Literal[True]
     resolution: Literal["720p", "1080p"] = "720p"
-    quality: int = Field(default=40, ge=20, le=80, strict=True)
+    quality: int = Field(default=70, ge=20, le=80, strict=True)
 
 
 class RemoteDesktopOffer(BaseModel):
@@ -46,6 +47,12 @@ class RemoteDesktopOffer(BaseModel):
 
     type: Literal["offer"]
     sdp: str = Field(min_length=1, max_length=64 * 1024)
+
+
+class RemoteDesktopClipboardSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = Field(strict=True)
 
 
 def _require_webrtc_runtime() -> None:
@@ -230,6 +237,93 @@ async def start_remote_desktop(
         "quality": settings.quality,
         "recorded": False,
     }
+
+
+@router.put("/devices/{device_id}/remote-desktop/{session_id}/clipboard")
+async def set_remote_desktop_clipboard_sharing(
+    device_id: UUID,
+    session_id: UUID,
+    settings: RemoteDesktopClipboardSettings,
+    request: Request,
+    admin=Depends(require_role("LAB_ADMIN", csrf=True)),
+    db: Session = Depends(get_db),
+):
+    session = request.app.state.remote_desktop_sessions.get(device_id)
+    if (
+        session is None
+        or session.id != session_id
+        or session.administrator_id != admin.id
+        or session.closed
+    ):
+        raise HTTPException(status_code=404, detail={
+            "code": "remote_desktop_not_found",
+            "message": "The interactive Remote Desktop session is no longer active.",
+        })
+    if session.clipboard_enabled == settings.enabled:
+        return {"enabled": session.clipboard_enabled}
+    channel = session.device_input_channel
+    viewer_channel = session.viewer_input_channel
+    if settings.enabled and (
+        channel is None
+        or channel.readyState != "open"
+        or viewer_channel is None
+        or viewer_channel.readyState != "open"
+    ):
+        raise HTTPException(status_code=409, detail={
+            "code": "remote_desktop_channels_unavailable",
+            "message": "Both Remote Desktop input channels must be ready to enable clipboard sharing.",
+        })
+
+    previous_value = session.clipboard_enabled
+    channel_event = {
+        "event_id": str(uuid4()),
+        "kind": "clipboard.enabled",
+        "enabled": settings.enabled,
+    }
+    session.clipboard_enabled = settings.enabled
+    if channel is not None and channel.readyState == "open":
+        try:
+            channel.send(json.dumps(channel_event, separators=(",", ":")))
+        except Exception as exc:
+            if settings.enabled:
+                session.clipboard_enabled = previous_value
+                logger.exception("Could not update Remote Desktop clipboard sharing")
+                raise HTTPException(status_code=503, detail={
+                    "code": "clipboard_sharing_unavailable",
+                    "message": "The endpoint could not update clipboard sharing.",
+                }) from exc
+            logger.warning(
+                "Could not notify the endpoint that clipboard sharing was disabled (%s)",
+                type(exc).__name__,
+            )
+
+    try:
+        audit(
+            db,
+            admin.id,
+            "device.remote_desktop.clipboard_sharing_changed",
+            "device",
+            str(device_id),
+            {"session_id": str(session_id), "enabled": settings.enabled},
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        session.clipboard_enabled = previous_value
+        try:
+            channel.send(json.dumps({
+                "event_id": str(uuid4()),
+                "kind": "clipboard.enabled",
+                "enabled": previous_value,
+            }, separators=(",", ":")))
+        except Exception:
+            logger.exception(
+                "Could not restore Remote Desktop clipboard state after audit failure",
+            )
+        raise
+
+    session.clipboard_enabled = settings.enabled
+    return {"enabled": session.clipboard_enabled}
 
 
 @router.post("/devices/{device_id}/remote-desktop/{session_id}/offer")

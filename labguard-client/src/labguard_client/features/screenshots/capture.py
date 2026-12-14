@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import ctypes
+import base64
+import binascii
 import errno
 import json
 import logging
@@ -13,6 +15,8 @@ from pathlib import Path
 from uuid import UUID
 
 from labguard_client.features.remote_desktop.input import (
+    CURSOR_STYLES,
+    MAX_CLIPBOARD_BYTES,
     apply_remote_input,
     validate_remote_input,
 )
@@ -70,6 +74,10 @@ class ScreenStreamCapture:
         self.error_reader = error_reader
         self.stopped = False
         self.input_lock = threading.Lock()
+        self.state_lock = threading.Lock()
+        self._cursor_type = "default"
+        self._clipboard_enabled = False
+        self._clipboard_payload: str | None = None
         self.error_thread = None
         if error_reader is not None:
             self.error_thread = threading.Thread(
@@ -84,29 +92,31 @@ class ScreenStreamCapture:
             if self.win32_handles:
                 import win32file
                 buffer = bytearray()
+                dropping_line = False
                 while True:
                     _result, chunk = win32file.ReadFile(self.error_reader, 4096)
                     if not chunk:
                         break
+                    if dropping_line:
+                        if b"\n" not in chunk:
+                            continue
+                        chunk = chunk.split(b"\n", 1)[1]
+                        dropping_line = False
                     buffer.extend(chunk)
                     while b"\n" in buffer:
                         line, _, remainder = buffer.partition(b"\n")
                         buffer = bytearray(remainder)
                         if line:
-                            logger.warning(
-                                "Remote desktop helper: %s",
-                                line.decode("utf-8", "replace")[:500],
-                            )
+                            self._handle_helper_line(line)
+                    if len(buffer) > 48 * 1024:
+                        buffer.clear()
+                        dropping_line = True
+                        logger.warning("Remote desktop helper emitted an oversized status line")
                 if buffer:
-                    logger.warning(
-                        "Remote desktop helper: %s",
-                        buffer.decode("utf-8", "replace")[:500],
-                    )
+                    self._handle_helper_line(buffer)
                 return
             for line in self.error_reader:
-                logger.warning("Remote desktop helper: %s", line.decode(
-                    "utf-8", "replace",
-                ).strip()[:500])
+                self._handle_helper_line(line.rstrip(b"\r\n"))
         except Exception as exc:
             if not self.stopped:
                 logger.warning(
@@ -114,9 +124,59 @@ class ScreenStreamCapture:
                     type(exc).__name__,
                 )
 
+    def _handle_helper_line(self, line: bytes) -> None:
+        if line.startswith(b"LG_CURSOR:"):
+            cursor_type = line[len(b"LG_CURSOR:"):].decode("ascii", "ignore")
+            if cursor_type in CURSOR_STYLES:
+                with self.state_lock:
+                    self._cursor_type = cursor_type
+            return
+        if line.startswith(b"LG_CLIPBOARD:"):
+            encoded = line[len(b"LG_CLIPBOARD:"):]
+            try:
+                decoded = base64.b64decode(encoded, validate=True)
+            except (binascii.Error, ValueError):
+                logger.warning("Remote desktop helper emitted an invalid clipboard update")
+                return
+            if len(decoded) > MAX_CLIPBOARD_BYTES:
+                logger.warning("Remote desktop helper emitted an oversized clipboard update")
+                return
+            with self.state_lock:
+                if self._clipboard_enabled:
+                    self._clipboard_payload = encoded.decode("ascii")
+            return
+        if line:
+            logger.warning(
+                "Remote desktop helper: %s",
+                line.decode("utf-8", "replace")[:500],
+            )
+
+    @property
+    def cursor_type(self) -> str:
+        with self.state_lock:
+            return self._cursor_type
+
+    @property
+    def clipboard_enabled(self) -> bool:
+        with self.state_lock:
+            return self._clipboard_enabled
+
+    def take_clipboard_payload(self) -> str | None:
+        with self.state_lock:
+            payload = self._clipboard_payload
+            self._clipboard_payload = None
+            return payload if self._clipboard_enabled else None
+
+    def restore_clipboard_payload(self, payload: str) -> None:
+        with self.state_lock:
+            if self._clipboard_enabled and self._clipboard_payload is None:
+                self._clipboard_payload = payload
+
     def send_input_event(self, payload: dict) -> None:
         event = validate_remote_input(payload)
         encoded = (json.dumps(event, separators=(",", ":")) + "\n").encode("utf-8")
+        if len(encoded) > 48 * 1024:
+            raise ValueError("remote_input_invalid")
         with self.input_lock:
             if self.stopped or self.input_writer is None:
                 raise RuntimeError("remote_desktop_input_unavailable")
@@ -131,6 +191,11 @@ class ScreenStreamCapture:
                     if written != len(encoded):
                         raise RuntimeError("remote_desktop_input_write_failed")
                     self.input_writer.flush()
+                if event["kind"] == "clipboard.enabled":
+                    with self.state_lock:
+                        self._clipboard_enabled = event["enabled"]
+                        if not event["enabled"]:
+                            self._clipboard_payload = None
             except Exception as exc:
                 logger.warning(
                     "Remote Desktop input write failed "

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import json
 import logging
 import math
@@ -19,8 +21,16 @@ from labguard_server.features.screenshots.streaming import (
 logger = logging.getLogger("labguard_server.remote_desktop")
 INPUT_LABEL = "labguard-input"
 REMOTE_DESKTOP_H264_BITRATE = 3_000_000
-MAX_INPUT_MESSAGE_BYTES = 4096
+MAX_INPUT_MESSAGE_BYTES = 48 * 1024
+MAX_CLIPBOARD_BYTES = 32 * 1024
+MAX_CLIPBOARD_BASE64_LENGTH = 4 * ((MAX_CLIPBOARD_BYTES + 2) // 3)
 MAX_INPUT_MESSAGES_PER_SECOND = 240
+MAX_CLIPBOARD_MESSAGES_PER_SECOND = 5
+CURSOR_STYLES = {
+    "default", "text", "wait", "crosshair", "n-resize", "nesw-resize",
+    "ew-resize", "nwse-resize", "move", "not-allowed", "pointer",
+    "progress", "help", "ns-resize",
+}
 _BUTTONS = {"left", "middle", "right"}
 _KEY_CODE_RE = re.compile(
     r"^(?:Key[A-Z]|Digit[0-9]|Numpad[0-9]|"
@@ -50,6 +60,8 @@ class RemoteDesktopSession:
     device_offer_ready: asyncio.Event = field(default_factory=asyncio.Event)
     device_offer_error: str | None = None
     recent_input_at: deque[float] = field(default_factory=deque)
+    recent_clipboard_at: deque[float] = field(default_factory=deque)
+    clipboard_enabled: bool = False
 
 
 def _is_number(value) -> bool:
@@ -75,7 +87,9 @@ def validate_remote_input(payload) -> dict | None:
     elif kind == "pointer.button" and set(payload) == {
         "event_id", "kind", "button", "pressed",
     }:
-        if payload["button"] not in _BUTTONS or type(payload["pressed"]) is not bool:
+        if (not isinstance(payload["button"], str)
+                or payload["button"] not in _BUTTONS
+                or type(payload["pressed"]) is not bool):
             return None
     elif kind == "pointer.wheel" and set(payload) == {
         "event_id", "kind", "delta_x", "delta_y",
@@ -89,6 +103,20 @@ def validate_remote_input(payload) -> dict | None:
         if (not isinstance(payload["code"], str)
                 or not _KEY_CODE_RE.fullmatch(payload["code"])
                 or type(payload["pressed"]) is not bool):
+            return None
+    elif kind == "clipboard.write" and set(payload) == {
+        "event_id", "kind", "text_base64",
+    }:
+        encoded = payload["text_base64"]
+        if (not isinstance(encoded, str)
+                or len(encoded) > MAX_CLIPBOARD_BASE64_LENGTH):
+            return None
+        try:
+            decoded = base64.b64decode(encoded, validate=True)
+            decoded.decode("utf-8")
+        except (binascii.Error, UnicodeDecodeError, ValueError):
+            return None
+        if len(decoded) > MAX_CLIPBOARD_BYTES:
             return None
     else:
         return None
@@ -121,6 +149,42 @@ def _is_uuid(value: str) -> bool:
     return True
 
 
+def _clipboard_rate_allowed(session: RemoteDesktopSession) -> bool:
+    now = time.monotonic()
+    while session.recent_clipboard_at and now - session.recent_clipboard_at[0] >= 1:
+        session.recent_clipboard_at.popleft()
+    if len(session.recent_clipboard_at) >= MAX_CLIPBOARD_MESSAGES_PER_SECOND:
+        return False
+    session.recent_clipboard_at.append(now)
+    return True
+
+
+def _valid_cursor_update(payload) -> bool:
+    return (
+        isinstance(payload, dict)
+        and set(payload) == {"kind", "cursor"}
+        and payload.get("kind") == "cursor"
+        and isinstance(payload.get("cursor"), str)
+        and payload["cursor"] in CURSOR_STYLES
+    )
+
+
+def _valid_clipboard_update(payload) -> bool:
+    if (not isinstance(payload, dict)
+            or set(payload) != {"kind", "text_base64"}
+            or payload.get("kind") != "clipboard.changed"):
+        return False
+    encoded = payload.get("text_base64")
+    if not isinstance(encoded, str) or len(encoded) > MAX_CLIPBOARD_BASE64_LENGTH:
+        return False
+    try:
+        decoded = base64.b64decode(encoded, validate=True)
+        decoded.decode("utf-8")
+    except (binascii.Error, UnicodeDecodeError, ValueError):
+        return False
+    return len(decoded) <= MAX_CLIPBOARD_BYTES
+
+
 def _decode_message(message) -> dict | None:
     if isinstance(message, bytes):
         if len(message) > MAX_INPUT_MESSAGE_BYTES:
@@ -129,7 +193,12 @@ def _decode_message(message) -> dict | None:
             message = message.decode("utf-8")
         except UnicodeDecodeError:
             return None
-    if not isinstance(message, str) or len(message.encode("utf-8")) > MAX_INPUT_MESSAGE_BYTES:
+    if not isinstance(message, str):
+        return None
+    try:
+        if len(message.encode("utf-8")) > MAX_INPUT_MESSAGE_BYTES:
+            return None
+    except UnicodeEncodeError:
         return None
     try:
         payload = json.loads(message)
@@ -170,6 +239,7 @@ def _send_ack(session: RemoteDesktopSession, event_id: str, accepted: bool,
 
 async def close_remote_desktop_connections(session: RemoteDesktopSession) -> None:
     session.closed = True
+    session.clipboard_enabled = False
     if not session.device_offer_ready.is_set():
         session.device_offer_error = "remote_desktop_session_closed"
         session.device_offer_ready.set()
@@ -216,9 +286,24 @@ async def accept_remote_desktop_device_offer(
 
         @channel.on("message")
         def on_device_message(message):
+            if session.closed:
+                return
             payload = _decode_message(message)
-            if not _valid_ack(payload):
-                logger.warning("Rejected malformed remote desktop input acknowledgement")
+            if _valid_ack(payload):
+                pass
+            elif _valid_cursor_update(payload):
+                viewer = session.viewer_input_channel
+                if viewer is not None and viewer.readyState == "open":
+                    viewer.send(json.dumps(payload, separators=(",", ":")))
+                return
+            elif _valid_clipboard_update(payload):
+                if not session.clipboard_enabled:
+                    return
+                if not _clipboard_rate_allowed(session):
+                    logger.warning("Rate-limited Remote Desktop clipboard update from device")
+                    return
+            else:
+                logger.warning("Rejected malformed Remote Desktop device message")
                 return
             viewer = session.viewer_input_channel
             if viewer is not None and viewer.readyState == "open":
@@ -311,6 +396,23 @@ async def accept_remote_desktop_viewer_offer(
                 if session.closed:
                     return
                 payload = _decode_message(message)
+                if isinstance(payload, dict) and payload.get("kind") == "clipboard.write":
+                    event = validate_remote_input(payload)
+                    if event is None:
+                        logger.warning("Rejected invalid Remote Desktop clipboard message")
+                        return
+                    if not session.clipboard_enabled:
+                        _send_ack(session, event["event_id"], False, "clipboard_sharing_disabled")
+                        return
+                    if not _clipboard_rate_allowed(session):
+                        _send_ack(session, event["event_id"], False, "clipboard_rate_limited")
+                        return
+                    device = session.device_input_channel
+                    if device is None or device.readyState != "open":
+                        _send_ack(session, event["event_id"], False, "device_input_unavailable")
+                        return
+                    device.send(json.dumps(event, separators=(",", ":")))
+                    return
                 event = validate_remote_input(payload)
                 if event is None:
                     logger.warning("Rejected invalid remote desktop input message")

@@ -4,6 +4,7 @@ import os
 import tempfile
 import io
 import json
+import base64
 import struct
 import time
 import threading
@@ -29,7 +30,9 @@ def _stream_frames(width: int, height: int, quality: int,
     stop_event = threading.Event()
     pressed_keys: set[str] = set()
     pressed_buttons: set[str] = set()
+    clipboard_enabled = threading.Event()
     input_thread = None
+    desktop_monitor_thread = None
     stream_quality = quality
     try:
         try:
@@ -40,11 +43,18 @@ def _stream_frames(width: int, height: int, quality: int,
         if interactive:
             input_thread = threading.Thread(
                 target=_read_remote_input,
-                args=(stop_event, pressed_keys, pressed_buttons),
+                args=(stop_event, pressed_keys, pressed_buttons, clipboard_enabled),
                 name="LabGuardRemoteDesktopInput",
                 daemon=True,
             )
             input_thread.start()
+            desktop_monitor_thread = threading.Thread(
+                target=_monitor_desktop_state,
+                args=(stop_event, clipboard_enabled),
+                name="LabGuardRemoteDesktopState",
+                daemon=True,
+            )
+            desktop_monitor_thread.start()
 
         interval = 1 / STREAM_FPS
         next_frame_at = time.perf_counter()
@@ -86,6 +96,8 @@ def _stream_frames(width: int, height: int, quality: int,
         return 11
     finally:
         stop_event.set()
+        if desktop_monitor_thread is not None:
+            desktop_monitor_thread.join(timeout=1)
         if interactive and input_thread is not None:
             input_thread.join(timeout=1)
             try:
@@ -104,18 +116,19 @@ def _stream_frames(width: int, height: int, quality: int,
 
 def _read_remote_input(stop_event: threading.Event,
                        pressed_keys: set[str],
-                       pressed_buttons: set[str]) -> None:
+                       pressed_buttons: set[str],
+                       clipboard_enabled: threading.Event) -> None:
     from labguard_client.features.remote_desktop.input import (
         apply_remote_input,
         validate_remote_input,
     )
 
     while not stop_event.is_set():
-        line = sys.stdin.buffer.readline(4097)
+        line = sys.stdin.buffer.readline(48 * 1024 + 1)
         if not line:
             stop_event.set()
             break
-        if len(line) > 4096 or not line.endswith(b"\n"):
+        if len(line) > 48 * 1024 or not line.endswith(b"\n"):
             print("input_message_too_large", file=sys.stderr, flush=True)
             stop_event.set()
             break
@@ -132,7 +145,14 @@ def _read_remote_input(stop_event: threading.Event,
                 flush=True,
             )
             continue
+        if event["kind"] == "clipboard.enabled":
+            if event["enabled"]:
+                clipboard_enabled.set()
+            else:
+                clipboard_enabled.clear()
         try:
+            if event["kind"] == "clipboard.write" and not clipboard_enabled.is_set():
+                raise ValueError("clipboard_sharing_disabled")
             apply_remote_input(event)
             if event["kind"] == "keyboard.key":
                 if event["pressed"]:
@@ -150,6 +170,81 @@ def _read_remote_input(stop_event: threading.Event,
                 file=sys.stderr,
                 flush=True,
             )
+
+
+def _monitor_desktop_state(stop_event: threading.Event,
+                           clipboard_enabled: threading.Event) -> None:
+    from labguard_client.features.remote_desktop.input import (
+        MAX_CLIPBOARD_BYTES,
+        get_windows_cursor_type,
+    )
+
+    previous_cursor = None
+    previous_clipboard_sequence = None
+    next_clipboard_check = 0.0
+    last_cursor_error = None
+    last_cursor_error_at = 0.0
+    last_clipboard_error = None
+    last_clipboard_error_at = 0.0
+    was_clipboard_enabled = False
+    while not stop_event.wait(0.1):
+        try:
+            cursor = get_windows_cursor_type()
+            if cursor != previous_cursor:
+                print(f"LG_CURSOR:{cursor}", file=sys.stderr, flush=True)
+                previous_cursor = cursor
+        except Exception as exc:
+            error = type(exc).__name__
+            now = time.monotonic()
+            if error != last_cursor_error or now - last_cursor_error_at >= 5:
+                print(f"cursor_read_failed:{error}", file=sys.stderr, flush=True)
+                last_cursor_error = error
+                last_cursor_error_at = now
+
+        now = time.monotonic()
+        is_clipboard_enabled = clipboard_enabled.is_set()
+        if is_clipboard_enabled and not was_clipboard_enabled:
+            previous_clipboard_sequence = None
+        was_clipboard_enabled = is_clipboard_enabled
+        if not is_clipboard_enabled or now < next_clipboard_check:
+            continue
+        next_clipboard_check = now + 0.5
+        try:
+            import ctypes
+            import win32clipboard
+            import win32con
+
+            sequence = ctypes.windll.user32.GetClipboardSequenceNumber()
+            if sequence == previous_clipboard_sequence:
+                continue
+            win32clipboard.OpenClipboard()
+            try:
+                if not win32clipboard.IsClipboardFormatAvailable(
+                    win32con.CF_UNICODETEXT,
+                ):
+                    previous_clipboard_sequence = sequence
+                    continue
+                text = win32clipboard.GetClipboardData(
+                    win32con.CF_UNICODETEXT,
+                )
+            finally:
+                win32clipboard.CloseClipboard()
+            previous_clipboard_sequence = sequence
+            if not isinstance(text, str):
+                continue
+            encoded = text.encode("utf-8")
+            if len(encoded) > MAX_CLIPBOARD_BYTES:
+                print("clipboard_text_too_large", file=sys.stderr, flush=True)
+                continue
+            payload = base64.b64encode(encoded).decode("ascii")
+            print(f"LG_CLIPBOARD:{payload}", file=sys.stderr, flush=True)
+        except Exception as exc:
+            error = type(exc).__name__
+            now = time.monotonic()
+            if error != last_clipboard_error or now - last_clipboard_error_at >= 5:
+                print(f"clipboard_read_failed:{error}", file=sys.stderr, flush=True)
+                last_clipboard_error = error
+                last_clipboard_error_at = now
 
 
 def main() -> int:

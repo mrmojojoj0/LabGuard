@@ -1,12 +1,39 @@
 from __future__ import annotations
 
+import base64
+import binascii
+import ctypes
 import math
 import os
 import re
+from ctypes import wintypes
+from functools import lru_cache
 from typing import Any
 from uuid import UUID
 
 _BUTTONS = {"left", "middle", "right"}
+MAX_CLIPBOARD_BYTES = 32 * 1024
+MAX_CLIPBOARD_BASE64_LENGTH = 4 * ((MAX_CLIPBOARD_BYTES + 2) // 3)
+CURSOR_STYLES = {
+    "default", "text", "wait", "crosshair", "n-resize", "nesw-resize",
+    "ew-resize", "nwse-resize", "move", "not-allowed", "pointer",
+    "progress", "help", "ns-resize",
+}
+_SYSTEM_CURSORS = {
+    32512: "default",
+    32513: "text",
+    32514: "wait",
+    32515: "crosshair",
+    32642: "nwse-resize",
+    32643: "nesw-resize",
+    32644: "ew-resize",
+    32645: "ns-resize",
+    32646: "move",
+    32648: "not-allowed",
+    32649: "pointer",
+    32650: "progress",
+    32651: "help",
+}
 _KEY_CODE_RE = re.compile(
     r"^(?:Key[A-Z]|Digit[0-9]|Numpad[0-9]|"
     r"Numpad(?:Add|Subtract|Multiply|Divide|Decimal|Enter|Equal)|"
@@ -81,6 +108,16 @@ def _number(value: Any) -> bool:
 
 
 def validate_remote_input(payload: Any) -> dict[str, Any]:
+    if (isinstance(payload, dict) and payload.get("kind") == "clipboard.enabled"
+            and set(payload) == {"event_id", "kind", "enabled"}):
+        if type(payload["enabled"]) is not bool:
+            raise ValueError("remote_input_invalid")
+        try:
+            UUID(payload["event_id"])
+        except (ValueError, TypeError) as exc:
+            raise ValueError("remote_input_invalid") from exc
+        return payload
+
     if not isinstance(payload, dict) or not isinstance(payload.get("event_id"), str):
         raise ValueError("remote_input_invalid")
     try:
@@ -96,7 +133,9 @@ def validate_remote_input(payload: Any) -> dict[str, Any]:
     elif kind == "pointer.button" and set(payload) == {
         "event_id", "kind", "button", "pressed",
     }:
-        if payload["button"] not in _BUTTONS or type(payload["pressed"]) is not bool:
+        if (not isinstance(payload["button"], str)
+                or payload["button"] not in _BUTTONS
+                or type(payload["pressed"]) is not bool):
             raise ValueError("remote_input_invalid")
     elif kind == "pointer.wheel" and set(payload) == {
         "event_id", "kind", "delta_x", "delta_y",
@@ -110,6 +149,20 @@ def validate_remote_input(payload: Any) -> dict[str, Any]:
         if (not isinstance(payload["code"], str)
                 or not _KEY_CODE_RE.fullmatch(payload["code"])
                 or type(payload["pressed"]) is not bool):
+            raise ValueError("remote_input_invalid")
+    elif kind == "clipboard.write" and set(payload) == {
+        "event_id", "kind", "text_base64",
+    }:
+        encoded = payload["text_base64"]
+        if (not isinstance(encoded, str)
+                or len(encoded) > MAX_CLIPBOARD_BASE64_LENGTH):
+            raise ValueError("remote_input_invalid")
+        try:
+            decoded = base64.b64decode(encoded, validate=True)
+            decoded.decode("utf-8")
+        except (binascii.Error, UnicodeDecodeError, ValueError) as exc:
+            raise ValueError("remote_input_invalid") from exc
+        if len(decoded) > MAX_CLIPBOARD_BYTES:
             raise ValueError("remote_input_invalid")
     else:
         raise ValueError("remote_input_invalid")
@@ -133,6 +186,8 @@ def _virtual_key(code: str) -> int:
 
 def apply_remote_input(payload: Any, *, win32api=None, win32con=None) -> None:
     event = validate_remote_input(payload)
+    if event["kind"] == "clipboard.enabled":
+        return
     if win32api is None or win32con is None:
         if os.name != "nt":
             raise RuntimeError("remote_input_windows_only")
@@ -140,6 +195,18 @@ def apply_remote_input(payload: Any, *, win32api=None, win32con=None) -> None:
         import win32con as constants
         win32api = api
         win32con = constants
+
+    if event["kind"] == "clipboard.write":
+        import win32clipboard
+
+        text = base64.b64decode(event["text_base64"], validate=True).decode("utf-8")
+        win32clipboard.OpenClipboard()
+        try:
+            win32clipboard.EmptyClipboard()
+            win32clipboard.SetClipboardData(win32con.CF_UNICODETEXT, text)
+        finally:
+            win32clipboard.CloseClipboard()
+        return
 
     if event["kind"] == "pointer.move":
         left = win32api.GetSystemMetrics(win32con.SM_XVIRTUALSCREEN)
@@ -185,6 +252,49 @@ def apply_remote_input(payload: Any, *, win32api=None, win32con=None) -> None:
     if not event["pressed"]:
         flags |= win32con.KEYEVENTF_KEYUP
     win32api.keybd_event(_virtual_key(event["code"]), 0, flags, 0)
+
+
+class _Point(ctypes.Structure):
+    _fields_ = [("x", wintypes.LONG), ("y", wintypes.LONG)]
+
+
+class _CursorInfo(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", wintypes.DWORD),
+        ("flags", wintypes.DWORD),
+        ("hCursor", wintypes.HANDLE),
+        ("ptScreenPos", _Point),
+    ]
+
+
+def _handle_resource_id(resource_id: int) -> wintypes.LPCWSTR:
+    return ctypes.cast(ctypes.c_void_p(resource_id), wintypes.LPCWSTR)
+
+
+@lru_cache(maxsize=1)
+def _system_cursor_handles() -> dict[int, str]:
+    user32 = ctypes.windll.user32
+    user32.LoadCursorW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR]
+    user32.LoadCursorW.restype = wintypes.HANDLE
+    handles = {}
+    for resource_id, style in _SYSTEM_CURSORS.items():
+        handle = user32.LoadCursorW(None, _handle_resource_id(resource_id))
+        if handle:
+            handles[int(handle)] = style
+    return handles
+
+
+def get_windows_cursor_type() -> str:
+    if os.name != "nt":
+        return "default"
+    user32 = ctypes.windll.user32
+    user32.GetCursorInfo.argtypes = [ctypes.POINTER(_CursorInfo)]
+    user32.GetCursorInfo.restype = wintypes.BOOL
+    info = _CursorInfo()
+    info.cbSize = ctypes.sizeof(info)
+    if not user32.GetCursorInfo(ctypes.byref(info)):
+        return "default"
+    return _system_cursor_handles().get(int(info.hCursor or 0), "default")
 
 
 def release_remote_input(pressed_keys: set[str], pressed_buttons: set[str]) -> None:

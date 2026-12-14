@@ -1,3 +1,4 @@
+import base64
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -22,6 +23,49 @@ def test_remote_input_validation_requires_supported_bounded_messages():
         validate_remote_input({**event, "x": 1.5})
     with pytest.raises(ValueError, match="remote_input_invalid"):
         validate_remote_input({**event, "unexpected": True})
+
+
+def test_clipboard_input_is_bounded_and_only_accepts_utf8_text():
+    event = {
+        "event_id": str(uuid4()),
+        "kind": "clipboard.write",
+        "text_base64": base64.b64encode("hello 🌍".encode()).decode(),
+    }
+
+    assert validate_remote_input(event) == event
+    with pytest.raises(ValueError, match="remote_input_invalid"):
+        validate_remote_input({**event, "text_base64": "not base64!"})
+    with pytest.raises(ValueError, match="remote_input_invalid"):
+        validate_remote_input({
+            **event,
+            "text_base64": base64.b64encode(b"x" * (32 * 1024 + 1)).decode(),
+        })
+
+
+def test_clipboard_input_writes_unicode_text_to_the_windows_clipboard(monkeypatch):
+    import sys
+
+    calls = []
+    clipboard = SimpleNamespace(
+        OpenClipboard=lambda: calls.append("open"),
+        EmptyClipboard=lambda: calls.append("empty"),
+        SetClipboardData=lambda format_id, text: calls.append((format_id, text)),
+        CloseClipboard=lambda: calls.append("close"),
+    )
+    monkeypatch.setitem(sys.modules, "win32clipboard", clipboard)
+    event = {
+        "event_id": str(uuid4()),
+        "kind": "clipboard.write",
+        "text_base64": base64.b64encode("hello 🌍".encode()).decode(),
+    }
+
+    apply_remote_input(
+        event,
+        win32api=object(),
+        win32con=SimpleNamespace(CF_UNICODETEXT=13),
+    )
+
+    assert calls == ["open", "empty", (13, "hello 🌍"), "close"]
 
 
 def test_remote_input_maps_virtual_pointer_coordinates_and_key_codes():
