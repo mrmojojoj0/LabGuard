@@ -274,6 +274,147 @@ describe("interactive Remote Desktop", () => {
     );
   });
 
+  it("maps touchscreen taps and drags to remote mouse input", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <DeviceRemoteDesktop deviceId="device-1" />
+      </QueryClientProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Authorize and start control" }));
+    const remoteDesktop = await screen.findByRole("application", {
+      name: /Focus this view to send keyboard input/,
+    });
+    Object.defineProperty(remoteDesktop, "setPointerCapture", {
+      configurable: true,
+      value: vi.fn(),
+    });
+    vi.spyOn(remoteDesktop, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 100, 100),
+    );
+    expect(remoteDesktop.style.touchAction).toBe("none");
+
+    fireEvent.pointerDown(remoteDesktop, {
+      pointerId: 1,
+      pointerType: "touch",
+      button: 0,
+      clientX: 20,
+      clientY: 30,
+    });
+    expect(FakePeerConnection.latest?.channel.messages).toHaveLength(0);
+    fireEvent.pointerUp(remoteDesktop, {
+      pointerId: 1,
+      pointerType: "touch",
+      button: 0,
+      clientX: 20,
+      clientY: 30,
+    });
+
+    let inputEvents = FakePeerConnection.latest?.channel.messages.map(
+      (message) => JSON.parse(message),
+    ) ?? [];
+    expect(inputEvents).toContainEqual(
+      expect.objectContaining({ kind: "pointer.button", button: "left", pressed: true }),
+    );
+    expect(inputEvents).toContainEqual(
+      expect.objectContaining({ kind: "pointer.button", button: "left", pressed: false }),
+    );
+
+    const channel = FakePeerConnection.latest?.channel;
+    if (!channel) throw new Error("Remote Desktop input channel was not created.");
+    channel.messages = [];
+    fireEvent.pointerDown(remoteDesktop, {
+      pointerId: 2,
+      pointerType: "touch",
+      button: 0,
+      clientX: 20,
+      clientY: 30,
+    });
+    fireEvent.pointerMove(remoteDesktop, {
+      pointerId: 2,
+      pointerType: "touch",
+      button: -1,
+      clientX: 40,
+      clientY: 50,
+    });
+    fireEvent.pointerUp(remoteDesktop, {
+      pointerId: 2,
+      pointerType: "touch",
+      button: 0,
+      clientX: 40,
+      clientY: 50,
+    });
+
+    inputEvents = FakePeerConnection.latest?.channel.messages.map(
+      (message) => JSON.parse(message),
+    ) ?? [];
+    expect(inputEvents).toContainEqual(
+      expect.objectContaining({ kind: "pointer.button", button: "left", pressed: true }),
+    );
+    expect(inputEvents).toContainEqual(
+      expect.objectContaining({ kind: "pointer.button", button: "left", pressed: false }),
+    );
+    expect(inputEvents).toContainEqual(
+      expect.objectContaining({ kind: "pointer.move", x: 0.4, y: 0.5 }),
+    );
+  });
+
+  it("maps two-finger touchscreen movement to remote scrolling without clicking", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <DeviceRemoteDesktop deviceId="device-1" />
+      </QueryClientProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Authorize and start control" }));
+    const remoteDesktop = await screen.findByRole("application", {
+      name: /Focus this view to send keyboard input/,
+    });
+    Object.defineProperty(remoteDesktop, "setPointerCapture", {
+      configurable: true,
+      value: vi.fn(),
+    });
+    vi.spyOn(remoteDesktop, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 100, 100),
+    );
+
+    fireEvent.pointerDown(remoteDesktop, {
+      pointerId: 1,
+      pointerType: "touch",
+      button: 0,
+      clientX: 20,
+      clientY: 30,
+    });
+    fireEvent.pointerDown(remoteDesktop, {
+      pointerId: 2,
+      pointerType: "touch",
+      button: 0,
+      clientX: 80,
+      clientY: 70,
+    });
+    fireEvent.pointerMove(remoteDesktop, {
+      pointerId: 1,
+      pointerType: "touch",
+      button: -1,
+      clientX: 20,
+      clientY: 25,
+    });
+
+    const inputEvents = FakePeerConnection.latest?.channel.messages.map(
+      (message) => JSON.parse(message),
+    ) ?? [];
+    expect(inputEvents).toContainEqual(
+      expect.objectContaining({ kind: "pointer.wheel", delta_x: 0, delta_y: -5 }),
+    );
+    expect(inputEvents.some((event) => event.kind === "pointer.button")).toBe(false);
+  });
+
   it("uses the selected resolution and source quality when starting", async () => {
     const user = userEvent.setup();
     vi.spyOn(window, "confirm").mockReturnValue(true);

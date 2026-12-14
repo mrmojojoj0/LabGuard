@@ -18,6 +18,13 @@ type ActiveSession = {
   video_transport: "webrtc" | "mjpeg";
 };
 
+type TouchPointer = {
+  x: number;
+  y: number;
+  startX: number;
+  startY: number;
+};
+
 const REMOTE_CURSOR_STYLES = new Set([
   "default", "text", "wait", "crosshair", "n-resize", "nesw-resize",
   "ew-resize", "nwse-resize", "move", "not-allowed", "pointer",
@@ -47,6 +54,9 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
   const inputChannelRef = useRef<RTCDataChannel | null>(null);
   const pressedKeysRef = useRef(new Set<string>());
   const pressedButtonsRef = useRef(new Set<string>());
+  const touchPointersRef = useRef(new Map<number, TouchPointer>());
+  const touchScrollActiveRef = useRef(false);
+  const touchScrollCenterRef = useRef<{ x: number; y: number } | null>(null);
   const clipboardEnabledRef = useRef(false);
   const lastMoveAtRef = useRef(0);
   const mountedRef = useRef(false);
@@ -338,15 +348,81 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
     }
   };
 
-  const pointerPosition = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const pointerPositionAt = (
+    event: ReactPointerEvent<HTMLDivElement>,
+    clientX: number,
+    clientY: number,
+  ) => {
     const bounds = event.currentTarget.getBoundingClientRect();
     return {
-      x: Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width)),
-      y: Math.max(0, Math.min(1, (event.clientY - bounds.top) / bounds.height)),
+      x: Math.max(0, Math.min(1, (clientX - bounds.left) / bounds.width)),
+      y: Math.max(0, Math.min(1, (clientY - bounds.top) / bounds.height)),
+    };
+  };
+
+  const pointerPosition = (event: ReactPointerEvent<HTMLDivElement>) => (
+    pointerPositionAt(event, event.clientX, event.clientY)
+  );
+
+  const touchCenter = () => {
+    const points = [...touchPointersRef.current.values()];
+    if (points.length < 2) return null;
+    return {
+      x: points.reduce((total, point) => total + point.x, 0) / points.length,
+      y: points.reduce((total, point) => total + point.y, 0) / points.length,
     };
   };
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "touch"
+      && touchPointersRef.current.has(event.pointerId)) {
+      const touchPointer = touchPointersRef.current.get(event.pointerId);
+      if (!touchPointer) return;
+      touchPointersRef.current.set(event.pointerId, {
+        ...touchPointer,
+        x: event.clientX,
+        y: event.clientY,
+        startX: event.clientX,
+        startY: event.clientY,
+      });
+      if (touchScrollActiveRef.current) {
+        const center = touchCenter();
+        const now = performance.now();
+        if (!center || now - lastMoveAtRef.current < 16) return;
+        lastMoveAtRef.current = now;
+        const previousCenter = touchScrollCenterRef.current;
+        touchScrollCenterRef.current = center;
+        if (previousCenter) {
+          const deltaX = Math.max(
+            -1200,
+            Math.min(1200, Math.round((center.x - previousCenter.x) * 2)),
+          );
+          const deltaY = Math.max(
+            -1200,
+            Math.min(1200, Math.round((center.y - previousCenter.y) * 2)),
+          );
+          if (deltaX || deltaY) {
+            sendInput({ kind: "pointer.wheel", delta_x: deltaX, delta_y: deltaY });
+          }
+        }
+        return;
+      }
+      if (Math.hypot(
+        event.clientX - touchPointer.startX,
+        event.clientY - touchPointer.startY,
+      ) >= 5) {
+        if (!pressedButtonsRef.current.has("left")) {
+          sendInput({
+            kind: "pointer.move",
+            ...pointerPositionAt(event, touchPointer.startX, touchPointer.startY),
+          });
+          pressedButtonsRef.current.add("left");
+          sendInput({ kind: "pointer.button", button: "left", pressed: true });
+        }
+        sendInput({ kind: "pointer.move", ...pointerPosition(event) });
+      }
+      return;
+    }
     const now = performance.now();
     if (now - lastMoveAtRef.current < 16) return;
     lastMoveAtRef.current = now;
@@ -354,17 +430,61 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
   };
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const button = event.button === 0 ? "left" : event.button === 1 ? "middle" : event.button === 2 ? "right" : null;
-    if (!button) return;
     event.preventDefault();
     event.currentTarget.focus();
-    event.currentTarget.setPointerCapture(event.pointerId);
+    if (typeof event.currentTarget.setPointerCapture === "function") {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
+    if (event.pointerType === "touch") {
+      touchPointersRef.current.set(event.pointerId, {
+        x: event.clientX,
+        y: event.clientY,
+        startX: event.clientX,
+        startY: event.clientY,
+      });
+      if (touchScrollActiveRef.current || touchPointersRef.current.size >= 2) {
+        if (!touchScrollActiveRef.current) {
+          touchScrollActiveRef.current = true;
+          if (pressedButtonsRef.current.delete("left")) {
+            sendInput({ kind: "pointer.button", button: "left", pressed: false });
+          }
+        }
+        touchScrollCenterRef.current = touchCenter();
+        return;
+      }
+      return;
+    }
+    const button = event.button === 0 ? "left" : event.button === 1 ? "middle" : event.button === 2 ? "right" : null;
+    if (!button) return;
     pressedButtonsRef.current.add(button);
     sendInput({ kind: "pointer.move", ...pointerPosition(event) });
     sendInput({ kind: "pointer.button", button, pressed: true });
   };
 
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "touch") {
+      const touchPointer = touchPointersRef.current.get(event.pointerId);
+      touchPointersRef.current.delete(event.pointerId);
+      if (touchScrollActiveRef.current) {
+        if (touchPointersRef.current.size === 0) {
+          touchScrollActiveRef.current = false;
+          touchScrollCenterRef.current = null;
+        } else {
+          touchScrollCenterRef.current = touchCenter();
+        }
+        return;
+      }
+      if (touchPointer) {
+        sendInput({ kind: "pointer.move", ...pointerPosition(event) });
+        if (pressedButtonsRef.current.delete("left")) {
+          sendInput({ kind: "pointer.button", button: "left", pressed: false });
+        } else {
+          sendInput({ kind: "pointer.button", button: "left", pressed: true });
+          sendInput({ kind: "pointer.button", button: "left", pressed: false });
+        }
+        return;
+      }
+    }
     const button = event.button === 0 ? "left" : event.button === 1 ? "middle" : event.button === 2 ? "right" : null;
     if (!button) return;
     pressedButtonsRef.current.delete(button);
@@ -394,6 +514,9 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
     }
     pressedKeysRef.current.clear();
     pressedButtonsRef.current.clear();
+    touchPointersRef.current.clear();
+    touchScrollActiveRef.current = false;
+    touchScrollCenterRef.current = null;
   };
 
   const toggleFullscreen = async () => {
@@ -525,7 +648,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
       {active
         ? <div
             className="relative h-full w-full outline-none"
-            style={{ cursor: remoteCursor }}
+            style={{ cursor: remoteCursor, touchAction: "none" }}
             tabIndex={0}
             role="application"
             aria-label="Interactive remote desktop. Focus this view to send keyboard input."
@@ -571,7 +694,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
           </div>}
     </div>
     {session && <p className="mb-0 mt-2 text-[11px] text-[var(--color-muted)]">
-      Session expires {new Date(session.expires_at).toLocaleTimeString()}. Click the remote display before typing.
+      Session expires {new Date(session.expires_at).toLocaleTimeString()}. Tap or click to select; drag with one finger or mouse. Use two fingers to scroll.
     </p>}
     {inputError && <p className="mb-0 mt-2 text-[12px] text-amber-700" role="status">{inputError}</p>}
     {error && <p className="mb-0 mt-2 text-[12px] text-red-600" role="alert">{error}</p>}
