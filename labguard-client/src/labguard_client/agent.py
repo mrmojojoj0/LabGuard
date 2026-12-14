@@ -59,6 +59,8 @@ from labguard_client.features.remote_desktop.input import validate_remote_input
 from labguard_client.features.processes.control import MAX_PROCESSES, list_processes, terminate_process
 from labguard_client.features.peripherals.collector import collect_peripherals
 from labguard_client.features.screenshots.capture import (
+    MAX_STREAM_IMAGE_BYTES,
+    SCREEN_STREAM_PACKET_HEADER,
     capture_screenshot,
     start_screen_stream_capture,
 )
@@ -652,11 +654,22 @@ class AgentClient:
                     continue
                 operation = payload.get("operation")
                 valid = False
-                if operation == "start" and set(payload) == {
+                start_fields = {
                     "operation", "stream_id", "target_fps", "width", "height", "quality",
-                }:
+                }
+                if (operation == "start" and frozenset(payload) in {
+                            frozenset(start_fields),
+                            frozenset(start_fields | {"transport"}),
+                            frozenset(start_fields | {"max_frame_bytes"}),
+                            frozenset(start_fields | {"transport", "max_frame_bytes"}),
+                        }):
                     try:
                         UUID(payload["stream_id"])
+                        transport = payload.get("transport", "webrtc")
+                        max_frame_bytes = payload.get(
+                            "max_frame_bytes",
+                            MAX_STREAM_IMAGE_BYTES,
+                        )
                         valid = (
                             payload["target_fps"] == 24
                             and (payload["width"], payload["height"]) in {
@@ -664,6 +677,12 @@ class AgentClient:
                             }
                             and type(payload["quality"]) is int
                             and 20 <= payload["quality"] <= 80
+                            and transport in {"mjpeg", "webrtc"}
+                            and type(max_frame_bytes) is int
+                            and max_frame_bytes in {
+                                512 * 1024,
+                                MAX_STREAM_IMAGE_BYTES,
+                            }
                         )
                     except (TypeError, ValueError):
                         valid = False
@@ -1130,6 +1149,10 @@ class AgentClient:
                     payload["width"],
                     payload["height"],
                     payload["quality"],
+                    max_frame_bytes=payload.get(
+                        "max_frame_bytes",
+                        MAX_STREAM_IMAGE_BYTES,
+                    ),
                 ),
             )
             try:
@@ -1139,6 +1162,20 @@ class AgentClient:
                     capture = await capture_task
                     raise
                 stream_id = UUID(payload["stream_id"])
+                if payload.get("transport", "webrtc") == "mjpeg":
+                    frame_number = 0
+                    while not stop.is_set():
+                        content = await asyncio.to_thread(capture.read_frame)
+                        frame_number += 1
+                        packet = (
+                            SCREEN_STREAM_PACKET_HEADER
+                            + stream_id.bytes
+                            + frame_number.to_bytes(4, "big")
+                            + content
+                        )
+                        async with send_lock:
+                            await ws.send(packet)
+                    return
                 from aiortc import (
                     RTCConfiguration,
                     RTCPeerConnection,

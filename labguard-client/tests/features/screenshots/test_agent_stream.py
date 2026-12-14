@@ -17,6 +17,8 @@ def test_agent_queues_valid_screen_stream_start_and_stop_commands():
             "width": 1920,
             "height": 1080,
             "quality": 65,
+            "transport": "mjpeg",
+            "max_frame_bytes": 512 * 1024,
         },
         {
             "operation": "stop",
@@ -226,7 +228,12 @@ def test_stream_capture_keeps_dimensions_stable_when_jpeg_size_exceeds_limit(mon
     monkeypatch.setattr(Image.Image, "save", track_save)
     monkeypatch.setattr(sys, "stdout", stdout)
 
-    assert helper._stream_frames(1920, 1080, 80) == 0
+    assert helper._stream_frames(
+        1920,
+        1080,
+        80,
+        max_frame_bytes=1_200_000,
+    ) == 0
     assert saved_frames == [
         ((1920, 1080), 80),
         ((1920, 1080), 70),
@@ -243,15 +250,18 @@ def test_stream_capture_helper_accepts_interactive_input_mode(monkeypatch):
     monkeypatch.setattr(
         sys,
         "argv",
-        ["helper", "--stream", "1280", "720", "40", "--interactive"],
+        [
+            "helper", "--stream", "1280", "720", "40",
+            "--interactive", "--max-frame-bytes", str(512 * 1024),
+        ],
     )
     monkeypatch.setattr(
         helper,
         "_stream_frames",
-        lambda width, height, quality, interactive=False: calls.append(
-            (width, height, quality, interactive),
+        lambda width, height, quality, interactive=False, max_frame_bytes=None: calls.append(
+            (width, height, quality, interactive, max_frame_bytes),
         ) or 0,
     )
 
     assert helper.main() == 0
-    assert calls == [(1280, 720, 40, True)]
+    assert calls == [(1280, 720, 40, True, 512 * 1024)]

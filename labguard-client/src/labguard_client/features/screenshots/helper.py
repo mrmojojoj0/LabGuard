@@ -16,8 +16,12 @@ STREAM_FALLBACK_QUALITY_REDUCTION = 10
 
 
 def _stream_frames(width: int, height: int, quality: int,
-                   interactive: bool = False) -> int:
-    if (width, height) not in {(1280, 720), (1920, 1080)} or not 20 <= quality <= 80:
+                   interactive: bool = False,
+                   max_frame_bytes: int = MAX_STREAM_FRAME_BYTES) -> int:
+    if ((width, height) not in {(1280, 720), (1920, 1080)}
+            or not 20 <= quality <= 80
+            or type(max_frame_bytes) is not int
+            or not 512 * 1024 <= max_frame_bytes <= MAX_STREAM_FRAME_BYTES):
         return 2
     previous_stderr = sys.stderr
     if not interactive:
@@ -51,7 +55,7 @@ def _stream_frames(width: int, height: int, quality: int,
                 output = io.BytesIO()
                 image.convert("RGB").save(output, "JPEG", quality=stream_quality)
                 content = output.getvalue()
-                if len(content) <= MAX_STREAM_FRAME_BYTES:
+                if len(content) <= max_frame_bytes:
                     break
                 if stream_quality <= 10:
                     return 14
@@ -151,17 +155,29 @@ def _read_remote_input(stop_event: threading.Event,
 
 
 def main() -> int:
-    if (len(sys.argv) in {5, 6} and sys.argv[1] == "--stream"
-            and (len(sys.argv) == 5 or sys.argv[5] == "--interactive")):
+    if len(sys.argv) >= 5 and sys.argv[1] == "--stream":
         try:
             width, height, quality = map(int, sys.argv[2:5])
-        except ValueError:
+            max_frame_bytes = MAX_STREAM_FRAME_BYTES
+            interactive = False
+            options = iter(sys.argv[5:])
+            for option in options:
+                if option == "--interactive":
+                    if interactive:
+                        return 2
+                    interactive = True
+                elif option == "--max-frame-bytes":
+                    max_frame_bytes = int(next(options))
+                else:
+                    return 2
+        except (ValueError, StopIteration):
             return 2
         return _stream_frames(
             width,
             height,
             quality,
-            interactive=len(sys.argv) == 6,
+            interactive=interactive,
+            max_frame_bytes=max_frame_bytes,
         )
     if len(sys.argv) != 2:
         return 2

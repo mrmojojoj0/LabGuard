@@ -20,6 +20,7 @@ from labguard_client.features.remote_desktop.input import (
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
 MAX_STREAM_IMAGE_BYTES = 2040 * 1024
 SCREEN_STREAM_TARGET_FPS = 24
+SCREEN_STREAM_PACKET_HEADER = b"LGSC"
 logger = logging.getLogger("labguard_client.remote_desktop")
 
 
@@ -220,13 +221,16 @@ class ScreenStreamCapture:
 
 
 def start_screen_stream_capture(width: int, height: int, quality: int,
-                                *, interactive: bool = False) -> ScreenStreamCapture:
+                                *, interactive: bool = False,
+                                max_frame_bytes: int = MAX_STREAM_IMAGE_BYTES) -> ScreenStreamCapture:
     if os.name != "nt":
         raise RuntimeError("unsupported_platform")
     if (width, height) not in {(1280, 720), (1920, 1080)}:
         raise ValueError("screen_stream_resolution_invalid")
     if type(quality) is not int or not 20 <= quality <= 80:
         raise ValueError("screen_stream_quality_invalid")
+    if type(max_frame_bytes) is not int or not 512 * 1024 <= max_frame_bytes <= MAX_STREAM_IMAGE_BYTES:
+        raise ValueError("screen_stream_frame_limit_invalid")
     try:
         import win32api
         import win32con
@@ -250,6 +254,7 @@ def start_screen_stream_capture(width: int, height: int, quality: int,
     ]
     if interactive:
         command.append("--interactive")
+    command.extend(["--max-frame-bytes", str(max_frame_bytes)])
     if _current_process_session_id() != 0:
         try:
             process = subprocess.Popen(

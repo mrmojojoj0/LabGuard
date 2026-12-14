@@ -66,11 +66,24 @@ export const devicesApi = {
     apiBlob(`/screenshots/${captureId}/image`),
   deleteScreenshot: (captureId: string) =>
     api<void>(`/screenshots/${captureId}`, { method: "DELETE" }),
-  startScreenStream: (deviceId: string, settings: { resolution: "720p" | "1080p"; quality: number }) =>
-    api<{ stream_id: string; target_fps: number; recorded: false; resolution: "720p" | "1080p"; quality: number }>(
+  startScreenStream: (deviceId: string, settings: {
+    resolution: "720p" | "1080p";
+    quality: number;
+    transport: "mjpeg" | "webrtc";
+  }) =>
+    api<{
+      stream_id: string;
+      target_fps: number;
+      recorded: false;
+      resolution: "720p" | "1080p";
+      quality: number;
+      transport: "mjpeg" | "webrtc";
+    }>(
       `/devices/${deviceId}/screen-stream`,
       { method: "POST", body: JSON.stringify(settings) },
     ),
+  screenStreamUrl: (deviceId: string, streamId: string) =>
+    `${apiBaseUrl}/api/v1/devices/${encodeURIComponent(deviceId)}/screen-stream/${encodeURIComponent(streamId)}`,
   negotiateScreenStream: (deviceId: string, streamId: string, offer: { type: "offer"; sdp: string }) =>
     api<{ type: "answer"; sdp: string }>(
       `/devices/${deviceId}/screen-stream/${encodeURIComponent(streamId)}/offer`,

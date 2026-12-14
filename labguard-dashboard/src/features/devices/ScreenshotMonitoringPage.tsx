@@ -113,6 +113,8 @@ export function DeviceScreenshotPanel({ deviceId }: { deviceId: string }) {
   const { admin } = useAuth();
   const queryClient = useQueryClient();
   const allowed = admin?.role === "LAB_ADMIN" || admin?.role === "SUPER_ADMIN";
+  const [transport, setTransport] = useState<"mjpeg" | "webrtc">("mjpeg");
+  const [activeTransport, setActiveTransport] = useState<"mjpeg" | "webrtc">("mjpeg");
   const [streamId, setStreamId] = useState<string | null>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [resolution, setResolution] = useState<"720p" | "1080p">("720p");
@@ -138,7 +140,7 @@ export function DeviceScreenshotPanel({ deviceId }: { deviceId: string }) {
     };
   }, [allowed, deviceId]);
   const startStream = useMutation({
-    mutationFn: () => devicesApi.startScreenStream(deviceId, { resolution, quality }),
+    mutationFn: () => devicesApi.startScreenStream(deviceId, { resolution, quality, transport }),
     onSuccess: (result) => {
       if (!mountedRef.current) {
         void devicesApi.stopScreenStream(deviceId, result.stream_id).catch((error: unknown) => {
@@ -147,6 +149,7 @@ export function DeviceScreenshotPanel({ deviceId }: { deviceId: string }) {
         return;
       }
       streamIdRef.current = result.stream_id;
+      setActiveTransport(result.transport ?? transport);
       setStreamId(result.stream_id);
       setStreamError(null);
     },
@@ -165,7 +168,7 @@ export function DeviceScreenshotPanel({ deviceId }: { deviceId: string }) {
   const remove = useMutation({ mutationFn: devicesApi.deleteScreenshot,
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["screenshots"] }) });
   useEffect(() => {
-    if (!streamId) {
+    if (!streamId || activeTransport !== "webrtc") {
       if (videoRef.current) videoRef.current.srcObject = null;
       return;
     }
@@ -232,7 +235,7 @@ export function DeviceScreenshotPanel({ deviceId }: { deviceId: string }) {
       peer.close();
       if (videoRef.current) videoRef.current.srcObject = null;
     };
-  }, [deviceId, stopLivePreview, streamId]);
+  }, [activeTransport, deviceId, stopLivePreview, streamId]);
   if (!allowed) return <Panel><p className="m-0 p-2 text-[12px] text-[var(--color-muted)]">Screenshot capture requires lab-admin access.</p></Panel>;
   const streamErrorMessage = streamError ?? startStream.error?.message;
   return <div className="grid gap-4">
@@ -240,13 +243,25 @@ export function DeviceScreenshotPanel({ deviceId }: { deviceId: string }) {
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="m-0 flex items-center gap-2 text-[13px] font-bold"><Monitor size={15} /> Remote Screen <span className="rounded bg-[var(--color-surface-subtle)] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--color-muted)]">View-only</span></h2>
-          <p className="mb-0 mt-1 text-[12px] text-[var(--color-muted)]">View-only H.264 WebRTC preview · target up to 24 FPS · no mouse or keyboard control and no recording. It runs until you stop it or leave this page.</p>
+          <p className="mb-0 mt-1 text-[12px] text-[var(--color-muted)]">View-only Remote Screen · target up to 24 FPS · no mouse or keyboard control and no recording. It runs until you stop it or leave this page.</p>
         </div>
         {streamId
           ? <Button className="border-sky-300 text-sky-800" disabled={stopStream.isPending} onClick={() => stopStream.mutate(streamId)}><Square size={13} /> {stopStream.isPending ? "Stopping…" : "Stop Remote Screen"}</Button>
           : <Button className="border-sky-300 text-sky-800" disabled={startStream.isPending || request.isPending} onClick={() => startStream.mutate()}><Monitor size={14} /> {startStream.isPending ? "Starting…" : "Start Remote Screen"}</Button>}
       </div>
       <div className="mb-3 flex flex-wrap items-end gap-5">
+        <label className="grid gap-1 text-[12px] font-medium">
+          Video transport
+          <select
+            className="min-h-9 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[12px]"
+            value={transport}
+            disabled={Boolean(streamId) || startStream.isPending}
+            onChange={(event) => setTransport(event.target.value === "webrtc" ? "webrtc" : "mjpeg")}
+          >
+            <option value="mjpeg">Original MJPEG (consistent quality)</option>
+            <option value="webrtc">H.264 WebRTC (lower bandwidth)</option>
+          </select>
+        </label>
         <label className="grid gap-1 text-[12px] font-medium">
           Resolution
           <select
@@ -271,13 +286,23 @@ export function DeviceScreenshotPanel({ deviceId }: { deviceId: string }) {
             disabled={Boolean(streamId) || startStream.isPending}
             onChange={(event) => setQuality(Number(event.target.value))}
           />
-          <span className="text-[11px] font-normal text-[var(--color-muted)]">Controls source detail before H.264 encoding.</span>
+          <span className="text-[11px] font-normal text-[var(--color-muted)]">{transport === "webrtc" ? "Controls source detail before H.264 encoding." : "Controls JPEG frame detail for the original stream."}</span>
         </label>
       </div>
-      <p className="mb-3 mt-0 text-[11px] text-[var(--color-muted)]">WebRTC negotiates H.264 video directly between the device agent and server, then relays it to this browser. Network paths must allow WebRTC traffic.</p>
+      <p className="mb-3 mt-0 text-[11px] text-[var(--color-muted)]">{transport === "webrtc" ? "H.264 WebRTC is relayed through the server and may adapt to network conditions." : "MJPEG sends each captured JPEG frame directly through the server without an H.264 re-encode."}</p>
       <div className="aspect-video overflow-hidden rounded-lg border border-[var(--color-border)] bg-black">
         {streamId
-          ? <video
+          ? activeTransport === "mjpeg"
+            ? <img
+                className="h-full w-full object-contain"
+                src={devicesApi.screenStreamUrl(deviceId, streamId)}
+                alt="Live client screen preview"
+                onError={() => {
+                  setStreamError("The live screen stream stopped or could not be loaded.");
+                  stopLivePreview(streamId);
+                }}
+              />
+            : <video
               ref={videoRef}
               className="h-full w-full object-contain"
               autoPlay

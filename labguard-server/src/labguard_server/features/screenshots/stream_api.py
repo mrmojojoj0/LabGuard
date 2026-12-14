@@ -17,6 +17,8 @@ from labguard_server.core.security import require_role
 from labguard_server.core.services import audit
 from labguard_server.features.screenshots.streaming import (
     MAX_ACTIVE_SCREEN_STREAMS,
+    MAX_SCREEN_FRAME_BYTES,
+    MAX_SCREEN_STREAM_FRAME_BYTES,
     SCREEN_STREAM_FPS,
     ScreenStream,
     accept_viewer_offer,
@@ -37,6 +39,7 @@ logger = logging.getLogger("labguard_server.screen_stream")
 class ScreenStreamStart(BaseModel):
     resolution: Literal["720p", "1080p"] = "720p"
     quality: int = Field(default=40, ge=20, le=80, strict=True)
+    transport: Literal["mjpeg", "webrtc"] = "webrtc"
 
 
 class ScreenStreamOffer(BaseModel):
@@ -108,10 +111,16 @@ async def start_screen_stream(
     if request.app.state.active_devices.get(device_id) is None:
         raise HTTPException(status_code=409, detail={"code": "device_offline", "message": "The device must be online to preview its screen."})
 
-    _require_webrtc_runtime()
+    if settings.transport == "webrtc":
+        _require_webrtc_runtime()
     stream = ScreenStream(id=uuid4(), device_id=device_id, administrator_id=admin.id)
     streams[device_id] = stream
     width, height = (1280, 720) if settings.resolution == "720p" else (1920, 1080)
+    max_frame_bytes = (
+        MAX_SCREEN_FRAME_BYTES
+        if settings.transport == "mjpeg"
+        else MAX_SCREEN_STREAM_FRAME_BYTES
+    )
     sent = await send_screen_stream_command(request.app, device_id, {
         "operation": "start",
         "stream_id": str(stream.id),
@@ -119,6 +128,8 @@ async def start_screen_stream(
         "width": width,
         "height": height,
         "quality": settings.quality,
+        "transport": settings.transport,
+        "max_frame_bytes": max_frame_bytes,
     })
     if not sent:
         end_screen_stream(request.app, device_id, stream.id)
@@ -132,6 +143,8 @@ async def start_screen_stream(
             "width": width,
             "height": height,
             "quality": settings.quality,
+            "transport": settings.transport,
+            "max_frame_bytes": max_frame_bytes,
             "recorded": False,
         })
         db.commit()
@@ -147,6 +160,8 @@ async def start_screen_stream(
         "target_fps": SCREEN_STREAM_FPS,
         "resolution": settings.resolution,
         "quality": settings.quality,
+        "transport": settings.transport,
+        "max_frame_bytes": max_frame_bytes,
         "recorded": False,
     }
 
