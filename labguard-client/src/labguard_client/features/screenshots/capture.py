@@ -5,12 +5,21 @@ import subprocess
 import sys
 import tempfile
 import ctypes
+import json
+import logging
+import threading
 from pathlib import Path
 from uuid import UUID
+
+from labguard_client.features.remote_desktop.input import (
+    apply_remote_input,
+    validate_remote_input,
+)
 
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
 MAX_STREAM_IMAGE_BYTES = 2040 * 1024
 SCREEN_STREAM_TARGET_FPS = 24
+logger = logging.getLogger("labguard_client.remote_desktop")
 
 
 def _python_executable() -> str:
@@ -50,11 +59,76 @@ def _validate_image(content: bytes) -> None:
 
 
 class ScreenStreamCapture:
-    def __init__(self, process, reader, *, win32_handles: bool = False):
+    def __init__(self, process, reader, *, win32_handles: bool = False,
+                 input_writer=None, error_reader=None):
         self.process = process
         self.reader = reader
         self.win32_handles = win32_handles
+        self.input_writer = input_writer
+        self.error_reader = error_reader
         self.stopped = False
+        self.error_thread = None
+        if error_reader is not None:
+            self.error_thread = threading.Thread(
+                target=self._drain_errors,
+                name="LabGuardRemoteDesktopErrors",
+                daemon=True,
+            )
+            self.error_thread.start()
+
+    def _drain_errors(self) -> None:
+        try:
+            if self.win32_handles:
+                import win32file
+                buffer = bytearray()
+                while True:
+                    _result, chunk = win32file.ReadFile(self.error_reader, 4096)
+                    if not chunk:
+                        break
+                    buffer.extend(chunk)
+                    while b"\n" in buffer:
+                        line, _, remainder = buffer.partition(b"\n")
+                        buffer = bytearray(remainder)
+                        if line:
+                            logger.warning(
+                                "Remote desktop helper: %s",
+                                line.decode("utf-8", "replace")[:500],
+                            )
+                if buffer:
+                    logger.warning(
+                        "Remote desktop helper: %s",
+                        buffer.decode("utf-8", "replace")[:500],
+                    )
+                return
+            for line in self.error_reader:
+                logger.warning("Remote desktop helper: %s", line.decode(
+                    "utf-8", "replace",
+                ).strip()[:500])
+        except Exception as exc:
+            if not self.stopped:
+                logger.warning(
+                    "Could not read remote desktop helper diagnostics (%s)",
+                    type(exc).__name__,
+                )
+
+    def send_input_event(self, payload: dict) -> None:
+        if self.stopped or self.input_writer is None:
+            raise RuntimeError("remote_desktop_input_unavailable")
+        event = validate_remote_input(payload)
+        encoded = (json.dumps(event, separators=(",", ":")) + "\n").encode("utf-8")
+        try:
+            if self.win32_handles:
+                import win32file
+                result, written = win32file.WriteFile(self.input_writer, encoded)
+                if result != 0 or written != len(encoded):
+                    raise RuntimeError("remote_desktop_input_write_failed")
+            else:
+                written = self.input_writer.write(encoded)
+                if written != len(encoded):
+                    raise RuntimeError("remote_desktop_input_write_failed")
+                self.input_writer.flush()
+        except Exception as exc:
+            raise RuntimeError("remote_desktop_input_write_failed") from exc
 
     def _read_exact(self, size: int) -> bytes:
         content = bytearray()
@@ -83,31 +157,62 @@ class ScreenStreamCapture:
         if self.stopped:
             return
         self.stopped = True
+        graceful = self.input_writer is not None
+        if graceful:
+            try:
+                command = b'{"kind":"stop"}\n'
+                if self.win32_handles:
+                    import win32file
+                    win32file.WriteFile(self.input_writer, command)
+                    self.input_writer.Close()
+                else:
+                    self.input_writer.write(command)
+                    self.input_writer.flush()
+                    self.input_writer.close()
+            except Exception:
+                logger.warning("Could not request graceful remote desktop shutdown")
         if self.win32_handles:
             import win32event
             import win32process
-            if win32event.WaitForSingleObject(self.process, 0) == win32event.WAIT_TIMEOUT:
-                win32process.TerminateProcess(self.process, 0)
             try:
+                if (not graceful and win32event.WaitForSingleObject(
+                    self.process, 0,
+                ) == win32event.WAIT_TIMEOUT):
+                    win32process.TerminateProcess(self.process, 0)
                 result = win32event.WaitForSingleObject(self.process, 3000)
                 if result == win32event.WAIT_TIMEOUT:
-                    raise RuntimeError("screen_stream_helper_stop_timeout")
+                    win32process.TerminateProcess(self.process, 0)
+                    result = win32event.WaitForSingleObject(self.process, 3000)
+                    if result == win32event.WAIT_TIMEOUT:
+                        raise RuntimeError("screen_stream_helper_stop_timeout")
             finally:
                 self.reader.Close()
                 self.process.Close()
+                if self.error_reader is not None:
+                    self.error_reader.Close()
             return
         if self.process.poll() is None:
-            self.process.terminate()
+            if not graceful:
+                self.process.terminate()
             try:
                 self.process.wait(timeout=3)
             except subprocess.TimeoutExpired:
-                self.process.kill()
-                self.process.wait(timeout=3)
+                self.process.terminate()
+                try:
+                    self.process.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    self.process.kill()
+                    self.process.wait(timeout=3)
         if self.reader is not None:
             self.reader.close()
+        if self.error_reader is not None:
+            self.error_reader.close()
+        if self.error_thread is not None:
+            self.error_thread.join(timeout=1)
 
 
-def start_screen_stream_capture(width: int, height: int, quality: int) -> ScreenStreamCapture:
+def start_screen_stream_capture(width: int, height: int, quality: int,
+                                *, interactive: bool = False) -> ScreenStreamCapture:
     if os.name != "nt":
         raise RuntimeError("unsupported_platform")
     if (width, height) not in {(1280, 720), (1920, 1080)}:
@@ -135,13 +240,15 @@ def start_screen_stream_capture(width: int, height: int, quality: int) -> Screen
         str(height),
         str(quality),
     ]
+    if interactive:
+        command.append("--interactive")
     if _current_process_session_id() != 0:
         try:
             process = subprocess.Popen(
                 command,
-                stdin=subprocess.DEVNULL,
+                stdin=subprocess.PIPE if interactive else subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
+                stderr=subprocess.PIPE if interactive else subprocess.DEVNULL,
                 bufsize=0,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
@@ -150,7 +257,12 @@ def start_screen_stream_capture(width: int, height: int, quality: int) -> Screen
         if process.stdout is None:
             process.terminate()
             raise RuntimeError("screen_stream_output_unavailable")
-        return ScreenStreamCapture(process, process.stdout)
+        return ScreenStreamCapture(
+            process,
+            process.stdout,
+            input_writer=process.stdin if interactive else None,
+            error_reader=process.stderr if interactive else None,
+        )
 
     get_console_session = ctypes.windll.kernel32.WTSGetActiveConsoleSessionId
     get_console_session.restype = ctypes.c_ulong
@@ -160,6 +272,7 @@ def start_screen_stream_capture(width: int, height: int, quality: int) -> Screen
 
     system_token = primary_token = None
     process_handle = thread_handle = read_pipe = write_pipe = None
+    input_read_pipe = input_write_pipe = error_read_pipe = error_write_pipe = None
     try:
         system_token = win32security.OpenProcessToken(
             win32api.GetCurrentProcess(), win32security.TOKEN_ALL_ACCESS,
@@ -181,15 +294,24 @@ def start_screen_stream_capture(width: int, height: int, quality: int) -> Screen
         win32api.SetHandleInformation(
             read_pipe, win32con.HANDLE_FLAG_INHERIT, 0,
         )
+        if interactive:
+            input_read_pipe, input_write_pipe = win32pipe.CreatePipe(attributes, 0)
+            error_read_pipe, error_write_pipe = win32pipe.CreatePipe(attributes, 0)
+            win32api.SetHandleInformation(
+                input_write_pipe, win32con.HANDLE_FLAG_INHERIT, 0,
+            )
+            win32api.SetHandleInformation(
+                error_read_pipe, win32con.HANDLE_FLAG_INHERIT, 0,
+            )
         startup = win32process.STARTUPINFO()
         startup.dwFlags |= (
             win32con.STARTF_USESHOWWINDOW | win32con.STARTF_USESTDHANDLES
         )
         startup.wShowWindow = win32con.SW_HIDE
         startup.lpDesktop = r"winsta0\default"
-        startup.hStdInput = write_pipe
+        startup.hStdInput = input_read_pipe if interactive else write_pipe
         startup.hStdOutput = write_pipe
-        startup.hStdError = write_pipe
+        startup.hStdError = error_write_pipe if interactive else write_pipe
         flags = win32con.CREATE_NO_WINDOW | getattr(
             win32con, "CREATE_UNICODE_ENVIRONMENT", 0,
         )
@@ -207,11 +329,26 @@ def start_screen_stream_capture(width: int, height: int, quality: int) -> Screen
         )
         write_pipe.Close()
         write_pipe = None
-        return ScreenStreamCapture(process_handle, read_pipe, win32_handles=True)
+        if input_read_pipe is not None:
+            input_read_pipe.Close()
+            input_read_pipe = None
+        if error_write_pipe is not None:
+            error_write_pipe.Close()
+            error_write_pipe = None
+        return ScreenStreamCapture(
+            process_handle,
+            read_pipe,
+            win32_handles=True,
+            input_writer=input_write_pipe,
+            error_reader=error_read_pipe,
+        )
     except Exception as exc:
         raise RuntimeError(_win_error(exc)) from exc
     finally:
-        for handle in (write_pipe, thread_handle, primary_token, system_token):
+        for handle in (
+            write_pipe, input_read_pipe, input_write_pipe, error_read_pipe,
+            error_write_pipe, thread_handle, primary_token, system_token,
+        ):
             if handle is not None:
                 try:
                     handle.Close()

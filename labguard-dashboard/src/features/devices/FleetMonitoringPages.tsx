@@ -5,6 +5,7 @@ import { PageHeader, Panel, PanelTitle, QueryError, Skeleton, StatusBadge } from
 import { canManageLabs } from "../auth/api";
 import { useAuth } from "../auth/AuthProvider";
 import { DeviceRdpAccess } from "./DeviceRdpAccess";
+import { DeviceRemoteDesktop } from "./DeviceRemoteDesktop";
 import { devicesApi } from "./api";
 import type { Device, DeviceStatus, PeripheralActivity } from "../../lib/types";
 
@@ -114,12 +115,12 @@ export function FleetRemoteAccessPage() {
   const online = selectedStatus?.agent_state === "ONLINE" || selectedStatus?.agent_state === "DELAYED";
 
   return <>
-    <PageHeader eyebrow="REMOTE ACCESS" title="Remote Access" description="Select an enrolled PC to request its temporary Remote Desktop access window." />
+    <PageHeader eyebrow="REMOTE ACCESS" title="Remote Desktop" description="Select an enrolled PC to start interactive browser control or prepare the existing Windows RDP handoff." />
     {devices.isError && <QueryError error={devices.error} />}
     {devices.isLoading || (Boolean(devices.data?.length) && statuses.isLoading) ? <Skeleton rows={4} /> : <div className="grid gap-4">
       <Panel>
         <PanelTitle>Choose a device</PanelTitle>
-        <p className="my-3 text-[12px] text-[var(--color-muted)]">Only connected, approved Windows endpoints can prepare Remote Desktop. The endpoint remains responsible for Windows account authentication.</p>
+        <p className="my-3 text-[12px] text-[var(--color-muted)]">Only connected, approved Windows endpoints can start an interactive session or prepare Windows RDP. Browser control requires explicit administrator confirmation; Windows RDP still requires the endpoint's account authentication.</p>
         {devices.data?.length ? <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {devices.data.map((device) => {
             const status = statusById.get(device.id);
@@ -133,7 +134,10 @@ export function FleetRemoteAccessPage() {
       </Panel>
       {selectedDevice && <>
         {!canManageLabs(admin?.role) ? <Panel><p className="text-[12px] text-[var(--color-muted)]">Requesting Remote Desktop access requires lab-admin access.</p></Panel>
-          : online ? <DeviceRdpAccess key={selectedDevice.id} deviceId={selectedDevice.id} />
+          : online ? <div className="grid gap-4">
+            <DeviceRemoteDesktop key={`browser-${selectedDevice.id}`} deviceId={selectedDevice.id} />
+            <DeviceRdpAccess key={`rdp-${selectedDevice.id}`} deviceId={selectedDevice.id} />
+          </div>
             : <Panel><PanelTitle>{displayName(selectedDevice)}</PanelTitle><p className="py-3 text-[12px] text-[var(--color-muted)]">This device is currently {selectedStatus?.agent_state.toLowerCase() ?? "unreachable"}. It must reconnect before you can request Remote Desktop access.</p></Panel>}
       </>}
     </div>}

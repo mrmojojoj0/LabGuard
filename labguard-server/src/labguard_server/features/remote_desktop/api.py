@@ -1,0 +1,295 @@
+from __future__ import annotations
+
+import asyncio
+import importlib
+import logging
+from datetime import timedelta
+from typing import Literal
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.orm import Session
+
+from labguard_server.core.db import get_db
+from labguard_server.core.models import Device, now_utc
+from labguard_server.core.security import require_role
+from labguard_server.core.services import audit
+from labguard_server.features.remote_desktop.sessions import (
+    RemoteDesktopSession,
+    accept_remote_desktop_viewer_offer,
+    close_remote_desktop_connections,
+)
+from labguard_server.features.screenshots.streaming import (
+    MAX_ACTIVE_SCREEN_STREAMS,
+    SCREEN_STREAM_FPS,
+    ScreenStream,
+)
+from labguard_server.api.websocket import send_remote_desktop_command
+
+router = APIRouter(prefix="/api/v1")
+logger = logging.getLogger("labguard_server.remote_desktop")
+REMOTE_DESKTOP_TTL = timedelta(minutes=60)
+
+
+class RemoteDesktopStart(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    authorized: Literal[True]
+    resolution: Literal["720p", "1080p"] = "720p"
+    quality: int = Field(default=40, ge=20, le=80, strict=True)
+
+
+class RemoteDesktopOffer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["offer"]
+    sdp: str = Field(min_length=1, max_length=64 * 1024)
+
+
+def _require_webrtc_runtime() -> None:
+    try:
+        importlib.import_module("aiortc")
+    except ImportError as exc:
+        logger.error("Remote Desktop requires the server aiortc dependency: %s", exc)
+        raise HTTPException(status_code=503, detail={
+            "code": "remote_desktop_dependency_unavailable",
+            "message": "Install server dependencies with `python -m pip install -e .` and restart the server.",
+        }) from exc
+
+
+async def stop_remote_desktop(
+    application,
+    device_id: UUID,
+    session_id: UUID,
+    reason: str,
+) -> None:
+    session = application.state.remote_desktop_sessions.get(device_id)
+    if session is None or session.id != session_id:
+        return
+    application.state.remote_desktop_sessions.pop(device_id, None)
+    await close_remote_desktop_connections(session)
+    if application.state.active_devices.get(device_id) is not None:
+        sent = await send_remote_desktop_command(application, device_id, {
+            "operation": "stop",
+            "session_id": str(session.id),
+        })
+        if not sent:
+            logger.warning(
+                "Could not deliver stop command for Remote Desktop session %s",
+                session.id,
+            )
+    await asyncio.to_thread(_audit_session_end, application, session, reason)
+
+
+def _audit_session_end(application, session: RemoteDesktopSession, reason: str) -> None:
+    with application.state.session_factory() as db:
+        audit(
+            db,
+            session.administrator_id,
+            "device.remote_desktop.stopped",
+            "device",
+            str(session.device_id),
+            {"session_id": str(session.id), "reason": reason},
+        )
+        db.commit()
+
+
+async def _expire_remote_desktop(application, session: RemoteDesktopSession) -> None:
+    await asyncio.sleep(REMOTE_DESKTOP_TTL.total_seconds())
+    try:
+        await stop_remote_desktop(
+            application,
+            session.device_id,
+            session.id,
+            "session_expired",
+        )
+    except Exception:
+        logger.exception("Could not stop expired Remote Desktop session %s", session.id)
+
+
+@router.post("/devices/{device_id}/remote-desktop", status_code=202)
+async def start_remote_desktop(
+    device_id: UUID,
+    request: Request,
+    settings: RemoteDesktopStart,
+    admin=Depends(require_role("LAB_ADMIN", csrf=True)),
+    db: Session = Depends(get_db),
+):
+    sessions = request.app.state.remote_desktop_sessions
+    device = db.get(Device, device_id)
+    if device is None or not device.enabled or device.enrollment_state != "APPROVED":
+        raise HTTPException(status_code=404, detail={
+            "code": "device_not_found",
+            "message": "Approved device not found.",
+        })
+    if request.app.state.active_devices.get(device_id) is None:
+        raise HTTPException(status_code=409, detail={
+            "code": "device_offline",
+            "message": "The device must be online to start Remote Desktop.",
+        })
+
+    _require_webrtc_runtime()
+    session_id = uuid4()
+    width, height = (1280, 720) if settings.resolution == "720p" else (1920, 1080)
+    media = ScreenStream(
+        id=session_id,
+        device_id=device_id,
+        administrator_id=admin.id,
+    )
+    session = RemoteDesktopSession(
+        id=session_id,
+        device_id=device_id,
+        administrator_id=admin.id,
+        media=media,
+        expires_at=now_utc() + REMOTE_DESKTOP_TTL,
+    )
+    async with request.app.state.remote_desktop_session_lock:
+        if device_id in sessions:
+            raise HTTPException(status_code=409, detail={
+                "code": "remote_desktop_active",
+                "message": "An interactive Remote Desktop session is already active for this device.",
+            })
+        if len(sessions) >= MAX_ACTIVE_SCREEN_STREAMS:
+            raise HTTPException(status_code=429, detail={
+                "code": "remote_desktop_capacity",
+                "message": "The server is at its interactive Remote Desktop capacity.",
+            })
+        sessions[device_id] = session
+    sent = await send_remote_desktop_command(request.app, device_id, {
+        "operation": "start",
+        "session_id": str(session.id),
+        "target_fps": SCREEN_STREAM_FPS,
+        "width": width,
+        "height": height,
+        "quality": settings.quality,
+    })
+    if not sent:
+        if sessions.get(device_id) is session:
+            sessions.pop(device_id, None)
+        raise HTTPException(status_code=409, detail={
+            "code": "device_offline",
+            "message": "The device disconnected before Remote Desktop could start.",
+        })
+    try:
+        audit(db, admin.id, "device.remote_desktop.started", "device", str(device_id), {
+            "session_id": str(session.id),
+            "resolution": settings.resolution,
+            "quality": settings.quality,
+            "authorized": True,
+            "authorization_source": "administrator_confirmation",
+            "recorded": False,
+        })
+        db.commit()
+    except Exception:
+        try:
+            await stop_remote_desktop(
+                request.app,
+                device_id,
+                session.id,
+                "start_audit_failed",
+            )
+        except Exception:
+            logger.exception(
+                "Could not clean up Remote Desktop after start audit failure",
+            )
+        raise
+    asyncio.create_task(_expire_remote_desktop(request.app, session))
+    return {
+        "session_id": str(session.id),
+        "expires_at": session.expires_at.isoformat(),
+        "resolution": settings.resolution,
+        "quality": settings.quality,
+        "recorded": False,
+    }
+
+
+@router.post("/devices/{device_id}/remote-desktop/{session_id}/offer")
+async def negotiate_remote_desktop_viewer(
+    device_id: UUID,
+    session_id: UUID,
+    offer: RemoteDesktopOffer,
+    request: Request,
+    admin=Depends(require_role("LAB_ADMIN", csrf=True)),
+):
+    session = request.app.state.remote_desktop_sessions.get(device_id)
+    if (
+        session is None
+        or session.id != session_id
+        or session.administrator_id != admin.id
+        or session.closed
+    ):
+        raise HTTPException(status_code=404, detail={
+            "code": "remote_desktop_not_found",
+            "message": "The interactive Remote Desktop session is no longer active.",
+        })
+    try:
+        peer_connection, answer = await accept_remote_desktop_viewer_offer(
+            session,
+            offer.sdp,
+            offer.type,
+        )
+    except asyncio.TimeoutError as exc:
+        await stop_remote_desktop(
+            request.app,
+            device_id,
+            session_id,
+            "source_timeout",
+        )
+        raise HTTPException(status_code=504, detail={
+            "code": "remote_desktop_timeout",
+            "message": "The device did not provide a WebRTC video track in time.",
+        }) from exc
+    except RuntimeError as exc:
+        logger.exception("Remote Desktop viewer negotiation failed")
+        raise HTTPException(status_code=409, detail={
+            "code": "remote_desktop_unavailable",
+            "message": "The interactive Remote Desktop session could not be established.",
+        }) from exc
+    except Exception as exc:
+        logger.exception("Remote Desktop viewer negotiation failed")
+        raise HTTPException(status_code=400, detail={
+            "code": "remote_desktop_offer_invalid",
+            "message": "The browser Remote Desktop offer could not be negotiated.",
+        }) from exc
+
+    @peer_connection.on("connectionstatechange")
+    async def on_connection_state_change():
+        if peer_connection.connectionState == "failed":
+            try:
+                await stop_remote_desktop(
+                    request.app,
+                    device_id,
+                    session_id,
+                    "viewer_connection_failed",
+                )
+            except Exception:
+                logger.exception("Could not stop a failed Remote Desktop session")
+
+    return answer
+
+
+@router.post(
+    "/devices/{device_id}/remote-desktop/{session_id}/stop",
+    status_code=204,
+)
+async def stop_remote_desktop_endpoint(
+    device_id: UUID,
+    session_id: UUID,
+    request: Request,
+    admin=Depends(require_role("LAB_ADMIN", csrf=True)),
+):
+    session = request.app.state.remote_desktop_sessions.get(device_id)
+    if session is None:
+        return
+    if session.id != session_id or session.administrator_id != admin.id:
+        raise HTTPException(status_code=404, detail={
+            "code": "remote_desktop_not_found",
+            "message": "The interactive Remote Desktop session is no longer active.",
+        })
+    await stop_remote_desktop(
+        request.app,
+        device_id,
+        session_id,
+        "administrator_stopped",
+    )

@@ -37,6 +37,7 @@ import { canManageLabs } from "../auth/api";
 import { useToast } from "../../components/Toast";
 import { DeviceSoftware } from "../software/DeviceSoftware";
 import { DeviceRdpAccess } from "./DeviceRdpAccess";
+import { DeviceRemoteDesktop } from "./DeviceRemoteDesktop";
 import { DeviceProcesses } from "./DeviceProcesses";
 import { DeviceDiagnostics } from "./DeviceDiagnostics";
 import { DeviceStorage } from "./DeviceStorage";
@@ -53,9 +54,9 @@ const tabs = [
   "Software",
   "Processes",
   "Network",
-  "Remote Access",
+  "Remote Desktop",
   "Peripheral activity",
-  "Monitor screen",
+  "Remote Screen",
   "Diagnostics",
 ];
 export function DeviceDetailPage() {
@@ -64,8 +65,10 @@ export function DeviceDetailPage() {
   const requestedTab = searchParams.get("tab");
   const initialTab = requestedTab === "Hardware"
     ? "Performance"
-    : requestedTab === "Screenshots"
-      ? "Monitor screen"
+    : requestedTab === "Screenshots" || requestedTab === "Monitor screen"
+      ? "Remote Screen"
+      : requestedTab === "Remote Access"
+        ? "Remote Desktop"
       : requestedTab;
   const [tab, setTab] = useState(
     tabs.includes(initialTab ?? "")
@@ -392,9 +395,12 @@ export function DeviceDetailPage() {
                   deviceId={id}
                 />
               </div>
-            ) : tab === "Remote Access" ? (
+            ) : tab === "Remote Desktop" ? (
               canManageLabs(admin?.role) ? (
-                <DeviceRdpAccess deviceId={id} />
+                <div className="grid gap-4">
+                  <DeviceRemoteDesktop deviceId={id} />
+                  <DeviceRdpAccess deviceId={id} />
+                </div>
               ) : (
                 <Panel>
                   <p className="p-4 text-[12px] text-[var(--color-muted)]">
@@ -419,7 +425,7 @@ export function DeviceDetailPage() {
               )
             ) : tab === "Peripheral activity" ? (
               <PeripheralActivity deviceId={id} isOnline={statuses.data?.connected === true} />
-            ) : tab === "Monitor screen" ? (
+            ) : tab === "Remote Screen" ? (
               <DeviceScreenshotPanel deviceId={id} />
             ) : tab === "Diagnostics" ? (
               canManageLabs(admin?.role) ? (

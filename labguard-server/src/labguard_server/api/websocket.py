@@ -51,6 +51,11 @@ from labguard_server.features.screenshots.streaming import (
     end_screen_stream,
     publish_screen_frame,
 )
+from labguard_server.features.remote_desktop.sessions import (
+    RemoteDesktopSession,
+    accept_remote_desktop_device_offer,
+    close_remote_desktop_connections,
+)
 from labguard_server.features.storage.downloads import (
     complete_storage_download,
     disconnect_storage_downloads,
@@ -155,6 +160,32 @@ def _persist_software_job_event(factory, device_id, sequence, event_type, payloa
 def _persist_rdp_result(factory, device_id, sequence, payload):
     with factory() as db:
         return record_rdp_access_result(db, device_id, sequence, payload)
+
+
+def _audit_remote_desktop_end(factory, session: RemoteDesktopSession, reason: str) -> None:
+    with factory() as db:
+        audit(
+            db,
+            session.administrator_id,
+            "device.remote_desktop.stopped",
+            "device",
+            str(session.device_id),
+            {"session_id": str(session.id), "reason": reason},
+        )
+        db.commit()
+
+
+async def _close_remote_desktop_for_disconnect(application, device_id, reason: str) -> None:
+    session = application.state.remote_desktop_sessions.pop(device_id, None)
+    if session is None:
+        return
+    await close_remote_desktop_connections(session)
+    await asyncio.to_thread(
+        _audit_remote_desktop_end,
+        application.state.session_factory,
+        session,
+        reason,
+    )
 
 
 def _persist_process_result(factory, device_id, sequence, payload):
@@ -505,6 +536,17 @@ async def send_screen_stream_command(application, device_id: UUID, payload: dict
         return False
 
 
+async def send_remote_desktop_command(application, device_id: UUID, payload: dict) -> bool:
+    websocket = application.state.active_devices.get(device_id)
+    if websocket is None:
+        return False
+    try:
+        await _send(websocket, device_id, "server.remote_desktop.command", payload)
+        return True
+    except (RuntimeError, WebSocketDisconnect):
+        return False
+
+
 async def send_terminal_command(application, device_id: UUID, payload: dict) -> bool:
     websocket = application.state.active_devices.get(device_id)
     if websocket is None:
@@ -546,6 +588,11 @@ async def agent_session(websocket: WebSocket):
     active = websocket.app.state.active_devices
     previous = active.get(device_id)
     if previous is not None:
+        await _close_remote_desktop_for_disconnect(
+            websocket.app,
+            device_id,
+            "agent_connection_replaced",
+        )
         old_stream = end_screen_stream(websocket.app, device_id)
         if old_stream is not None:
             await close_screen_stream_connections(old_stream)
@@ -644,7 +691,8 @@ async def agent_session(websocket: WebSocket):
                                   "client.storage.folder_download.chunk",
                                   "client.storage.folder_download.complete",
                                   "client.storage.folder_download.failed",
-                                  "client.screen_stream.offer"}:
+                                  "client.screen_stream.offer",
+                                  "client.remote_desktop.offer"}:
                 logging.getLogger("labguard_server.api.websocket").warning(
                     "Rejected unsupported device event type=%s device_id=%s",
                     event.type, device_id,
@@ -704,6 +752,67 @@ async def agent_session(websocket: WebSocket):
                         "event_id": str(event.event_id),
                         "accepted": False,
                         "reason": "screen_stream_negotiation_failed",
+                    })
+                    continue
+                await _send(websocket, device_id, "server.ack", {
+                    "event_id": str(event.event_id),
+                    "accepted": True,
+                    "answer": answer,
+                })
+                continue
+            if event.type == "client.remote_desktop.offer":
+                payload = event.payload
+                session_id = payload.get("session_id")
+                sdp = payload.get("sdp")
+                description_type = payload.get("type")
+                if (
+                    set(payload) != {"session_id", "sdp", "type"}
+                    or not isinstance(session_id, str)
+                    or not isinstance(sdp, str)
+                    or len(sdp) > 64 * 1024
+                    or description_type != "offer"
+                ):
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id),
+                        "accepted": False,
+                        "reason": "invalid_remote_desktop_offer",
+                    })
+                    continue
+                try:
+                    session_uuid = UUID(session_id)
+                except ValueError:
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id),
+                        "accepted": False,
+                        "reason": "invalid_remote_desktop_offer",
+                    })
+                    continue
+                session = websocket.app.state.remote_desktop_sessions.get(device_id)
+                if session is None or session.id != session_uuid:
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id),
+                        "accepted": False,
+                        "reason": "remote_desktop_not_active",
+                    })
+                    continue
+                try:
+                    await asyncio.to_thread(
+                        _record, device_id, event.sequence, event.type, websocket,
+                    )
+                    answer = await accept_remote_desktop_device_offer(
+                        session, sdp, description_type,
+                    )
+                except HTTPException:
+                    await websocket.close(code=4401, reason="device_not_authorized_or_replayed")
+                    return
+                except Exception:
+                    logging.getLogger("labguard_server.api.websocket").exception(
+                        "Remote Desktop WebRTC negotiation failed",
+                    )
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id),
+                        "accepted": False,
+                        "reason": "remote_desktop_negotiation_failed",
                     })
                     continue
                 await _send(websocket, device_id, "server.ack", {
@@ -1431,6 +1540,11 @@ async def agent_session(websocket: WebSocket):
         return
     finally:
         if active.get(device_id) is websocket:
+            await _close_remote_desktop_for_disconnect(
+                websocket.app,
+                device_id,
+                "device_disconnected",
+            )
             stream = end_screen_stream(websocket.app, device_id)
             if stream is not None:
                 await close_screen_stream_connections(stream)

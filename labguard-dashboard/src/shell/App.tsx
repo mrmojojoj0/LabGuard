@@ -85,7 +85,7 @@ const groups: { title: string; items: Nav[] }[] = [
       { label: "Network Monitoring", path: "/network", icon: Network },
       { label: "USB Monitoring", path: "/usb", icon: Usb },
       { label: "Lab Cameras", path: "/cameras", icon: Video },
-      { label: "Remote Access", path: "/remote-access", icon: Headphones },
+      { label: "Remote Desktop", path: "/remote-access", icon: Headphones },
       { label: "Screenshots", path: "/screenshots", icon: Camera },
       { label: "File uploads", path: "/files", icon: FileUp },
     ],

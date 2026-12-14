@@ -58,6 +58,51 @@ def test_agent_queues_valid_screen_stream_start_and_stop_commands():
     asyncio.run(exercise())
 
 
+def test_agent_queues_remote_desktop_commands_separately_from_view_only_screen():
+    device_id = "3efb15c6-0205-41bc-a1ce-6c0f26a1f297"
+    command = {
+        "operation": "start",
+        "session_id": "d4e0cae3-7d47-42f0-a350-c84a7c56d89a",
+        "target_fps": 24,
+        "width": 1280,
+        "height": 720,
+        "quality": 40,
+    }
+    messages = [json.dumps({
+        "protocol": "labguard.agent",
+        "schema_version": 1,
+        "device_id": device_id,
+        "type": "server.remote_desktop.command",
+        "payload": command,
+    })]
+
+    class FakeWebSocket:
+        async def recv(self):
+            if messages:
+                return messages.pop(0)
+            raise asyncio.CancelledError
+
+    async def exercise():
+        agent = object.__new__(AgentClient)
+        agent.identity = SimpleNamespace(device_id=device_id)
+        remote_queue = asyncio.Queue(maxsize=4)
+        screen_queue = asyncio.Queue(maxsize=4)
+
+        with pytest.raises(asyncio.CancelledError):
+            await agent._read_session_acks(
+                FakeWebSocket(),
+                {},
+                asyncio.Queue(),
+                screen_stream_requests=screen_queue,
+                remote_desktop_requests=remote_queue,
+            )
+
+        assert remote_queue.get_nowait() == command
+        assert screen_queue.empty()
+
+    asyncio.run(exercise())
+
+
 def test_stream_capture_helper_emits_a_bounded_jpeg_frame(monkeypatch):
     import io
     import sys
@@ -140,3 +185,26 @@ def test_stream_capture_helper_uses_selected_resolution_and_quality(monkeypatch)
     assert helper._stream_frames(1920, 1080, 65) == 0
     assert thumbnail_sizes[0] == (1920, 1080)
     assert jpeg_qualities[0] == 65
+
+
+def test_stream_capture_helper_accepts_interactive_input_mode(monkeypatch):
+    import sys
+
+    from labguard_client.features.screenshots import helper
+
+    calls = []
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["helper", "--stream", "1280", "720", "40", "--interactive"],
+    )
+    monkeypatch.setattr(
+        helper,
+        "_stream_frames",
+        lambda width, height, quality, interactive=False: calls.append(
+            (width, height, quality, interactive),
+        ) or 0,
+    )
+
+    assert helper.main() == 0
+    assert calls == [(1280, 720, 40, True)]

@@ -29,9 +29,9 @@ describe("device Remote Desktop handoff", () => {
     const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:rdp-test");
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     render(<QueryClientProvider client={client}><DeviceRdpAccess deviceId="device-1" /></QueryClientProvider>);
-    await user.click(screen.getByRole("button", { name: "Request RDP access" }));
+    await user.click(screen.getByRole("button", { name: "Prepare Windows RDP" }));
     expect((await screen.findByText(/Ready for/)).textContent).toContain("LAB-PC-01");
-    expect(screen.getByText(/Connect as/).textContent).toContain("LAB-PC-01\\student");
+    expect(screen.getByText(/Connect as/).textContent).toContain("student");
     await user.click(screen.getByRole("button", { name: "Download Windows RDP file" }));
     expect(mocks.requestRdp).toHaveBeenCalledWith("device-1");
     expect(mocks.rdpRequest).toHaveBeenCalledWith("device-1", "request-1");

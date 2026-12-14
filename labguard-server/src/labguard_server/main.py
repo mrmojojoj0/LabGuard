@@ -27,6 +27,10 @@ from labguard_server.features.cameras.monitoring import camera_evidence_retentio
 from labguard_server.features.files.uploads import file_upload_retention_monitor
 from labguard_server.features.terminal.api import router as terminal_router
 from labguard_server.features.screenshots.stream_api import router as screen_stream_router
+from labguard_server.features.remote_desktop.api import (
+    router as remote_desktop_router,
+    stop_remote_desktop,
+)
 from labguard_server.features.terminal.sessions import (
     shutdown_terminal_sessions,
     terminal_session_monitor,
@@ -86,6 +90,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         application.state.active_devices = {}
         application.state.active_device_send_locks = {}
         application.state.screen_streams = {}
+        application.state.remote_desktop_sessions = {}
+        application.state.remote_desktop_session_lock = asyncio.Lock()
         application.state.terminal_sessions = {}
         application.state.terminal_session_lock = asyncio.Lock()
         application.state.transient_gui_decisions = {}
@@ -114,6 +120,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
+            for device_id, session in list(
+                application.state.remote_desktop_sessions.items(),
+            ):
+                await stop_remote_desktop(
+                    application,
+                    device_id,
+                    session.id,
+                    "server_shutdown",
+                )
             await shutdown_terminal_sessions(application)
             monitor.cancel()
             transient_gui_monitor.cancel()
@@ -173,6 +188,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(websocket_router)
     application.include_router(terminal_router, prefix="/api/v1")
     application.include_router(screen_stream_router)
+    application.include_router(remote_desktop_router)
 
     @application.middleware("http")
     async def request_id_middleware(request: Request, call_next):

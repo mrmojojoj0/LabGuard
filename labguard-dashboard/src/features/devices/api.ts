@@ -81,6 +81,32 @@ export const devicesApi = {
       `/devices/${deviceId}/screen-stream/${encodeURIComponent(streamId)}/stop`,
       { method: "POST", body: "{}" },
     ),
+  startRemoteDesktop: (
+    deviceId: string,
+    settings: { authorized: true; resolution: "720p" | "1080p"; quality: number },
+  ) => api<{
+    session_id: string;
+    expires_at: string;
+    resolution: "720p" | "1080p";
+    quality: number;
+    recorded: false;
+  }>(`/devices/${deviceId}/remote-desktop`, {
+    method: "POST",
+    body: JSON.stringify(settings),
+  }),
+  negotiateRemoteDesktop: (
+    deviceId: string,
+    sessionId: string,
+    offer: { type: "offer"; sdp: string },
+  ) => api<{ type: "answer"; sdp: string }>(
+    `/devices/${deviceId}/remote-desktop/${encodeURIComponent(sessionId)}/offer`,
+    { method: "POST", body: JSON.stringify(offer) },
+  ),
+  stopRemoteDesktop: (deviceId: string, sessionId: string) =>
+    api<void>(
+      `/devices/${deviceId}/remote-desktop/${encodeURIComponent(sessionId)}/stop`,
+      { method: "POST", body: "{}" },
+    ),
   scanStorage: (deviceId: string) =>
     api<StorageOperationResponse>(`/devices/${deviceId}/storage/scans`, {
       method: "POST",

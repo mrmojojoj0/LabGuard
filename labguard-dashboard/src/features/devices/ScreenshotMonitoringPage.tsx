@@ -27,7 +27,7 @@ function screenshotError(code: string | null): string | null {
   return messages[code] ?? code.replaceAll("_", " ");
 }
 
-function waitForIceGathering(peer: RTCPeerConnection): Promise<void> {
+export function waitForIceGathering(peer: RTCPeerConnection): Promise<void> {
   if (peer.iceGatheringState === "complete") return Promise.resolve();
   return new Promise((resolve, reject) => {
     const cleanup = () => {
@@ -239,12 +239,12 @@ export function DeviceScreenshotPanel({ deviceId }: { deviceId: string }) {
     <Panel>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="m-0 flex items-center gap-2 text-[13px] font-bold"><Monitor size={15} /> Monitor screen</h2>
-          <p className="mb-0 mt-1 text-[12px] text-[var(--color-muted)]">Live-only H.264 WebRTC preview · target up to 24 FPS · no recording. It runs until you stop it or leave this page.</p>
+          <h2 className="m-0 flex items-center gap-2 text-[13px] font-bold"><Monitor size={15} /> Remote Screen <span className="rounded bg-[var(--color-surface-subtle)] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--color-muted)]">View-only</span></h2>
+          <p className="mb-0 mt-1 text-[12px] text-[var(--color-muted)]">View-only H.264 WebRTC preview · target up to 24 FPS · no mouse or keyboard control and no recording. It runs until you stop it or leave this page.</p>
         </div>
         {streamId
-          ? <Button disabled={stopStream.isPending} onClick={() => stopStream.mutate(streamId)}><Square size={13} /> {stopStream.isPending ? "Stopping…" : "Stop preview"}</Button>
-          : <Button disabled={startStream.isPending || request.isPending} onClick={() => startStream.mutate()}><Monitor size={14} /> {startStream.isPending ? "Starting…" : "Start live preview"}</Button>}
+          ? <Button className="border-sky-300 text-sky-800" disabled={stopStream.isPending} onClick={() => stopStream.mutate(streamId)}><Square size={13} /> {stopStream.isPending ? "Stopping…" : "Stop Remote Screen"}</Button>
+          : <Button className="border-sky-300 text-sky-800" disabled={startStream.isPending || request.isPending} onClick={() => startStream.mutate()}><Monitor size={14} /> {startStream.isPending ? "Starting…" : "Start Remote Screen"}</Button>}
       </div>
       <div className="mb-3 flex flex-wrap items-end gap-5">
         <label className="grid gap-1 text-[12px] font-medium">

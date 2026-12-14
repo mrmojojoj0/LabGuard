@@ -95,6 +95,8 @@ async def accept_device_offer(
     )
     from aiortc.contrib.media import MediaRelay
 
+    if "m=application " in sdp:
+        raise ValueError("screen_stream_input_not_supported")
     peer_connection = RTCPeerConnection(RTCConfiguration(iceServers=[]))
     stream.peer_connections.add(peer_connection)
     relay = MediaRelay()
@@ -159,6 +161,8 @@ async def accept_viewer_offer(
     from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
     from aiortc import RTCRtpSender
 
+    if "m=application " in sdp:
+        raise ValueError("screen_stream_input_not_supported")
     if stream.closed:
         raise RuntimeError("screen_stream_closed")
     if not stream.source_ready.is_set():

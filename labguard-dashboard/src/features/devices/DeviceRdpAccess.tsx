@@ -78,12 +78,13 @@ export function DeviceRdpAccess({ deviceId }: { deviceId: string }) {
     return () => window.clearInterval(timer);
   }, [request.data?.status]);
   const leaseActive = request.data?.status === "READY" && Date.parse(request.data.access_expires_at) > now;
-  const rdpUsername = shortWindowsUsername(request.data?.username);
+  const windowsUsername = request.data?.username?.trim() ?? "";
+  const displayUsername = shortWindowsUsername(windowsUsername);
 
   return <Panel>
-    <PanelTitle>Remote Desktop</PanelTitle>
+    <PanelTitle>Windows RDP alternative</PanelTitle>
     <p className="my-3 text-[12px] leading-relaxed text-[var(--color-muted)]">
-      Request a temporary 60-minute RDP window. Windows still requires an account and password for this PC. Access is limited to its local subnet on Domain/Private firewall profiles; LabGuard never handles Windows credentials.
+      Prefer the existing Windows Remote Desktop client? Request a temporary 60-minute RDP window as an alternative to interactive browser control. Windows still requires an account and password for this PC. Access is limited to its local subnet on Domain/Private firewall profiles; LabGuard never handles Windows credentials.
     </p>
     {request.isError && <QueryError error={request.error} />}
     {request.data?.status === "PENDING" && <div className="mb-3"><Loading label="Preparing Remote Desktop on the PC…" /></div>}
@@ -91,16 +92,16 @@ export function DeviceRdpAccess({ deviceId }: { deviceId: string }) {
     {request.data?.status === "EXPIRED" && <p className="mb-3 text-[12px] text-[var(--color-muted)]">The request expired before RDP became ready. Request access again.</p>}
     {leaseActive && request.data && <div className="mb-3 rounded-lg bg-[var(--color-surface-subtle)] p-3 text-[12px] text-[var(--color-foreground)]">
       <p>Ready for <strong>{request.data.hostname}</strong> until {new Date(request.data.access_expires_at).toLocaleTimeString()}.</p>
-      <p className="mt-1">{rdpUsername ? <>Connect as <strong>{rdpUsername}</strong>.</> : "No RDP account name was reported by this endpoint."}</p>
+      <p className="mt-1">{displayUsername ? <>Connect as <strong>{displayUsername}</strong>.</> : "No RDP account name was reported by this endpoint."}</p>
       <p className="mt-1 text-[var(--color-muted)]">The endpoint reports its active Windows account automatically. Windows will still prompt for its password.</p>
           <p className="mt-1 text-[var(--color-muted)]">Open it from this PC’s Downloads to launch Windows Remote Desktop. Your browser cannot launch desktop apps directly.</p>
     </div>}
     <div className="flex flex-wrap gap-2">
       <Button disabled={create.isPending || request.data?.status === "PENDING"} onClick={() => create.mutate()}>
-        {create.isPending ? "Requesting…" : "Request RDP access"}
+        {create.isPending ? "Requesting…" : "Prepare Windows RDP"}
       </Button>
       {leaseActive && request.data && <Button onClick={() => {
-        try { downloadRdp(request.data!.hostname, rdpUsername ?? ""); }
+        try { downloadRdp(request.data!.hostname, windowsUsername); }
         catch (error) { toast(error instanceof Error ? error.message : "Could not prepare the RDP file.", "error"); }
       }}>Download Windows RDP file</Button>}
     </div>

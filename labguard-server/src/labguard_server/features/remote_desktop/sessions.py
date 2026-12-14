@@ -1,0 +1,347 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import math
+import re
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from datetime import datetime
+from uuid import UUID
+
+from labguard_server.features.screenshots.streaming import (
+    ScreenStream,
+    close_screen_stream_connections,
+)
+
+logger = logging.getLogger("labguard_server.remote_desktop")
+INPUT_LABEL = "labguard-input"
+MAX_INPUT_MESSAGE_BYTES = 4096
+MAX_INPUT_MESSAGES_PER_SECOND = 240
+_BUTTONS = {"left", "middle", "right"}
+_KEY_CODE_RE = re.compile(
+    r"^(?:Key[A-Z]|Digit[0-9]|Numpad[0-9]|"
+    r"Numpad(?:Add|Subtract|Multiply|Divide|Decimal|Enter|Equal)|"
+    r"F(?:[1-9]|1[0-9]|2[0-4])|"
+    r"Arrow(?:Up|Down|Left|Right)|"
+    r"Enter|Escape|Backspace|Tab|Space|Delete|Insert|Home|End|"
+    r"PageUp|PageDown|ShiftLeft|ShiftRight|ControlLeft|ControlRight|"
+    r"AltLeft|AltRight|MetaLeft|MetaRight|CapsLock|NumLock|"
+    r"PrintScreen|ScrollLock|Pause|ContextMenu|"
+    r"BracketLeft|BracketRight|Backslash|IntlBackslash|Semicolon|Quote|Backquote|"
+    r"Comma|Period|Slash|Minus|Equal)$",
+)
+
+
+@dataclass
+class RemoteDesktopSession:
+    id: UUID
+    device_id: UUID
+    administrator_id: UUID
+    media: ScreenStream
+    expires_at: datetime
+    device_input_channel: object | None = None
+    viewer_input_channel: object | None = None
+    viewer_negotiating: bool = False
+    closed: bool = False
+    recent_input_at: deque[float] = field(default_factory=deque)
+
+
+def _is_number(value) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and (not isinstance(value, float) or math.isfinite(value))
+    )
+
+
+def validate_remote_input(payload) -> dict | None:
+    if not isinstance(payload, dict) or not isinstance(payload.get("event_id"), str):
+        return None
+    try:
+        UUID(payload["event_id"])
+    except ValueError:
+        return None
+    kind = payload.get("kind")
+    if kind == "pointer.move" and set(payload) == {"event_id", "kind", "x", "y"}:
+        if not (_is_number(payload["x"]) and _is_number(payload["y"])
+                and 0 <= payload["x"] <= 1 and 0 <= payload["y"] <= 1):
+            return None
+    elif kind == "pointer.button" and set(payload) == {
+        "event_id", "kind", "button", "pressed",
+    }:
+        if payload["button"] not in _BUTTONS or type(payload["pressed"]) is not bool:
+            return None
+    elif kind == "pointer.wheel" and set(payload) == {
+        "event_id", "kind", "delta_x", "delta_y",
+    }:
+        if any(type(payload[key]) is not int or abs(payload[key]) > 1200
+               for key in ("delta_x", "delta_y")):
+            return None
+    elif kind == "keyboard.key" and set(payload) == {
+        "event_id", "kind", "code", "pressed",
+    }:
+        if (not isinstance(payload["code"], str)
+                or not _KEY_CODE_RE.fullmatch(payload["code"])
+                or type(payload["pressed"]) is not bool):
+            return None
+    else:
+        return None
+    return payload
+
+
+def _valid_ack(payload) -> bool:
+    return (
+        isinstance(payload, dict)
+        and set(payload) in (
+            {"kind", "event_id", "accepted"},
+            {"kind", "event_id", "accepted", "code"},
+        )
+        and payload.get("kind") == "ack"
+        and isinstance(payload.get("event_id"), str)
+        and _is_uuid(payload["event_id"])
+        and type(payload.get("accepted")) is bool
+        and (
+            "code" not in payload
+            or isinstance(payload["code"], str) and len(payload["code"]) <= 64
+        )
+    )
+
+
+def _is_uuid(value: str) -> bool:
+    try:
+        UUID(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _decode_message(message) -> dict | None:
+    if isinstance(message, bytes):
+        if len(message) > MAX_INPUT_MESSAGE_BYTES:
+            return None
+        try:
+            message = message.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+    if not isinstance(message, str) or len(message.encode("utf-8")) > MAX_INPUT_MESSAGE_BYTES:
+        return None
+    try:
+        payload = json.loads(message)
+    except json.JSONDecodeError:
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _message_rate_allowed(session: RemoteDesktopSession) -> bool:
+    now = time.monotonic()
+    while session.recent_input_at and now - session.recent_input_at[0] >= 1:
+        session.recent_input_at.popleft()
+    if len(session.recent_input_at) >= MAX_INPUT_MESSAGES_PER_SECOND:
+        return False
+    session.recent_input_at.append(now)
+    return True
+
+
+def _send_ack(session: RemoteDesktopSession, event_id: str, accepted: bool,
+              code: str | None = None) -> None:
+    channel = session.viewer_input_channel
+    if channel is None or channel.readyState != "open":
+        return
+    payload = {"kind": "ack", "event_id": event_id, "accepted": accepted}
+    if code is not None:
+        payload["code"] = code[:64]
+    channel.send(json.dumps(payload, separators=(",", ":")))
+
+
+async def close_remote_desktop_connections(session: RemoteDesktopSession) -> None:
+    session.closed = True
+    for channel in (session.device_input_channel, session.viewer_input_channel):
+        if channel is not None and channel.readyState != "closed":
+            channel.close()
+    session.device_input_channel = None
+    session.viewer_input_channel = None
+    session.media.close()
+    await close_screen_stream_connections(session.media)
+
+
+async def accept_remote_desktop_device_offer(
+    session: RemoteDesktopSession,
+    sdp: str,
+    description_type: str,
+) -> dict[str, str]:
+    from aiortc import (
+        RTCConfiguration,
+        RTCPeerConnection,
+        RTCSessionDescription,
+        RTCRtpSender,
+    )
+    from aiortc.contrib.media import MediaRelay
+
+    if "m=application " not in sdp:
+        raise ValueError("remote_desktop_input_channel_required")
+    peer_connection = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+    session.media.peer_connections.add(peer_connection)
+    relay = MediaRelay()
+
+    @peer_connection.on("track")
+    async def on_track(track):
+        if track.kind == "video" and not session.closed:
+            session.media.source_track = relay.subscribe(track, buffered=False)
+            session.media.source_ready.set()
+
+    @peer_connection.on("datachannel")
+    def on_data_channel(channel):
+        if channel.label != INPUT_LABEL or session.closed:
+            channel.close()
+            return
+        session.device_input_channel = channel
+
+        @channel.on("message")
+        def on_device_message(message):
+            payload = _decode_message(message)
+            if not _valid_ack(payload):
+                logger.warning("Rejected malformed remote desktop input acknowledgement")
+                return
+            viewer = session.viewer_input_channel
+            if viewer is not None and viewer.readyState == "open":
+                viewer.send(json.dumps(payload, separators=(",", ":")))
+
+    try:
+        await peer_connection.setRemoteDescription(
+            RTCSessionDescription(sdp=sdp, type=description_type),
+        )
+        video_transceivers = [
+            transceiver for transceiver in peer_connection.getTransceivers()
+            if transceiver.kind == "video"
+        ]
+        h264_codecs = [
+            codec for codec in RTCRtpSender.getCapabilities("video").codecs
+            if codec.mimeType.lower() == "video/h264"
+        ]
+        if not video_transceivers or not h264_codecs:
+            raise ValueError("h264_video_track_required")
+        for transceiver in video_transceivers:
+            transceiver.setCodecPreferences(h264_codecs)
+        if not session.media.source_ready.is_set():
+            await asyncio.wait_for(session.media.source_ready.wait(), timeout=5)
+        if session.media.source_track is None:
+            raise ValueError("remote_desktop_source_track_missing")
+        answer = await peer_connection.createAnswer()
+        await peer_connection.setLocalDescription(answer)
+        if session.closed:
+            raise RuntimeError("remote_desktop_session_closed")
+        local_description = peer_connection.localDescription
+        if local_description is None:
+            raise RuntimeError("remote_desktop_answer_unavailable")
+        return {"type": local_description.type, "sdp": local_description.sdp}
+    except Exception:
+        session.media.peer_connections.discard(peer_connection)
+        session.media.source_track = None
+        session.media.source_ready.clear()
+        await peer_connection.close()
+        raise
+
+
+async def accept_remote_desktop_viewer_offer(
+    session: RemoteDesktopSession,
+    sdp: str,
+    description_type: str,
+) -> tuple[object, dict[str, str]]:
+    from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
+    from aiortc import RTCRtpSender
+
+    if session.closed:
+        raise RuntimeError("remote_desktop_session_closed")
+    if "m=application " not in sdp:
+        raise ValueError("remote_desktop_input_channel_required")
+    if session.viewer_input_channel is not None or session.viewer_negotiating:
+        raise RuntimeError("remote_desktop_viewer_already_connected")
+    session.viewer_negotiating = True
+    if not session.media.source_ready.is_set():
+        try:
+            await asyncio.wait_for(session.media.source_ready.wait(), timeout=20)
+        except BaseException:
+            session.viewer_negotiating = False
+            raise
+    if session.closed or session.media.source_track is None:
+        session.viewer_negotiating = False
+        raise RuntimeError("remote_desktop_source_unavailable")
+
+    try:
+        peer_connection = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+    except Exception:
+        session.viewer_negotiating = False
+        raise
+    session.media.peer_connections.add(peer_connection)
+    try:
+        @peer_connection.on("datachannel")
+        def on_data_channel(channel):
+            if channel.label != INPUT_LABEL or session.closed:
+                channel.close()
+                return
+            if session.viewer_input_channel is not None:
+                channel.close()
+                return
+            session.viewer_input_channel = channel
+            session.viewer_negotiating = False
+
+            @channel.on("message")
+            def on_viewer_message(message):
+                if session.closed:
+                    return
+                payload = _decode_message(message)
+                event = validate_remote_input(payload)
+                if event is None:
+                    logger.warning("Rejected invalid remote desktop input message")
+                    return
+                if not _message_rate_allowed(session):
+                    _send_ack(session, event["event_id"], False, "input_rate_limited")
+                    return
+                device = session.device_input_channel
+                if device is None or device.readyState != "open":
+                    _send_ack(session, event["event_id"], False, "device_input_unavailable")
+                    return
+                device.send(json.dumps(event, separators=(",", ":")))
+
+            @channel.on("close")
+            def on_viewer_channel_close():
+                if session.viewer_input_channel is channel:
+                    session.viewer_input_channel = None
+
+        await peer_connection.setRemoteDescription(
+            RTCSessionDescription(sdp=sdp, type=description_type),
+        )
+        video_transceivers = [
+            transceiver for transceiver in peer_connection.getTransceivers()
+            if transceiver.kind == "video"
+        ]
+        if not video_transceivers:
+            raise ValueError("remote_desktop_video_track_required")
+        h264_codecs = [
+            codec for codec in RTCRtpSender.getCapabilities("video").codecs
+            if codec.mimeType.lower() == "video/h264"
+        ]
+        if not h264_codecs:
+            raise RuntimeError("h264_encoder_unavailable")
+        for transceiver in video_transceivers:
+            transceiver.setCodecPreferences(h264_codecs)
+        peer_connection.addTrack(session.media.source_track)
+        answer = await peer_connection.createAnswer()
+        await peer_connection.setLocalDescription(answer)
+        if session.closed:
+            raise RuntimeError("remote_desktop_session_closed")
+        local_description = peer_connection.localDescription
+        if local_description is None:
+            raise RuntimeError("remote_desktop_answer_unavailable")
+        return peer_connection, {
+            "type": local_description.type,
+            "sdp": local_description.sdp,
+        }
+    except BaseException:
+        session.viewer_negotiating = False
+        session.media.peer_connections.discard(peer_connection)
+        await peer_connection.close()
+        raise

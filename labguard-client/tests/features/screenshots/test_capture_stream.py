@@ -25,3 +25,34 @@ def test_screen_stream_capture_rejects_oversized_frames():
 
     with pytest.raises(RuntimeError, match="screen_stream_frame_size_invalid"):
         capture.read_frame()
+
+
+def test_remote_desktop_capture_writes_only_validated_input_to_helper():
+    import json
+    from uuid import uuid4
+
+    class Writer:
+        def __init__(self):
+            self.content = bytearray()
+
+        def write(self, content):
+            self.content.extend(content)
+            return len(content)
+
+        def flush(self):
+            pass
+
+    writer = Writer()
+    capture = ScreenStreamCapture(None, None, input_writer=writer)
+    event = {
+        "event_id": str(uuid4()),
+        "kind": "pointer.button",
+        "button": "left",
+        "pressed": True,
+    }
+
+    capture.send_input_event(event)
+
+    assert json.loads(writer.content) == event
+    with pytest.raises(ValueError, match="remote_input_invalid"):
+        capture.send_input_event({**event, "button": "unknown"})
