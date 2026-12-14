@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import ctypes
+import errno
+import json
+import logging
 import os
 import subprocess
 import sys
 import tempfile
-import ctypes
-import json
-import logging
 import threading
 from pathlib import Path
 from uuid import UUID
@@ -67,6 +68,7 @@ class ScreenStreamCapture:
         self.input_writer = input_writer
         self.error_reader = error_reader
         self.stopped = False
+        self.input_lock = threading.Lock()
         self.error_thread = None
         if error_reader is not None:
             self.error_thread = threading.Thread(
@@ -112,23 +114,28 @@ class ScreenStreamCapture:
                 )
 
     def send_input_event(self, payload: dict) -> None:
-        if self.stopped or self.input_writer is None:
-            raise RuntimeError("remote_desktop_input_unavailable")
         event = validate_remote_input(payload)
         encoded = (json.dumps(event, separators=(",", ":")) + "\n").encode("utf-8")
-        try:
-            if self.win32_handles:
-                import win32file
-                result, written = win32file.WriteFile(self.input_writer, encoded)
-                if result != 0 or written != len(encoded):
-                    raise RuntimeError("remote_desktop_input_write_failed")
-            else:
-                written = self.input_writer.write(encoded)
-                if written != len(encoded):
-                    raise RuntimeError("remote_desktop_input_write_failed")
-                self.input_writer.flush()
-        except Exception as exc:
-            raise RuntimeError("remote_desktop_input_write_failed") from exc
+        with self.input_lock:
+            if self.stopped or self.input_writer is None:
+                raise RuntimeError("remote_desktop_input_unavailable")
+            try:
+                if self.win32_handles:
+                    import win32file
+                    result, written = win32file.WriteFile(self.input_writer, encoded)
+                    if result != 0 or written != len(encoded):
+                        raise RuntimeError("remote_desktop_input_write_failed")
+                else:
+                    written = self.input_writer.write(encoded)
+                    if written != len(encoded):
+                        raise RuntimeError("remote_desktop_input_write_failed")
+                    self.input_writer.flush()
+            except Exception as exc:
+                if (isinstance(exc, BrokenPipeError)
+                        or getattr(exc, "winerror", None) in {109, 232}
+                        or getattr(exc, "errno", None) == errno.EPIPE):
+                    raise RuntimeError("remote_desktop_input_pipe_closed") from exc
+                raise RuntimeError("remote_desktop_input_write_failed") from exc
 
     def _read_exact(self, size: int) -> bytes:
         content = bytearray()
@@ -154,23 +161,24 @@ class ScreenStreamCapture:
         return content
 
     def stop(self) -> None:
-        if self.stopped:
-            return
-        self.stopped = True
-        graceful = self.input_writer is not None
-        if graceful:
-            try:
-                command = b'{"kind":"stop"}\n'
-                if self.win32_handles:
-                    import win32file
-                    win32file.WriteFile(self.input_writer, command)
-                    self.input_writer.Close()
-                else:
-                    self.input_writer.write(command)
-                    self.input_writer.flush()
-                    self.input_writer.close()
-            except Exception:
-                logger.warning("Could not request graceful remote desktop shutdown")
+        with self.input_lock:
+            if self.stopped:
+                return
+            self.stopped = True
+            graceful = self.input_writer is not None
+            if graceful:
+                try:
+                    command = b'{"kind":"stop"}\n'
+                    if self.win32_handles:
+                        import win32file
+                        win32file.WriteFile(self.input_writer, command)
+                        self.input_writer.Close()
+                    else:
+                        self.input_writer.write(command)
+                        self.input_writer.flush()
+                        self.input_writer.close()
+                except Exception:
+                    logger.warning("Could not request graceful remote desktop shutdown")
         if self.win32_handles:
             import win32event
             import win32process

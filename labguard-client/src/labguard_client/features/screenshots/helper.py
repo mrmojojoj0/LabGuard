@@ -26,6 +26,7 @@ def _stream_frames(width: int, height: int, quality: int,
     pressed_keys: set[str] = set()
     pressed_buttons: set[str] = set()
     input_thread = None
+    stream_quality = quality
     try:
         try:
             from PIL import Image, ImageGrab
@@ -46,26 +47,18 @@ def _stream_frames(width: int, height: int, quality: int,
         while not stop_event.is_set():
             image = ImageGrab.grab(all_screens=True)
             image.thumbnail((width, height), Image.Resampling.LANCZOS)
-            output = io.BytesIO()
-            image.convert("RGB").save(output, "JPEG", quality=quality)
-            content = output.getvalue()
-            if len(content) > MAX_STREAM_FRAME_BYTES:
+            while True:
                 output = io.BytesIO()
-                image.convert("RGB").save(
-                    output,
-                    "JPEG",
-                    quality=max(10, quality - STREAM_FALLBACK_QUALITY_REDUCTION),
-                )
+                image.convert("RGB").save(output, "JPEG", quality=stream_quality)
                 content = output.getvalue()
-            if len(content) > MAX_STREAM_FRAME_BYTES:
-                image.thumbnail((960, 540), Image.Resampling.LANCZOS)
-                output = io.BytesIO()
-                image.convert("RGB").save(
-                    output,
-                    "JPEG",
-                    quality=max(10, quality - STREAM_FALLBACK_QUALITY_REDUCTION),
+                if len(content) <= MAX_STREAM_FRAME_BYTES:
+                    break
+                if stream_quality <= 10:
+                    return 14
+                stream_quality = max(
+                    10,
+                    stream_quality - STREAM_FALLBACK_QUALITY_REDUCTION,
                 )
-                content = output.getvalue()
             if len(content) > MAX_STREAM_FRAME_BYTES:
                 return 14
             sys.stdout.buffer.write(struct.pack(">I", len(content)))

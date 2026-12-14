@@ -56,3 +56,26 @@ def test_remote_desktop_capture_writes_only_validated_input_to_helper():
     assert json.loads(writer.content) == event
     with pytest.raises(ValueError, match="remote_input_invalid"):
         capture.send_input_event({**event, "button": "unknown"})
+
+
+def test_remote_desktop_capture_reports_when_the_helper_input_pipe_is_closed():
+    from uuid import uuid4
+
+    class ClosedWriter:
+        def write(self, _content):
+            raise BrokenPipeError
+
+    capture = ScreenStreamCapture(
+        None,
+        None,
+        input_writer=ClosedWriter(),
+    )
+    event = {
+        "event_id": str(uuid4()),
+        "kind": "pointer.move",
+        "x": 0.5,
+        "y": 0.5,
+    }
+
+    with pytest.raises(RuntimeError, match="remote_desktop_input_pipe_closed"):
+        capture.send_input_event(event)

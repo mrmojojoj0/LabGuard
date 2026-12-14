@@ -187,7 +187,7 @@ def test_stream_capture_helper_uses_selected_resolution_and_quality(monkeypatch)
     assert jpeg_qualities[0] == 65
 
 
-def test_stream_capture_reduces_jpeg_quality_before_downscaling(monkeypatch):
+def test_stream_capture_keeps_dimensions_stable_when_jpeg_size_exceeds_limit(monkeypatch):
     import io
     import sys
 
@@ -205,23 +205,31 @@ def test_stream_capture_reduces_jpeg_quality_before_downscaling(monkeypatch):
         return original_save(instance, fp, format=format, **params)
 
     class FakeBuffer:
+        def __init__(self):
+            self.flush_count = 0
+
         def write(self, content):
             return len(content)
 
         def flush(self):
-            raise BrokenPipeError
+            self.flush_count += 1
+            if self.flush_count == 2:
+                raise BrokenPipeError
 
     class FakeStdout:
-        buffer = FakeBuffer()
+        def __init__(self):
+            self.buffer = FakeBuffer()
 
+    stdout = FakeStdout()
     monkeypatch.setattr(helper, "MAX_STREAM_FRAME_BYTES", 1_200_000)
     monkeypatch.setattr(ImageGrab, "grab", lambda **_kwargs: image.copy())
     monkeypatch.setattr(Image.Image, "save", track_save)
-    monkeypatch.setattr(sys, "stdout", FakeStdout())
+    monkeypatch.setattr(sys, "stdout", stdout)
 
     assert helper._stream_frames(1920, 1080, 80) == 0
     assert saved_frames == [
         ((1920, 1080), 80),
+        ((1920, 1080), 70),
         ((1920, 1080), 70),
     ]
 
