@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   screenshotImage: vi.fn(),
   deleteScreenshot: vi.fn(),
   startScreenStream: vi.fn(),
-  screenStreamUrl: vi.fn(),
+  negotiateScreenStream: vi.fn(),
   stopScreenStream: vi.fn(),
 }));
 
@@ -21,7 +21,7 @@ vi.mock("./api", () => ({
     screenshotImage: mocks.screenshotImage,
     deleteScreenshot: mocks.deleteScreenshot,
     startScreenStream: mocks.startScreenStream,
-    screenStreamUrl: mocks.screenStreamUrl,
+    negotiateScreenStream: mocks.negotiateScreenStream,
     stopScreenStream: mocks.stopScreenStream,
   },
 }));
@@ -42,7 +42,38 @@ const capture = {
   sha256: null,
 };
 
+class MockPeerConnection {
+  iceGatheringState = "complete";
+  connectionState = "new";
+  localDescription: { type: string; sdp: string } | null = null;
+  ontrack: ((event: { streams: MediaStream[]; track: MediaStreamTrack }) => void) | null = null;
+  onconnectionstatechange: (() => void) | null = null;
+
+  addTransceiver() {
+    return { setCodecPreferences: vi.fn() };
+  }
+
+  async createOffer() {
+    return { type: "offer", sdp: "test-offer" };
+  }
+
+  async setLocalDescription(description: { type: string; sdp: string }) {
+    this.localDescription = description;
+  }
+
+  async setRemoteDescription() {}
+  addEventListener() {}
+  removeEventListener() {}
+  close() {
+    this.connectionState = "closed";
+  }
+}
+
 beforeEach(() => {
+  vi.stubGlobal("RTCPeerConnection", MockPeerConnection);
+  vi.stubGlobal("RTCRtpSender", {
+    getCapabilities: () => ({ codecs: [{ mimeType: "video/H264" }] }),
+  });
   mocks.screenshots.mockResolvedValue([]);
   mocks.requestScreenshot.mockResolvedValue(capture);
   mocks.screenshotImage.mockResolvedValue(new Blob(["image"]));
@@ -52,11 +83,12 @@ beforeEach(() => {
     target_fps: 24,
     recorded: false,
   });
-  mocks.screenStreamUrl.mockReturnValue("/api/v1/devices/device-1/screen-stream/stream-1");
+  mocks.negotiateScreenStream.mockResolvedValue({ type: "answer", sdp: "test-answer" });
   mocks.stopScreenStream.mockResolvedValue(undefined);
 });
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
@@ -72,17 +104,21 @@ describe("device live screen preview", () => {
     );
 
     await user.selectOptions(screen.getByLabelText("Resolution"), "1080p");
-    fireEvent.change(screen.getByRole("slider", { name: "JPEG quality" }), {
+    fireEvent.change(screen.getByRole("slider", { name: "Source image quality" }), {
       target: { value: "65" },
     });
     await user.click(screen.getByRole("button", { name: "Start live preview" }));
 
-    expect(await screen.findByRole("img", { name: "Live client screen preview" })).toBeTruthy();
+    expect(await screen.findByLabelText("Live client screen preview")).toBeTruthy();
     expect(mocks.startScreenStream).toHaveBeenCalledWith("device-1", {
       resolution: "1080p",
       quality: 65,
     });
-    expect(mocks.screenStreamUrl).toHaveBeenCalledWith("device-1", "stream-1");
+    await waitFor(() => expect(mocks.negotiateScreenStream).toHaveBeenCalledWith(
+      "device-1",
+      "stream-1",
+      { type: "offer", sdp: "test-offer" },
+    ));
 
     await user.click(screen.getByRole("button", { name: "Stop preview" }));
     expect(await screen.findByRole("button", { name: "Start live preview" })).toBeTruthy();

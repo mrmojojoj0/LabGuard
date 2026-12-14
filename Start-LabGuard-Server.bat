@@ -21,6 +21,13 @@ if not exist "%SERVER%\.venv\Scripts\python.exe" (
   pause
   exit /b 1
 )
+"%SERVER%\.venv\Scripts\python.exe" -c "import aiortc" >nul 2>nul
+if errorlevel 1 (
+  echo Server WebRTC dependency is missing. Update the server environment with:
+  echo "%SERVER%\.venv\Scripts\python.exe" -m pip install -e "%SERVER%"
+  pause
+  exit /b 1
+)
 pushd "%SERVER%" || (
   echo Could not open the server project directory.
   pause

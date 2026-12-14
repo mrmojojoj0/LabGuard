@@ -9,9 +9,8 @@ from pathlib import Path
 from uuid import UUID
 
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
-MAX_STREAM_IMAGE_BYTES = 512 * 1024
+MAX_STREAM_IMAGE_BYTES = 2040 * 1024
 SCREEN_STREAM_TARGET_FPS = 24
-SCREEN_STREAM_PACKET_HEADER = b"LGSC"
 
 
 def _python_executable() -> str:

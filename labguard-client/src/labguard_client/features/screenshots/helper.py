@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from uuid import UUID
 
-MAX_STREAM_FRAME_BYTES = 512 * 1024
+MAX_STREAM_FRAME_BYTES = 2040 * 1024
 STREAM_FPS = 24
 STREAM_FALLBACK_QUALITY_REDUCTION = 10
 

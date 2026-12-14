@@ -29,6 +29,8 @@ Copy-Item .env.example .env
 
 Edit .env with the PostgreSQL connection URL, a generated SESSION_SECRET, and SESSION_COOKIE_SECURE=false for local HTTP development only. In production, keep secure cookies enabled and terminate TLS in the trusted deployment layer. Do not commit .env.
 
+After updating server dependencies in an existing environment, run `python -m pip install -e .` from `labguard-server` and restart the server. The server launcher checks that the H.264 WebRTC dependency is importable before starting.
+
 Device liveness defaults to a 10-second application heartbeat, DELAYED after 30 seconds, and OFFLINE after 60 seconds. Adjust HEARTBEAT_INTERVAL_SECONDS, DEVICE_DELAYED_AFTER_SECONDS, and DEVICE_OFFLINE_AFTER_SECONDS together; startup validates their ordering. Device proof challenges and one-use WebSocket tickets default to 30 seconds each.
 System telemetry is collected every 10 seconds by default over the existing authenticated WSS session as a typed `client.telemetry` event. The latest values and up to 120 resource reports per device live in server memory only while the authenticated agent session is connected. They are cleared on disconnect or server restart and are not stored in the database. The dashboard shows system resource data only while the device is online. `TELEMETRY_STALE_AFTER_SECONDS` controls when the latest snapshot is marked stale (120 seconds by default); this does not affect the 120-report history. The final baseline omits the old telemetry, peripheral, and software inventory tables.
 

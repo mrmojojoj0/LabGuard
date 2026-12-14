@@ -27,6 +27,27 @@ function screenshotError(code: string | null): string | null {
   return messages[code] ?? code.replaceAll("_", " ");
 }
 
+function waitForIceGathering(peer: RTCPeerConnection): Promise<void> {
+  if (peer.iceGatheringState === "complete") return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      window.clearTimeout(timeout);
+      peer.removeEventListener("icegatheringstatechange", onStateChange);
+    };
+    const onStateChange = () => {
+      if (peer.iceGatheringState === "complete") {
+        cleanup();
+        resolve();
+      }
+    };
+    const timeout = window.setTimeout(() => {
+      cleanup();
+      reject(new Error("Timed out gathering WebRTC network candidates."));
+    }, 15_000);
+    peer.addEventListener("icegatheringstatechange", onStateChange);
+  });
+}
+
 function useImage(capture: ScreenshotCapture) {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
@@ -98,6 +119,7 @@ export function DeviceScreenshotPanel({ deviceId }: { deviceId: string }) {
   const [quality, setQuality] = useState(40);
   const streamIdRef = useRef<string | null>(null);
   const mountedRef = useRef(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const captures = useQuery({ queryKey: ["screenshots", deviceId], queryFn: () => devicesApi.screenshots(deviceId),
     refetchInterval: (query) => query.state.data?.some((item) => item.status === "PENDING") ? 1500 : 10_000,
     enabled: allowed });
@@ -137,10 +159,80 @@ export function DeviceScreenshotPanel({ deviceId }: { deviceId: string }) {
     },
     onError: (error: Error) => setStreamError(error.message),
   });
+  const stopLivePreview = stopStream.mutate;
   const request = useMutation({ mutationFn: () => devicesApi.requestScreenshot(deviceId),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["screenshots"] }) });
   const remove = useMutation({ mutationFn: devicesApi.deleteScreenshot,
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["screenshots"] }) });
+  useEffect(() => {
+    if (!streamId) {
+      if (videoRef.current) videoRef.current.srcObject = null;
+      return;
+    }
+    if (
+      typeof RTCPeerConnection === "undefined"
+      || typeof RTCRtpSender === "undefined"
+      || typeof RTCRtpSender.getCapabilities !== "function"
+    ) {
+      setStreamError("This browser does not support WebRTC screen preview.");
+      stopLivePreview(streamId);
+      return;
+    }
+    let disposed = false;
+    const peer = new RTCPeerConnection({ iceServers: [] });
+    const transceiver = peer.addTransceiver("video", { direction: "recvonly" });
+    const h264Codecs = RTCRtpSender.getCapabilities("video")?.codecs.filter(
+      (codec) => codec.mimeType.toLowerCase() === "video/h264",
+    ) ?? [];
+    if (!h264Codecs.length) {
+      setStreamError("This browser does not support H.264 WebRTC video.");
+      stopLivePreview(streamId);
+      return () => peer.close();
+    }
+    let stopping = false;
+    const stopAfterFailure = (message: string) => {
+      if (disposed || stopping) return;
+      stopping = true;
+      setStreamError(message);
+      stopLivePreview(streamId);
+    };
+    transceiver.setCodecPreferences(h264Codecs);
+    peer.ontrack = (event) => {
+      event.track.onended = () => {
+        stopAfterFailure("The device stopped sending its screen video.");
+      };
+      if (videoRef.current) {
+        videoRef.current.srcObject = event.streams[0] ?? new MediaStream([event.track]);
+      }
+    };
+    peer.onconnectionstatechange = () => {
+      if (peer.connectionState === "failed" && !disposed) {
+        stopAfterFailure("The WebRTC screen connection failed.");
+      }
+    };
+    const connect = async () => {
+      const offer = await peer.createOffer();
+      await peer.setLocalDescription(offer);
+      await waitForIceGathering(peer);
+      if (!peer.localDescription) throw new Error("The browser did not create a WebRTC offer.");
+      const answer = await devicesApi.negotiateScreenStream(deviceId, streamId, {
+        type: "offer",
+        sdp: peer.localDescription.sdp,
+      });
+      if (!disposed) await peer.setRemoteDescription(answer);
+    };
+    void connect().catch((error: unknown) => {
+      if (disposed) return;
+      stopAfterFailure(
+        error instanceof Error ? error.message : "Could not establish the WebRTC screen connection.",
+      );
+    });
+    return () => {
+      disposed = true;
+      peer.close();
+      if (videoRef.current) videoRef.current.srcObject = null;
+    };
+  }, [deviceId, stopLivePreview, streamId]);
   if (!allowed) return <Panel><p className="m-0 p-2 text-[12px] text-[var(--color-muted)]">Screenshot capture requires lab-admin access.</p></Panel>;
   const streamErrorMessage = streamError ?? startStream.error?.message;
   return <div className="grid gap-4">
@@ -148,7 +240,7 @@ export function DeviceScreenshotPanel({ deviceId }: { deviceId: string }) {
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="m-0 flex items-center gap-2 text-[13px] font-bold"><Monitor size={15} /> Monitor screen</h2>
-          <p className="mb-0 mt-1 text-[12px] text-[var(--color-muted)]">Live-only MJPEG preview · target up to 24 FPS · no recording. It runs until you stop it or leave this page.</p>
+          <p className="mb-0 mt-1 text-[12px] text-[var(--color-muted)]">Live-only H.264 WebRTC preview · target up to 24 FPS · no recording. It runs until you stop it or leave this page.</p>
         </div>
         {streamId
           ? <Button disabled={stopStream.isPending} onClick={() => stopStream.mutate(streamId)}><Square size={13} /> {stopStream.isPending ? "Stopping…" : "Stop preview"}</Button>
@@ -168,31 +260,30 @@ export function DeviceScreenshotPanel({ deviceId }: { deviceId: string }) {
           </select>
         </label>
         <label className="grid min-w-48 gap-1 text-[12px] font-medium">
-          <span className="flex items-center justify-between gap-3">JPEG quality <output>{quality}</output></span>
+          <span className="flex items-center justify-between gap-3">Source image quality <output>{quality}</output></span>
           <input
             type="range"
             min={20}
             max={80}
             step={5}
             value={quality}
-            aria-label="JPEG quality"
+            aria-label="Source image quality"
             disabled={Boolean(streamId) || startStream.isPending}
             onChange={(event) => setQuality(Number(event.target.value))}
           />
-          <span className="text-[11px] font-normal text-[var(--color-muted)]">Lower values use less bandwidth.</span>
+          <span className="text-[11px] font-normal text-[var(--color-muted)]">Controls source detail before H.264 encoding.</span>
         </label>
       </div>
-      <p className="mb-3 mt-0 text-[11px] text-[var(--color-muted)]">1080p and higher quality use more bandwidth. Frames over 512 KiB automatically fall back to 960×540.</p>
+      <p className="mb-3 mt-0 text-[11px] text-[var(--color-muted)]">WebRTC negotiates H.264 video directly between the device agent and server, then relays it to this browser. Network paths must allow WebRTC traffic.</p>
       <div className="aspect-video overflow-hidden rounded-lg border border-[var(--color-border)] bg-black">
         {streamId
-          ? <img
+          ? <video
+              ref={videoRef}
               className="h-full w-full object-contain"
-              src={devicesApi.screenStreamUrl(deviceId, streamId)}
-              alt="Live client screen preview"
-              onError={() => {
-                setStreamError("The live screen stream stopped or could not be loaded.");
-                stopStream.mutate(streamId);
-              }}
+              autoPlay
+              muted
+              playsInline
+              aria-label="Live client screen preview"
             />
           : <div className="grid h-full place-items-center px-4 text-center text-[12px] text-white/70"><div><Monitor className="mx-auto mb-2" size={28} /><p className="m-0">{startStream.isPending ? "Connecting to device…" : "Preview is stopped."}</p></div></div>}
       </div>

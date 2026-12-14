@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import importlib
 import logging
 from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from labguard_server.core.db import get_db
@@ -18,7 +19,9 @@ from labguard_server.features.screenshots.streaming import (
     MAX_ACTIVE_SCREEN_STREAMS,
     SCREEN_STREAM_FPS,
     ScreenStream,
+    accept_viewer_offer,
     audit_screen_stream_end,
+    close_screen_stream_connections,
     end_screen_stream,
 )
 from labguard_server.api.websocket import send_screen_stream_command
@@ -36,10 +39,29 @@ class ScreenStreamStart(BaseModel):
     quality: int = Field(default=40, ge=20, le=80, strict=True)
 
 
+class ScreenStreamOffer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["offer"]
+    sdp: str = Field(min_length=1, max_length=64 * 1024)
+
+
+def _require_webrtc_runtime() -> None:
+    try:
+        importlib.import_module("aiortc")
+    except ImportError as exc:
+        logger.error("Screen preview requires the server aiortc dependency: %s", exc)
+        raise HTTPException(status_code=503, detail={
+            "code": "screen_stream_dependency_unavailable",
+            "message": "Install server dependencies with `python -m pip install -e .` and restart the server.",
+        }) from exc
+
+
 async def _stop_stream(application, device_id: UUID, stream_id: UUID, reason: str) -> None:
     stream = end_screen_stream(application, device_id, stream_id)
     if stream is None:
         return
+    await close_screen_stream_connections(stream)
     if application.state.active_devices.get(device_id) is not None:
         sent = await send_screen_stream_command(
             application,
@@ -86,6 +108,7 @@ async def start_screen_stream(
     if request.app.state.active_devices.get(device_id) is None:
         raise HTTPException(status_code=409, detail={"code": "device_offline", "message": "The device must be online to preview its screen."})
 
+    _require_webrtc_runtime()
     stream = ScreenStream(id=uuid4(), device_id=device_id, administrator_id=admin.id)
     streams[device_id] = stream
     width, height = (1280, 720) if settings.resolution == "720p" else (1920, 1080)
@@ -126,6 +149,58 @@ async def start_screen_stream(
         "quality": settings.quality,
         "recorded": False,
     }
+
+
+@router.post("/devices/{device_id}/screen-stream/{stream_id}/offer")
+async def negotiate_screen_stream_viewer(
+    device_id: UUID,
+    stream_id: UUID,
+    offer: ScreenStreamOffer,
+    request: Request,
+    admin=Depends(require_role("LAB_ADMIN", csrf=True)),
+):
+    stream = request.app.state.screen_streams.get(device_id)
+    if stream is None or stream.id != stream_id or stream.administrator_id != admin.id:
+        raise HTTPException(status_code=404, detail={
+            "code": "screen_stream_not_found",
+            "message": "The screen preview is no longer active.",
+        })
+    try:
+        peer_connection, answer = await accept_viewer_offer(
+            stream, offer.sdp, offer.type,
+        )
+    except asyncio.TimeoutError as exc:
+        await _stop_stream(request.app, device_id, stream_id, "source_timeout")
+        raise HTTPException(status_code=504, detail={
+            "code": "screen_stream_timeout",
+            "message": "The device did not provide a WebRTC video track in time.",
+        }) from exc
+    except RuntimeError as exc:
+        logger.exception("Screen stream viewer negotiation failed")
+        raise HTTPException(status_code=409, detail={
+            "code": "screen_stream_unavailable",
+            "message": "The screen preview could not establish a WebRTC video track.",
+        }) from exc
+    except Exception as exc:
+        logger.exception("Screen stream viewer negotiation failed")
+        raise HTTPException(status_code=400, detail={
+            "code": "screen_stream_offer_invalid",
+            "message": "The browser WebRTC offer could not be negotiated.",
+        }) from exc
+
+    @peer_connection.on("connectionstatechange")
+    async def on_connection_state_change():
+        if peer_connection.connectionState == "connected" and not stream.closed:
+            stream.viewer_connected = True
+        elif peer_connection.connectionState == "failed":
+            try:
+                await _stop_stream(
+                    request.app, device_id, stream_id, "viewer_connection_failed",
+                )
+            except Exception:
+                logger.exception("Could not stop a failed screen stream viewer")
+
+    return answer
 
 
 @router.get("/devices/{device_id}/screen-stream/{stream_id}")

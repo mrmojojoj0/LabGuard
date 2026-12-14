@@ -45,7 +45,9 @@ from labguard_server.features.screenshots.service import receive_chunk, fail_cap
 from labguard_server.features.screenshots.streaming import (
     MAX_SCREEN_FRAME_BYTES,
     SCREEN_STREAM_HEADER_BYTES,
+    accept_device_offer,
     audit_screen_stream_end,
+    close_screen_stream_connections,
     end_screen_stream,
     publish_screen_frame,
 )
@@ -546,6 +548,7 @@ async def agent_session(websocket: WebSocket):
     if previous is not None:
         old_stream = end_screen_stream(websocket.app, device_id)
         if old_stream is not None:
+            await close_screen_stream_connections(old_stream)
             await asyncio.to_thread(
                 audit_screen_stream_end,
                 websocket.app,
@@ -640,13 +643,75 @@ async def agent_session(websocket: WebSocket):
                                   "client.storage.folder_download.started",
                                   "client.storage.folder_download.chunk",
                                   "client.storage.folder_download.complete",
-                                  "client.storage.folder_download.failed"}:
+                                  "client.storage.folder_download.failed",
+                                  "client.screen_stream.offer"}:
                 logging.getLogger("labguard_server.api.websocket").warning(
                     "Rejected unsupported device event type=%s device_id=%s",
                     event.type, device_id,
                 )
                 await websocket.close(code=4400, reason="unsupported_event")
                 return
+            if event.type == "client.screen_stream.offer":
+                payload = event.payload
+                stream_id = payload.get("stream_id")
+                sdp = payload.get("sdp")
+                description_type = payload.get("type")
+                if (
+                    set(payload) != {"stream_id", "sdp", "type"}
+                    or not isinstance(stream_id, str)
+                    or not isinstance(sdp, str)
+                    or len(sdp) > 64 * 1024
+                    or description_type != "offer"
+                ):
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id),
+                        "accepted": False,
+                        "reason": "invalid_screen_stream_offer",
+                    })
+                    continue
+                try:
+                    stream_uuid = UUID(stream_id)
+                except ValueError:
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id),
+                        "accepted": False,
+                        "reason": "invalid_screen_stream_offer",
+                    })
+                    continue
+                stream = websocket.app.state.screen_streams.get(device_id)
+                if stream is None or stream.id != stream_uuid:
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id),
+                        "accepted": False,
+                        "reason": "screen_stream_not_active",
+                    })
+                    continue
+                try:
+                    await asyncio.to_thread(
+                        _record, device_id, event.sequence, event.type, websocket,
+                    )
+                    answer = await accept_device_offer(
+                        stream, sdp, description_type,
+                    )
+                except HTTPException:
+                    await websocket.close(code=4401, reason="device_not_authorized_or_replayed")
+                    return
+                except Exception:
+                    logging.getLogger("labguard_server.api.websocket").exception(
+                        "Screen stream WebRTC negotiation failed",
+                    )
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id),
+                        "accepted": False,
+                        "reason": "screen_stream_negotiation_failed",
+                    })
+                    continue
+                await _send(websocket, device_id, "server.ack", {
+                    "event_id": str(event.event_id),
+                    "accepted": True,
+                    "answer": answer,
+                })
+                continue
             if event.type == "client.terminal.event":
                 try:
                     terminal_event = TerminalClientEvent.model_validate(event.payload)
@@ -1368,6 +1433,7 @@ async def agent_session(websocket: WebSocket):
         if active.get(device_id) is websocket:
             stream = end_screen_stream(websocket.app, device_id)
             if stream is not None:
+                await close_screen_stream_connections(stream)
                 await asyncio.to_thread(
                     audit_screen_stream_end,
                     websocket.app,

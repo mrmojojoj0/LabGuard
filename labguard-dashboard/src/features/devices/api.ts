@@ -71,8 +71,11 @@ export const devicesApi = {
       `/devices/${deviceId}/screen-stream`,
       { method: "POST", body: JSON.stringify(settings) },
     ),
-  screenStreamUrl: (deviceId: string, streamId: string) =>
-    `${apiBaseUrl}/api/v1/devices/${encodeURIComponent(deviceId)}/screen-stream/${encodeURIComponent(streamId)}`,
+  negotiateScreenStream: (deviceId: string, streamId: string, offer: { type: "offer"; sdp: string }) =>
+    api<{ type: "answer"; sdp: string }>(
+      `/devices/${deviceId}/screen-stream/${encodeURIComponent(streamId)}/offer`,
+      { method: "POST", body: JSON.stringify(offer) },
+    ),
   stopScreenStream: (deviceId: string, streamId: string) =>
     api<void>(
       `/devices/${deviceId}/screen-stream/${encodeURIComponent(streamId)}/stop`,

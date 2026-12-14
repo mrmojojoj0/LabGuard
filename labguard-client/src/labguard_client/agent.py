@@ -58,7 +58,6 @@ from labguard_client.features.remote_access.rdp import cleanup_expired_rdp_acces
 from labguard_client.features.processes.control import MAX_PROCESSES, list_processes, terminate_process
 from labguard_client.features.peripherals.collector import collect_peripherals
 from labguard_client.features.screenshots.capture import (
-    SCREEN_STREAM_PACKET_HEADER,
     capture_screenshot,
     start_screen_stream_capture,
 )
@@ -722,6 +721,8 @@ class AgentClient:
                         "client.storage.download.chunk",
                         "client.storage.folder_download.chunk",
                     }
+                    else 128 * 1024
+                    if event_type == "client.screen_stream.offer"
                     else 60 * 1024
                 )
                 if encoded_size > max_frame_size and event_type == "client.telemetry":
@@ -1064,6 +1065,7 @@ class AgentClient:
 
         async def run_screen_stream(payload: dict):
             capture = None
+            peer_connection = None
             capture_task = asyncio.create_task(
                 asyncio.to_thread(
                     start_screen_stream_capture,
@@ -1079,24 +1081,103 @@ class AgentClient:
                     capture = await capture_task
                     raise
                 stream_id = UUID(payload["stream_id"])
-                frame_number = 0
-                while not stop.is_set():
-                    read_task = asyncio.create_task(asyncio.to_thread(capture.read_frame))
-                    content = await read_task
-                    frame_number += 1
-                    packet = (
-                        SCREEN_STREAM_PACKET_HEADER
-                        + stream_id.bytes
-                        + frame_number.to_bytes(4, "big")
-                        + content
+                from aiortc import (
+                    RTCConfiguration,
+                    RTCPeerConnection,
+                    RTCSessionDescription,
+                    RTCRtpSender,
+                )
+                from labguard_client.features.screenshots.webrtc import (
+                    ScreenCaptureVideoTrack,
+                )
+
+                peer_connection = RTCPeerConnection(
+                    RTCConfiguration(iceServers=[]),
+                )
+                track = ScreenCaptureVideoTrack(
+                    capture,
+                    fps=payload["target_fps"],
+                )
+                sender = peer_connection.addTrack(track)
+                h264_codecs = [
+                    codec
+                    for codec in RTCRtpSender.getCapabilities("video").codecs
+                    if codec.mimeType.lower() == "video/h264"
+                ]
+                if not h264_codecs:
+                    raise RuntimeError("h264_encoder_unavailable")
+                for transceiver in peer_connection.getTransceivers():
+                    if transceiver.sender is sender:
+                        transceiver.setCodecPreferences(h264_codecs)
+
+                connected = asyncio.Event()
+                connection_failed = asyncio.Event()
+
+                @peer_connection.on("connectionstatechange")
+                async def on_connection_state_change():
+                    if peer_connection.connectionState == "connected":
+                        connected.set()
+                    elif peer_connection.connectionState == "failed":
+                        connection_failed.set()
+
+                offer = await peer_connection.createOffer()
+                await peer_connection.setLocalDescription(offer)
+                local_description = peer_connection.localDescription
+                if local_description is None:
+                    raise RuntimeError("screen_stream_offer_unavailable")
+                acknowledgement = await self._send_session_event(
+                    ws,
+                    "client.screen_stream.offer",
+                    {
+                        "stream_id": str(stream_id),
+                        "type": local_description.type,
+                        "sdp": local_description.sdp,
+                    },
+                    pending,
+                    send_lock,
+                    timeout=30,
+                )
+                answer = acknowledgement.get("answer")
+                if (
+                    not acknowledgement.get("accepted")
+                    or not isinstance(answer, dict)
+                    or answer.get("type") != "answer"
+                    or not isinstance(answer.get("sdp"), str)
+                ):
+                    raise RuntimeError(
+                        acknowledgement.get("reason", "screen_stream_signaling_rejected"),
                     )
-                    async with send_lock:
-                        await ws.send(packet)
+                await peer_connection.setRemoteDescription(
+                    RTCSessionDescription(
+                        sdp=answer["sdp"],
+                        type=answer["type"],
+                    ),
+                )
+                await asyncio.wait_for(connected.wait(), timeout=30)
+                stop_wait = asyncio.create_task(stop.wait())
+                failed_wait = asyncio.create_task(connection_failed.wait())
+                try:
+                    completed, _pending = await asyncio.wait(
+                        {stop_wait, failed_wait},
+                        return_when=asyncio.FIRST_COMPLETED,
+                    )
+                    if failed_wait in completed and not stop.is_set():
+                        raise RuntimeError("screen_stream_connection_failed")
+                finally:
+                    for task in (stop_wait, failed_wait):
+                        if not task.done():
+                            task.cancel()
+                    await asyncio.gather(stop_wait, failed_wait, return_exceptions=True)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
                 logger.warning("Live screen capture stopped (%s)", type(exc).__name__)
             finally:
+                if peer_connection is not None:
+                    try:
+                        await peer_connection.close()
+                    except Exception as exc:
+                        logger.warning("Live screen WebRTC cleanup failed (%s)", type(exc).__name__)
                 if capture is not None:
                     try:
                         await asyncio.to_thread(capture.stop)
