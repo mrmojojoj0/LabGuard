@@ -19,8 +19,17 @@ from labguard_client.features.remote_desktop.input import (
 )
 
 logger = logging.getLogger("labguard_client.remote_desktop")
-BROKER_TIMEOUT_SECONDS = 30
+BROKER_TIMEOUT_SECONDS = 300
 MAX_INPUT_LINE_BYTES = 48 * 1024
+
+
+def _python_executable() -> str:
+    candidate = (
+        Path(sys.prefix) / "Scripts" / "python.exe"
+        if os.name == "nt"
+        else Path(sys.executable)
+    )
+    return str(candidate if candidate.is_file() else Path(sys.executable))
 
 
 class _SocketInputWriter:
@@ -117,6 +126,7 @@ def _launch_broker_in_active_session(command: list[str]):
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         return process
 
@@ -150,9 +160,11 @@ def _launch_broker_in_active_session(command: list[str]):
         environment = win32profile.CreateEnvironmentBlock(primary_token, False)
         startup = win32process.STARTUPINFO()
         startup.dwFlags |= win32con.STARTF_USESHOWWINDOW
-        startup.wShowWindow = win32con.SW_SHOWNORMAL
+        startup.wShowWindow = win32con.SW_HIDE
         startup.lpDesktop = r"winsta0\default"
-        flags = getattr(win32con, "CREATE_UNICODE_ENVIRONMENT", 0)
+        flags = win32con.CREATE_NO_WINDOW | getattr(
+            win32con, "CREATE_UNICODE_ENVIRONMENT", 0,
+        )
         process_handle, thread_handle, process_id, _tid = (
             win32process.CreateProcessAsUser(
                 primary_token,
@@ -214,12 +226,13 @@ def start_elevated_input_bridge(cancel_event=None):
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 0)
     listener.bind(("127.0.0.1", 0))
-    listener.listen(1)
+    listener.listen(4)
     listener.settimeout(0.25)
     port = listener.getsockname()[1]
     secret = secrets.token_urlsafe(32)
+    python_executable = _python_executable()
     command = [
-        sys.executable,
+        python_executable,
         "-I",
         "-m",
         "labguard_client.features.screenshots.helper",
@@ -241,42 +254,55 @@ def start_elevated_input_bridge(cancel_event=None):
                 raise RuntimeError("remote_desktop_elevation_timeout")
             try:
                 connection, _address = listener.accept()
-                break
             except socket.timeout:
                 continue
-        connection.settimeout(5)
-        handshake_reader, payload = _read_handshake(connection)
-        if (
-            not isinstance(payload, dict)
-            or not isinstance(payload.get("secret"), str)
-            or not hmac.compare_digest(payload["secret"], secret)
-            or payload.get("type") not in {"hello", "failed"}
-        ):
-            raise RuntimeError("remote_desktop_elevation_authentication_failed")
-        if payload.get("type") == "failed":
-            code = payload.get("code")
-            if code == "uac_cancelled":
-                raise RuntimeError("remote_desktop_uac_cancelled")
-            if code == "elevation_timeout":
-                raise RuntimeError("remote_desktop_elevation_timeout")
-            if code == "elevation_required":
+            connection.settimeout(5)
+            handshake_reader, payload = _read_handshake(connection)
+            if (
+                not isinstance(payload, dict)
+                or not isinstance(payload.get("secret"), str)
+                or not hmac.compare_digest(payload["secret"], secret)
+            ):
+                raise RuntimeError("remote_desktop_elevation_authentication_failed")
+            message_type = payload.get("type")
+            if message_type == "status":
+                status = payload.get("status")
+                if status not in {
+                    "uac_launch_requested",
+                    "uac_approved_worker_launched",
+                }:
+                    raise RuntimeError("remote_desktop_elevation_handshake_invalid")
+                logger.info("Remote Desktop elevation status: %s", status)
+                connection.sendall(b'{"accepted":true}\n')
+                handshake_reader.close()
+                handshake_reader = None
+                connection.close()
+                connection = None
+                continue
+            if message_type == "failed":
+                code = payload.get("code")
+                if code == "uac_cancelled":
+                    raise RuntimeError("remote_desktop_uac_cancelled")
+                if code == "elevation_timeout":
+                    raise RuntimeError("remote_desktop_elevation_timeout")
+                if code == "elevation_required":
+                    raise RuntimeError("remote_desktop_elevation_required")
+                if isinstance(code, str) and code.startswith("elevation_failed_"):
+                    suffix = code[len("elevation_failed_"):][:32]
+                    raise RuntimeError(
+                        f"remote_desktop_elevation_failed_windows_{suffix}",
+                    )
+                raise RuntimeError("remote_desktop_elevation_failed")
+            if message_type != "hello" or payload.get("elevated") is not True:
                 raise RuntimeError("remote_desktop_elevation_required")
-            if isinstance(code, str) and code.startswith("elevation_failed_"):
-                suffix = code[len("elevation_failed_"):][:32]
-                raise RuntimeError(
-                    f"remote_desktop_elevation_failed_windows_{suffix}",
-                )
-            raise RuntimeError("remote_desktop_elevation_failed")
-        if payload.get("type") != "hello" or payload.get("elevated") is not True:
-            raise RuntimeError("remote_desktop_elevation_required")
-        connection.sendall(b'{"accepted":true}\n')
-        connection.settimeout(None)
-        handshake_reader.close()
-        handshake_reader = None
-        writer = _SocketInputWriter(connection)
-        connection = None
-        completed = True
-        return writer, process
+            connection.sendall(b'{"accepted":true}\n')
+            connection.settimeout(None)
+            handshake_reader.close()
+            handshake_reader = None
+            writer = _SocketInputWriter(connection)
+            connection = None
+            completed = True
+            return writer, process
     except socket.timeout as exc:
         raise RuntimeError("remote_desktop_elevation_timeout") from exc
     except OSError as exc:
@@ -344,14 +370,15 @@ def run_elevated_input_broker(port: int, secret: str) -> int:
         info.cbSize = ctypes.sizeof(info)
         info.fMask = 0x00000040
         info.lpVerb = "runas"
-        info.lpFile = sys.executable
+        info.lpFile = _python_executable()
         info.lpParameters = subprocess.list2cmdline(worker_args)
-        info.lpDirectory = str(Path(sys.executable).resolve().parent)
-        info.nShow = 1
+        info.lpDirectory = str(Path(info.lpFile).resolve().parent)
+        info.nShow = 0
 
         shell32 = ctypes.WinDLL("shell32", use_last_error=True)
         shell32.ShellExecuteExW.argtypes = [ctypes.POINTER(ShellExecuteInfo)]
         shell32.ShellExecuteExW.restype = wintypes.BOOL
+        _report_broker_status(port, secret, "uac_launch_requested")
         if not shell32.ShellExecuteExW(ctypes.byref(info)):
             error = ctypes.get_last_error()
             code = "uac_cancelled" if error == 1223 else f"elevation_failed_{error}"
@@ -362,6 +389,7 @@ def run_elevated_input_broker(port: int, secret: str) -> int:
             _report_broker_failure(port, secret, code)
             return 1
 
+        _report_broker_status(port, secret, "uac_approved_worker_launched")
         if not info.hProcess:
             _report_broker_failure(port, secret, "elevation_failed")
             return 1
@@ -397,6 +425,27 @@ def _report_broker_failure(port: int, secret: str, code: str) -> None:
             ).encode("utf-8"))
     except OSError:
         logger.warning("Could not report Remote Desktop UAC result")
+
+
+def _report_broker_status(port: int, secret: str, status: str) -> None:
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as connection:
+            connection.settimeout(5)
+            connection.sendall((
+                json.dumps({
+                    "type": "status",
+                    "secret": secret,
+                    "status": status,
+                }, separators=(",", ":")) + "\n"
+            ).encode("utf-8"))
+            reader = connection.makefile("rb", buffering=0)
+            try:
+                if reader.readline(128) != b'{"accepted":true}\n':
+                    raise RuntimeError("remote_desktop_elevation_status_rejected")
+            finally:
+                reader.close()
+    except (OSError, RuntimeError):
+        logger.warning("Could not report Remote Desktop elevation progress")
 
 
 def _is_elevated() -> bool:

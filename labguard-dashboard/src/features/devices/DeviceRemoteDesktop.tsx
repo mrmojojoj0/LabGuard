@@ -423,7 +423,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
       <span className="text-[12px] text-[var(--color-muted)]" role="status">
         {phase === "active" ? "Interactive control active"
           : phase === "connecting" ? "Connecting; controls activate when the data channel is ready"
-            : phase === "starting" ? "Approve Windows elevation on the PC"
+            : phase === "starting" ? "Approve Windows elevation on the PC (waiting up to 5 minutes)"
               : phase === "stopping" ? "Ending session"
                 : "Stopped"}
       </span>

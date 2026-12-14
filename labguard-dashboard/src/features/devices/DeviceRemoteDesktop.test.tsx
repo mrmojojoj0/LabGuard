@@ -166,7 +166,9 @@ describe("interactive Remote Desktop", () => {
 
     await user.click(screen.getByRole("button", { name: "Authorize and start control" }));
 
-    expect(screen.getByText("Approve Windows elevation on the PC")).toBeTruthy();
+    expect(screen.getByText(
+      "Approve Windows elevation on the PC (waiting up to 5 minutes)",
+    )).toBeTruthy();
     await act(async () => resolveStart?.({
       session_id: "session-1",
       expires_at: "2099-01-01T12:00:00Z",

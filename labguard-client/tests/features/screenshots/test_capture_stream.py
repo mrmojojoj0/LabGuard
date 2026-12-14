@@ -204,6 +204,32 @@ def test_remote_desktop_does_not_fall_back_to_standard_input_when_elevation_is_m
         })
 
 
+def test_elevation_worker_uses_venv_python_instead_of_pythonservice(monkeypatch, tmp_path):
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from labguard_client.features.remote_desktop import elevated_input
+
+    interpreter = tmp_path / "Scripts" / "python.exe"
+    expected_interpreter = Path(interpreter)
+    monkeypatch.setattr(elevated_input.os, "name", "nt")
+    monkeypatch.setattr(
+        elevated_input,
+        "sys",
+        SimpleNamespace(
+            prefix=str(tmp_path),
+            executable=str(tmp_path / "Scripts" / "pythonservice.exe"),
+        ),
+    )
+    monkeypatch.setattr(
+        Path,
+        "is_file",
+        lambda path: path == expected_interpreter,
+    )
+
+    assert elevated_input._python_executable() == str(expected_interpreter)
+
+
 def test_remote_desktop_capture_receives_cursor_and_opted_in_clipboard_updates():
     import base64
     from uuid import uuid4

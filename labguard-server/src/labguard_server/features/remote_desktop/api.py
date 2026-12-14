@@ -32,7 +32,7 @@ from labguard_server.api.websocket import send_remote_desktop_command
 router = APIRouter(prefix="/api/v1")
 logger = logging.getLogger("labguard_server.remote_desktop")
 REMOTE_DESKTOP_TTL = timedelta(minutes=60)
-REMOTE_DESKTOP_START_TIMEOUT_SECONDS = 35
+REMOTE_DESKTOP_START_TIMEOUT_SECONDS = 310
 REMOTE_DESKTOP_BOUNDARY = "labguard-remote-desktop-frame"
 REMOTE_DESKTOP_FIRST_FRAME_TIMEOUT_SECONDS = 20
 REMOTE_DESKTOP_FRAME_STALL_TIMEOUT_SECONDS = 10
