@@ -1413,8 +1413,8 @@ class AgentClient:
                 raise
             except Exception as exc:
                 logger.warning(
-                    "Interactive remote desktop stopped (%s)",
-                    type(exc).__name__,
+                    "Interactive remote desktop stopped (%s): %s",
+                    type(exc).__name__, str(exc)[:256],
                 )
             finally:
                 if peer_connection is not None:

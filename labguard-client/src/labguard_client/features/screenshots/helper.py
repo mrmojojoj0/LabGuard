@@ -50,6 +50,14 @@ def _stream_frames(width: int, height: int, quality: int,
             image.convert("RGB").save(output, "JPEG", quality=quality)
             content = output.getvalue()
             if len(content) > MAX_STREAM_FRAME_BYTES:
+                output = io.BytesIO()
+                image.convert("RGB").save(
+                    output,
+                    "JPEG",
+                    quality=max(10, quality - STREAM_FALLBACK_QUALITY_REDUCTION),
+                )
+                content = output.getvalue()
+            if len(content) > MAX_STREAM_FRAME_BYTES:
                 image.thumbnail((960, 540), Image.Resampling.LANCZOS)
                 output = io.BytesIO()
                 image.convert("RGB").save(

@@ -187,6 +187,45 @@ def test_stream_capture_helper_uses_selected_resolution_and_quality(monkeypatch)
     assert jpeg_qualities[0] == 65
 
 
+def test_stream_capture_reduces_jpeg_quality_before_downscaling(monkeypatch):
+    import io
+    import sys
+
+    from PIL import Image, ImageGrab
+
+    from labguard_client.features.screenshots import helper
+
+    image = Image.effect_noise((1920, 1080), 80).convert("RGB")
+    saved_frames = []
+    original_save = Image.Image.save
+
+    def track_save(instance, fp, format=None, **params):
+        if format == "JPEG":
+            saved_frames.append((instance.size, params["quality"]))
+        return original_save(instance, fp, format=format, **params)
+
+    class FakeBuffer:
+        def write(self, content):
+            return len(content)
+
+        def flush(self):
+            raise BrokenPipeError
+
+    class FakeStdout:
+        buffer = FakeBuffer()
+
+    monkeypatch.setattr(helper, "MAX_STREAM_FRAME_BYTES", 1_200_000)
+    monkeypatch.setattr(ImageGrab, "grab", lambda **_kwargs: image.copy())
+    monkeypatch.setattr(Image.Image, "save", track_save)
+    monkeypatch.setattr(sys, "stdout", FakeStdout())
+
+    assert helper._stream_frames(1920, 1080, 80) == 0
+    assert saved_frames == [
+        ((1920, 1080), 80),
+        ((1920, 1080), 70),
+    ]
+
+
 def test_stream_capture_helper_accepts_interactive_input_mode(monkeypatch):
     import sys
 

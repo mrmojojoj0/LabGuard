@@ -11,12 +11,21 @@ from tests.conftest import login
 
 
 class FakeAgentSocket:
-    def __init__(self, app):
+    def __init__(self, app, *, ready_on_start=True):
         self.app = app
         self.messages = []
+        self.ready_on_start = ready_on_start
 
     async def send_json(self, message):
         self.messages.append(message)
+        if (message["type"] == "server.remote_desktop.command"
+                and message["payload"]["operation"] == "start"
+                and self.ready_on_start):
+            session = self.app.state.remote_desktop_sessions[
+                UUID(message["device_id"])
+            ]
+            session.media.source_ready.set()
+            session.device_offer_ready.set()
 
 
 def _approved_device(client):
@@ -125,3 +134,26 @@ def test_remote_desktop_session_is_audited_and_stops_independently(client, monke
             AuditEvent.action == "device.remote_desktop.stopped",
         ))
         assert audit_row is not None
+
+
+def test_remote_desktop_start_times_out_and_cleans_up_if_endpoint_never_offers_video(
+    client,
+    monkeypatch,
+):
+    monkeypatch.setattr(remote_api, "_require_webrtc_runtime", lambda: None)
+    monkeypatch.setattr(remote_api, "REMOTE_DESKTOP_START_TIMEOUT_SECONDS", 0)
+    device_id_text, headers = _approved_device(client)
+    device_id = UUID(device_id_text)
+    socket = FakeAgentSocket(client.app, ready_on_start=False)
+    client.app.state.active_devices[device_id] = socket
+
+    started = client.post(
+        f"/api/v1/devices/{device_id}/remote-desktop",
+        headers=headers,
+        json={"authorized": True},
+    )
+
+    assert started.status_code == 504
+    assert started.json()["error"]["code"] == "remote_desktop_source_timeout"
+    assert device_id not in client.app.state.remote_desktop_sessions
+    assert socket.messages[-1]["payload"]["operation"] == "stop"

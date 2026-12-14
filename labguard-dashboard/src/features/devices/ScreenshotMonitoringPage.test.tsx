@@ -103,11 +103,14 @@ describe("device live screen preview", () => {
       </QueryClientProvider>,
     );
 
+    expect(
+      (screen.getByRole("slider", { name: "Source image quality" }) as HTMLInputElement).value,
+    ).toBe("70");
     await user.selectOptions(screen.getByLabelText("Resolution"), "1080p");
     fireEvent.change(screen.getByRole("slider", { name: "Source image quality" }), {
       target: { value: "65" },
     });
-    await user.click(screen.getByRole("button", { name: "Start live preview" }));
+    await user.click(screen.getByRole("button", { name: "Start Remote Screen" }));
 
     expect(await screen.findByLabelText("Live client screen preview")).toBeTruthy();
     expect(mocks.startScreenStream).toHaveBeenCalledWith("device-1", {
@@ -120,8 +123,8 @@ describe("device live screen preview", () => {
       { type: "offer", sdp: "test-offer" },
     ));
 
-    await user.click(screen.getByRole("button", { name: "Stop preview" }));
-    expect(await screen.findByRole("button", { name: "Start live preview" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Stop Remote Screen" }));
+    expect(await screen.findByRole("button", { name: "Start Remote Screen" })).toBeTruthy();
     await waitFor(() => expect(mocks.stopScreenStream).toHaveBeenCalledWith("device-1", "stream-1"));
   });
 });

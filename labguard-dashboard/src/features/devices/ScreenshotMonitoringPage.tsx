@@ -116,7 +116,7 @@ export function DeviceScreenshotPanel({ deviceId }: { deviceId: string }) {
   const [streamId, setStreamId] = useState<string | null>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [resolution, setResolution] = useState<"720p" | "1080p">("720p");
-  const [quality, setQuality] = useState(40);
+  const [quality, setQuality] = useState(70);
   const streamIdRef = useRef<string | null>(null);
   const mountedRef = useRef(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);

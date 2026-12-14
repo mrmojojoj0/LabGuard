@@ -46,6 +46,8 @@ class RemoteDesktopSession:
     viewer_input_channel: object | None = None
     viewer_negotiating: bool = False
     closed: bool = False
+    device_offer_ready: asyncio.Event = field(default_factory=asyncio.Event)
+    device_offer_error: str | None = None
     recent_input_at: deque[float] = field(default_factory=deque)
 
 
@@ -158,6 +160,9 @@ def _send_ack(session: RemoteDesktopSession, event_id: str, accepted: bool,
 
 async def close_remote_desktop_connections(session: RemoteDesktopSession) -> None:
     session.closed = True
+    if not session.device_offer_ready.is_set():
+        session.device_offer_error = "remote_desktop_session_closed"
+        session.device_offer_ready.set()
     for channel in (session.device_input_channel, session.viewer_input_channel):
         if channel is not None and channel.readyState != "closed":
             channel.close()
@@ -236,12 +241,15 @@ async def accept_remote_desktop_device_offer(
         local_description = peer_connection.localDescription
         if local_description is None:
             raise RuntimeError("remote_desktop_answer_unavailable")
+        session.device_offer_ready.set()
         return {"type": local_description.type, "sdp": local_description.sdp}
     except Exception:
         session.media.peer_connections.discard(peer_connection)
         session.media.source_track = None
         session.media.source_ready.clear()
         await peer_connection.close()
+        session.device_offer_error = "remote_desktop_device_offer_failed"
+        session.device_offer_ready.set()
         raise
 
 

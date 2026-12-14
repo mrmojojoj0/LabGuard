@@ -30,6 +30,7 @@ from labguard_server.api.websocket import send_remote_desktop_command
 router = APIRouter(prefix="/api/v1")
 logger = logging.getLogger("labguard_server.remote_desktop")
 REMOTE_DESKTOP_TTL = timedelta(minutes=60)
+REMOTE_DESKTOP_START_TIMEOUT_SECONDS = 35
 
 
 class RemoteDesktopStart(BaseModel):
@@ -194,6 +195,33 @@ async def start_remote_desktop(
                 "Could not clean up Remote Desktop after start audit failure",
             )
         raise
+    try:
+        await asyncio.wait_for(
+            session.device_offer_ready.wait(),
+            timeout=REMOTE_DESKTOP_START_TIMEOUT_SECONDS,
+        )
+    except asyncio.TimeoutError as exc:
+        await stop_remote_desktop(
+            request.app,
+            device_id,
+            session.id,
+            "device_offer_timeout",
+        )
+        raise HTTPException(status_code=504, detail={
+            "code": "remote_desktop_source_timeout",
+            "message": "The endpoint did not establish its video source in time. Check the endpoint agent logs and active Windows desktop session.",
+        }) from exc
+    if session.device_offer_error is not None or not session.media.source_ready.is_set():
+        await stop_remote_desktop(
+            request.app,
+            device_id,
+            session.id,
+            "device_offer_failed",
+        )
+        raise HTTPException(status_code=502, detail={
+            "code": "remote_desktop_source_unavailable",
+            "message": "The endpoint could not establish its video source. Check the endpoint agent logs and active Windows desktop session.",
+        })
     asyncio.create_task(_expire_remote_desktop(request.app, session))
     return {
         "session_id": str(session.id),
