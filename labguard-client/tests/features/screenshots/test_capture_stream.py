@@ -103,7 +103,7 @@ def test_remote_desktop_capture_writes_only_validated_input_to_helper():
             pass
 
     writer = Writer()
-    capture = ScreenStreamCapture(None, None, input_writer=writer)
+    capture = ScreenStreamCapture(None, None, elevated_input_writer=writer)
     event = {
         "event_id": str(uuid4()),
         "kind": "pointer.button",
@@ -128,7 +128,7 @@ def test_remote_desktop_capture_reports_when_the_helper_input_pipe_is_closed():
     capture = ScreenStreamCapture(
         None,
         None,
-        input_writer=ClosedWriter(),
+        elevated_input_writer=ClosedWriter(),
     )
     event = {
         "event_id": str(uuid4()),
@@ -139,6 +139,69 @@ def test_remote_desktop_capture_reports_when_the_helper_input_pipe_is_closed():
 
     with pytest.raises(RuntimeError, match="remote_desktop_input_pipe_closed"):
         capture.send_input_event(event)
+
+
+def test_remote_desktop_routes_pointer_and_keyboard_input_only_to_elevated_writer():
+    import json
+    from uuid import uuid4
+
+    class Writer:
+        def __init__(self):
+            self.messages = []
+
+        def write(self, content):
+            self.messages.append(json.loads(content))
+            return len(content)
+
+        def flush(self):
+            pass
+
+    standard_writer = Writer()
+    elevated_writer = Writer()
+    capture = ScreenStreamCapture(
+        None,
+        None,
+        input_writer=standard_writer,
+        elevated_input_writer=elevated_writer,
+    )
+    pointer_event = {
+        "event_id": str(uuid4()),
+        "kind": "pointer.move",
+        "x": 0.5,
+        "y": 0.5,
+    }
+    clipboard_event = {
+        "event_id": str(uuid4()),
+        "kind": "clipboard.enabled",
+        "enabled": True,
+    }
+
+    capture.send_input_event(pointer_event)
+    capture.send_input_event(clipboard_event)
+
+    assert elevated_writer.messages == [pointer_event]
+    assert standard_writer.messages == [clipboard_event]
+
+
+def test_remote_desktop_does_not_fall_back_to_standard_input_when_elevation_is_missing():
+    from uuid import uuid4
+
+    class Writer:
+        def write(self, content):
+            return len(content)
+
+        def flush(self):
+            pass
+
+    capture = ScreenStreamCapture(None, None, input_writer=Writer())
+
+    with pytest.raises(RuntimeError, match="remote_desktop_input_unavailable"):
+        capture.send_input_event({
+            "event_id": str(uuid4()),
+            "kind": "pointer.move",
+            "x": 0.5,
+            "y": 0.5,
+        })
 
 
 def test_remote_desktop_capture_receives_cursor_and_opted_in_clipboard_updates():
@@ -223,7 +286,10 @@ def test_desktop_state_monitor_reads_clipboard_only_when_opted_in(monkeypatch):
 
 
 def test_interactive_capture_transfers_parent_pipe_handles_to_capture(monkeypatch):
+    import threading
+
     from labguard_client.features.screenshots import capture as capture_module
+    from labguard_client.features.remote_desktop import elevated_input
 
     class Handle:
         def __init__(self):
@@ -304,6 +370,18 @@ def test_interactive_capture_transfers_parent_pipe_handles_to_capture(monkeypatc
     monkeypatch.setattr(capture_module.os, "name", "nt")
     monkeypatch.setattr(capture_module, "_python_executable", lambda: "python.exe")
     monkeypatch.setattr(capture_module, "_current_process_session_id", lambda: 0)
+    bridge_writer = object()
+    bridge_process = object()
+    bridge_cancel_event = threading.Event()
+    monkeypatch.setattr(
+        elevated_input,
+        "start_elevated_input_bridge",
+        lambda cancel_event: (
+            (bridge_writer, bridge_process)
+            if cancel_event is bridge_cancel_event
+            else pytest.fail("capture must pass its cancellation event to the broker")
+        ),
+    )
     monkeypatch.setattr(
         capture_module.ctypes,
         "windll",
@@ -314,12 +392,18 @@ def test_interactive_capture_transfers_parent_pipe_handles_to_capture(monkeypatc
     )
 
     result = capture_module.start_screen_stream_capture(
-        1280, 720, 40, interactive=True,
+        1280,
+        720,
+        40,
+        interactive=True,
+        cancel_event=bridge_cancel_event,
     )
     output_read, output_write, input_read, input_write, error_read, error_write = pipes.handles
 
     assert result.input_writer is input_write
     assert result.error_reader is error_read
+    assert result.elevated_input_writer is bridge_writer
+    assert result.elevated_process is bridge_process
     assert requested_sessions == [2]
     assert destroyed_environments == [environment]
     assert not input_write.closed

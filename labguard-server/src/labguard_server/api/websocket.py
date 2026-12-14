@@ -698,7 +698,8 @@ async def agent_session(websocket: WebSocket):
                                   "client.storage.folder_download.complete",
                                   "client.storage.folder_download.failed",
                                   "client.screen_stream.offer",
-                                  "client.remote_desktop.offer"}:
+                                  "client.remote_desktop.offer",
+                                  "client.remote_desktop.start.failed"}:
                 logging.getLogger("labguard_server.api.websocket").warning(
                     "Rejected unsupported device event type=%s device_id=%s",
                     event.type, device_id,
@@ -825,6 +826,85 @@ async def agent_session(websocket: WebSocket):
                     "event_id": str(event.event_id),
                     "accepted": True,
                     "answer": answer,
+                })
+                continue
+            if event.type == "client.remote_desktop.start.failed":
+                payload = event.payload
+                session_id = payload.get("session_id")
+                code = payload.get("code")
+                allowed_codes = {
+                    "remote_desktop_start_failed",
+                    "no_active_session",
+                    "windows_capture_dependencies_missing",
+                    "required_windows_privilege_missing",
+                    "desktop_access_denied",
+                    "windows_capture_setup_failed",
+                    "remote_desktop_uac_cancelled",
+                    "remote_desktop_elevation_timeout",
+                    "remote_desktop_interactive_user_unavailable",
+                    "remote_desktop_interactive_session_privilege_missing",
+                    "remote_desktop_elevation_dependencies_missing",
+                    "remote_desktop_elevation_broker_start_failed",
+                    "remote_desktop_elevation_failed",
+                    "remote_desktop_elevation_required",
+                    "remote_desktop_elevation_authentication_failed",
+                    "remote_desktop_elevation_handshake_invalid",
+                    "remote_desktop_elevation_broker_failed",
+                }
+                if (
+                    set(payload) != {"session_id", "code"}
+                    or not isinstance(session_id, str)
+                    or not isinstance(code, str)
+                    or code not in allowed_codes
+                ):
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id),
+                        "accepted": False,
+                        "reason": "invalid_remote_desktop_start_failure",
+                    })
+                    continue
+                try:
+                    session_uuid = UUID(session_id)
+                except ValueError:
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id),
+                        "accepted": False,
+                        "reason": "invalid_remote_desktop_start_failure",
+                    })
+                    continue
+                session = websocket.app.state.remote_desktop_sessions.get(device_id)
+                if session is None or session.id != session_uuid:
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id),
+                        "accepted": False,
+                        "reason": "remote_desktop_not_active",
+                    })
+                    continue
+                try:
+                    await asyncio.to_thread(
+                        _record, device_id, event.sequence, event.type, websocket,
+                    )
+                except HTTPException:
+                    await websocket.close(
+                        code=4401,
+                        reason="device_not_authorized_or_replayed",
+                    )
+                    return
+                except Exception:
+                    logging.getLogger("labguard_server.api.websocket").exception(
+                        "Could not record Remote Desktop startup failure",
+                    )
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id),
+                        "accepted": False,
+                        "reason": "remote_desktop_start_failure_record_failed",
+                    })
+                    continue
+                session.device_offer_error = code
+                session.device_offer_ready.set()
+                await _send(websocket, device_id, "server.ack", {
+                    "event_id": str(event.event_id),
+                    "accepted": True,
                 })
                 continue
             if event.type == "client.terminal.event":

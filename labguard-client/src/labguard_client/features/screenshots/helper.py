@@ -248,6 +248,26 @@ def _monitor_desktop_state(stop_event: threading.Event,
 
 
 def main() -> int:
+    if len(sys.argv) == 3 and sys.argv[1] == "--elevated-input-broker":
+        try:
+            port = int(sys.argv[2])
+        except ValueError:
+            return 2
+        from labguard_client.features.remote_desktop.elevated_input import (
+            run_elevated_input_broker,
+        )
+
+        return run_elevated_input_broker(port)
+    if len(sys.argv) == 3 and sys.argv[1] == "--elevated-input-worker":
+        try:
+            port = int(sys.argv[2])
+        except ValueError:
+            return 2
+        from labguard_client.features.remote_desktop.elevated_input import (
+            run_elevated_input_worker,
+        )
+
+        return run_elevated_input_worker(port)
     if len(sys.argv) >= 5 and sys.argv[1] == "--stream":
         try:
             width, height, quality = map(int, sys.argv[2:5])

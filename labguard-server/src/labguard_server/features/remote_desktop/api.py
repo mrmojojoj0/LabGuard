@@ -232,10 +232,96 @@ async def start_remote_desktop(
             "code": "remote_desktop_source_timeout",
             "message": "The endpoint did not establish its video source in time. Check the endpoint agent logs and active Windows desktop session.",
         }) from exc
-    if (
-        session.device_offer_error is not None
-        or settings.video_transport == "webrtc" and not session.media.source_ready.is_set()
-    ):
+    if session.device_offer_error is not None:
+        failure_messages = {
+            "remote_desktop_start_failed": (
+                502,
+                "The endpoint could not prepare its interactive Remote Desktop session.",
+            ),
+            "no_active_session": (
+                409,
+                "A user must be logged in at the PC to start Remote Desktop.",
+            ),
+            "windows_capture_dependencies_missing": (
+                503,
+                "The endpoint is missing Windows components required for capture.",
+            ),
+            "required_windows_privilege_missing": (
+                503,
+                "The endpoint service lacks the Windows privileges required to start Remote Desktop.",
+            ),
+            "desktop_access_denied": (
+                403,
+                "Windows denied access to the active desktop.",
+            ),
+            "windows_capture_setup_failed": (
+                503,
+                "The endpoint could not prepare its interactive desktop capture.",
+            ),
+            "remote_desktop_uac_cancelled": (
+                403,
+                "The PC user canceled the Windows elevation prompt. "
+                "Restart Remote Desktop and approve it on the PC.",
+            ),
+            "remote_desktop_elevation_timeout": (
+                504,
+                "Windows elevation approval was not completed in time.",
+            ),
+            "remote_desktop_interactive_user_unavailable": (
+                409,
+                "A user must be logged in at the PC to approve Remote Desktop elevation.",
+            ),
+            "remote_desktop_interactive_session_privilege_missing": (
+                503,
+                "The endpoint service cannot start the interactive elevation broker.",
+            ),
+            "remote_desktop_elevation_dependencies_missing": (
+                503,
+                "The endpoint is missing Windows components required for elevation.",
+            ),
+            "remote_desktop_elevation_broker_start_failed": (
+                503,
+                "The endpoint could not start the Windows elevation broker.",
+            ),
+            "remote_desktop_elevation_failed": (
+                403,
+                "The endpoint did not approve elevated Remote Desktop control.",
+            ),
+            "remote_desktop_elevation_required": (
+                403,
+                "The elevated Remote Desktop helper did not receive administrator approval.",
+            ),
+            "remote_desktop_elevation_authentication_failed": (
+                503,
+                "The endpoint elevation helper could not authenticate its local connection.",
+            ),
+            "remote_desktop_elevation_handshake_invalid": (
+                503,
+                "The endpoint elevation helper returned an invalid local handshake.",
+            ),
+            "remote_desktop_elevation_broker_failed": (
+                503,
+                "The endpoint elevation broker could not establish its local connection.",
+            ),
+        }
+        status_code, message = failure_messages.get(
+            session.device_offer_error,
+            (
+                502,
+                "The endpoint could not establish its interactive Remote Desktop source.",
+            ),
+        )
+        await stop_remote_desktop(
+            request.app,
+            device_id,
+            session.id,
+            "device_offer_failed",
+        )
+        raise HTTPException(status_code=status_code, detail={
+            "code": session.device_offer_error,
+            "message": message,
+        })
+    if settings.video_transport == "webrtc" and not session.media.source_ready.is_set():
         await stop_remote_desktop(
             request.app,
             device_id,

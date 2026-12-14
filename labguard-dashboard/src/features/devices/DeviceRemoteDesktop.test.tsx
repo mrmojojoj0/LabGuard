@@ -146,6 +146,35 @@ describe("interactive Remote Desktop", () => {
     })).toBeTruthy();
   });
 
+  it("asks the administrator to approve Windows elevation on the endpoint during startup", async () => {
+    let resolveStart: ((result: {
+      session_id: string;
+      expires_at: string;
+      video_transport: "webrtc" | "mjpeg";
+    }) => void) | undefined;
+    mocks.start.mockReturnValue(new Promise((resolve) => {
+      resolveStart = resolve;
+    }));
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <DeviceRemoteDesktop deviceId="device-1" />
+      </QueryClientProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Authorize and start control" }));
+
+    expect(screen.getByText("Approve Windows elevation on the PC")).toBeTruthy();
+    await act(async () => resolveStart?.({
+      session_id: "session-1",
+      expires_at: "2099-01-01T12:00:00Z",
+      video_transport: "webrtc",
+    }));
+    expect(await screen.findByRole("button", { name: "Stop Remote Desktop" })).toBeTruthy();
+  });
+
   it("requests session cleanup when the page is refreshed or left", async () => {
     const user = userEvent.setup();
     vi.spyOn(window, "confirm").mockReturnValue(true);

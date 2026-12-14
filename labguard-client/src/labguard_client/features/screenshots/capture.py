@@ -89,11 +89,14 @@ def _validate_image(content: bytes) -> None:
 
 class ScreenStreamCapture:
     def __init__(self, process, reader, *, win32_handles: bool = False,
-                 input_writer=None, error_reader=None):
+                 input_writer=None, error_reader=None,
+                 elevated_input_writer=None, elevated_process=None):
         self.process = process
         self.reader = reader
         self.win32_handles = win32_handles
         self.input_writer = input_writer
+        self.elevated_input_writer = elevated_input_writer
+        self.elevated_process = elevated_process
         self.error_reader = error_reader
         self.stopped = False
         self.input_lock = threading.Lock()
@@ -201,19 +204,30 @@ class ScreenStreamCapture:
         if len(encoded) > 48 * 1024:
             raise ValueError("remote_input_invalid")
         with self.input_lock:
-            if self.stopped or self.input_writer is None:
+            elevated_kinds = {
+                "pointer.move",
+                "pointer.button",
+                "pointer.wheel",
+                "keyboard.key",
+            }
+            writer = (
+                self.elevated_input_writer
+                if event["kind"] in elevated_kinds
+                else self.input_writer
+            )
+            if self.stopped or writer is None:
                 raise RuntimeError("remote_desktop_input_unavailable")
             try:
-                if self.win32_handles:
+                if self.win32_handles and writer is self.input_writer:
                     import win32file
-                    result, written = win32file.WriteFile(self.input_writer, encoded)
+                    result, written = win32file.WriteFile(writer, encoded)
                     if result != 0 or written != len(encoded):
                         raise RuntimeError("remote_desktop_input_write_failed")
                 else:
-                    written = self.input_writer.write(encoded)
+                    written = writer.write(encoded)
                     if written != len(encoded):
                         raise RuntimeError("remote_desktop_input_write_failed")
-                    self.input_writer.flush()
+                    writer.flush()
                 if event["kind"] == "clipboard.enabled":
                     with self.state_lock:
                         self._clipboard_enabled = event["enabled"]
@@ -274,20 +288,29 @@ class ScreenStreamCapture:
             if self.stopped:
                 return
             self.stopped = True
-            graceful = self.input_writer is not None
-            if graceful:
+            writers = (
+                (self.input_writer, self.win32_handles),
+                (self.elevated_input_writer, False),
+            )
+            graceful = any(writer is not None for writer, _native in writers)
+            for writer, native in writers:
+                if writer is None:
+                    continue
                 try:
                     command = b'{"kind":"stop"}\n'
-                    if self.win32_handles:
+                    if native:
                         import win32file
-                        win32file.WriteFile(self.input_writer, command)
-                        self.input_writer.Close()
+                        win32file.WriteFile(writer, command)
+                        writer.Close()
                     else:
-                        self.input_writer.write(command)
-                        self.input_writer.flush()
-                        self.input_writer.close()
-                except Exception:
-                    logger.warning("Could not request graceful remote desktop shutdown")
+                        writer.write(command)
+                        writer.flush()
+                        writer.close()
+                except Exception as exc:
+                    logger.warning(
+                        "Could not request graceful remote desktop shutdown (%s)",
+                        type(exc).__name__,
+                    )
         if self.win32_handles:
             import win32event
             import win32process
@@ -314,6 +337,7 @@ class ScreenStreamCapture:
                 self.process.Close()
                 if self.error_reader is not None:
                     self.error_reader.Close()
+            self._stop_elevated_process()
             return
         try:
             # Closing the pipe lets a helper blocked in stdout.write exit cleanly.
@@ -339,11 +363,39 @@ class ScreenStreamCapture:
             self.error_reader.close()
         if self.error_thread is not None:
             self.error_thread.join(timeout=1)
+        self._stop_elevated_process()
+
+    def _stop_elevated_process(self) -> None:
+        process = self.elevated_process
+        if process is None:
+            return
+        self.elevated_process = None
+        try:
+            if process.poll() is None:
+                try:
+                    process.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=3)
+        except Exception as exc:
+            logger.warning(
+                "Could not stop the elevated Remote Desktop input helper (%s)",
+                type(exc).__name__,
+            )
+        finally:
+            close = getattr(process, "close", None)
+            if close is not None:
+                close()
 
 
 def start_screen_stream_capture(width: int, height: int, quality: int,
                                 *, interactive: bool = False,
-                                max_frame_bytes: int = MAX_STREAM_IMAGE_BYTES) -> ScreenStreamCapture:
+                                max_frame_bytes: int = MAX_STREAM_IMAGE_BYTES,
+                                cancel_event=None) -> ScreenStreamCapture:
     if os.name != "nt":
         raise RuntimeError("unsupported_platform")
     if (width, height) not in {(1280, 720), (1920, 1080)}:
@@ -392,12 +444,13 @@ def start_screen_stream_capture(width: int, height: int, quality: int,
         if process.stdout is None:
             process.terminate()
             raise RuntimeError("screen_stream_output_unavailable")
-        return ScreenStreamCapture(
+        capture = ScreenStreamCapture(
             process,
             process.stdout,
             input_writer=process.stdin if interactive else None,
             error_reader=process.stderr if interactive else None,
         )
+        return _attach_elevated_input_bridge(capture, cancel_event) if interactive else capture
 
     get_console_session = ctypes.windll.kernel32.WTSGetActiveConsoleSessionId
     get_console_session.restype = ctypes.c_ulong
@@ -469,7 +522,7 @@ def start_screen_stream_capture(width: int, height: int, quality: int,
         input_write_pipe = None
         parent_error_reader = error_read_pipe
         error_read_pipe = None
-        return ScreenStreamCapture(
+        capture = ScreenStreamCapture(
             process_handle,
             read_pipe,
             win32_handles=True,
@@ -495,6 +548,22 @@ def start_screen_stream_capture(width: int, height: int, quality: int,
                 pass
         if process_handle is None and read_pipe is not None:
             read_pipe.Close()
+    return _attach_elevated_input_bridge(capture, cancel_event) if interactive else capture
+
+
+def _attach_elevated_input_bridge(capture, cancel_event):
+    from labguard_client.features.remote_desktop.elevated_input import (
+        start_elevated_input_bridge,
+    )
+
+    try:
+        writer, process = start_elevated_input_bridge(cancel_event)
+    except Exception:
+        capture.stop()
+        raise
+    capture.elevated_input_writer = writer
+    capture.elevated_process = process
+    return capture
 
 
 def _helper_error(exit_code: int) -> str:

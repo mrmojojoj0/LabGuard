@@ -21,19 +21,24 @@ from tests.conftest import login
 
 
 class FakeAgentSocket:
-    def __init__(self, app, *, ready_on_start=True):
+    def __init__(self, app, *, ready_on_start=True, start_error=None):
         self.app = app
         self.messages = []
         self.ready_on_start = ready_on_start
+        self.start_error = start_error
 
     async def send_json(self, message):
         self.messages.append(message)
-        if (message["type"] == "server.remote_desktop.command"
-                and message["payload"]["operation"] == "start"
-                and self.ready_on_start):
-            session = self.app.state.remote_desktop_sessions[
-                UUID(message["device_id"])
-            ]
+        if (message["type"] != "server.remote_desktop.command"
+                or message["payload"]["operation"] != "start"):
+            return
+        session = self.app.state.remote_desktop_sessions[
+            UUID(message["device_id"])
+        ]
+        if self.start_error is not None:
+            session.device_offer_error = self.start_error
+            session.device_offer_ready.set()
+        elif self.ready_on_start:
             session.media.source_ready.set()
             session.device_offer_ready.set()
 
@@ -254,6 +259,29 @@ def test_remote_desktop_start_times_out_and_cleans_up_if_endpoint_never_offers_v
 
     assert started.status_code == 504
     assert started.json()["error"]["code"] == "remote_desktop_source_timeout"
+    assert device_id not in client.app.state.remote_desktop_sessions
+    assert socket.messages[-1]["payload"]["operation"] == "stop"
+
+
+def test_remote_desktop_start_returns_endpoint_uac_cancellation_immediately(client, monkeypatch):
+    monkeypatch.setattr(remote_api, "_require_webrtc_runtime", lambda: None)
+    device_id_text, headers = _approved_device(client)
+    device_id = UUID(device_id_text)
+    socket = FakeAgentSocket(
+        client.app,
+        start_error="remote_desktop_uac_cancelled",
+    )
+    client.app.state.active_devices[device_id] = socket
+
+    started = client.post(
+        f"/api/v1/devices/{device_id}/remote-desktop",
+        headers=headers,
+        json={"authorized": True},
+    )
+
+    assert started.status_code == 403
+    assert started.json()["error"]["code"] == "remote_desktop_uac_cancelled"
+    assert "canceled the Windows elevation prompt" in started.json()["error"]["message"]
     assert device_id not in client.app.state.remote_desktop_sessions
     assert socket.messages[-1]["payload"]["operation"] == "stop"
 

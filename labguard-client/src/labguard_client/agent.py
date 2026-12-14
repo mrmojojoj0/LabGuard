@@ -1307,10 +1307,12 @@ class AgentClient:
                     await asyncio.gather(active_task, return_exceptions=True)
 
         async def run_remote_desktop(payload: dict):
+            session_id = UUID(payload["session_id"])
             capture = None
             peer_connection = None
             desktop_state_task = None
             mjpeg_task = None
+            capture_start_cancelled = threading.Event()
             capture_task = asyncio.create_task(
                 asyncio.to_thread(
                     start_screen_stream_capture,
@@ -1318,15 +1320,72 @@ class AgentClient:
                     payload["height"],
                     payload["quality"],
                     interactive=True,
+                    cancel_event=capture_start_cancelled,
                 ),
             )
             try:
                 try:
                     capture = await asyncio.shield(capture_task)
                 except asyncio.CancelledError:
-                    capture = await capture_task
+                    capture_start_cancelled.set()
+                    try:
+                        capture = await capture_task
+                    except Exception as capture_error:
+                        logging.getLogger("labguard_client.remote_desktop").info(
+                            "Remote Desktop startup canceled during endpoint approval (%s)",
+                            type(capture_error).__name__,
+                        )
                     raise
-                session_id = UUID(payload["session_id"])
+                except Exception as capture_error:
+                    failure_code = str(capture_error)
+                    reportable_failure_codes = {
+                        "no_active_session",
+                        "windows_capture_dependencies_missing",
+                        "required_windows_privilege_missing",
+                        "desktop_access_denied",
+                        "windows_capture_setup_failed",
+                        "remote_desktop_uac_cancelled",
+                        "remote_desktop_elevation_timeout",
+                        "remote_desktop_interactive_user_unavailable",
+                        "remote_desktop_interactive_session_privilege_missing",
+                        "remote_desktop_elevation_dependencies_missing",
+                        "remote_desktop_elevation_broker_start_failed",
+                        "remote_desktop_elevation_failed",
+                        "remote_desktop_elevation_required",
+                        "remote_desktop_elevation_authentication_failed",
+                        "remote_desktop_elevation_handshake_invalid",
+                        "remote_desktop_elevation_broker_failed",
+                    }
+                    if failure_code not in reportable_failure_codes:
+                        failure_code = "remote_desktop_start_failed"
+                    try:
+                        acknowledgement = await self._send_session_event(
+                            ws,
+                            "client.remote_desktop.start.failed",
+                            {
+                                "session_id": str(session_id),
+                                "code": failure_code,
+                            },
+                            pending,
+                            send_lock,
+                            timeout=10,
+                        )
+                        if not acknowledgement.get("accepted"):
+                            logging.getLogger(
+                                "labguard_client.remote_desktop",
+                            ).warning(
+                                "Server rejected Remote Desktop startup failure "
+                                "report (%s)",
+                                acknowledgement.get("reason", "unknown"),
+                            )
+                    except Exception as report_error:
+                        logging.getLogger(
+                            "labguard_client.remote_desktop",
+                        ).warning(
+                            "Could not report Remote Desktop startup failure (%s)",
+                            type(report_error).__name__,
+                        )
+                    raise
                 video_transport = payload.get("video_transport", "webrtc")
                 if video_transport not in {"webrtc", "mjpeg"}:
                     raise ValueError("remote_desktop_video_transport_invalid")

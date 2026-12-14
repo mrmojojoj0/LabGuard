@@ -18,6 +18,8 @@ from labguard_server.core.config import Settings
 from labguard_server.main import create_app
 from labguard_server.core.models import (Device, DeviceStatus, DeviceStatusEvent, DeviceTelemetryLatest,
                                     DeviceWfpEvent, TelemetrySample)
+from labguard_server.features.remote_desktop.sessions import RemoteDesktopSession
+from labguard_server.features.screenshots.streaming import ScreenStream
 from tests.conftest import login
 
 
@@ -106,6 +108,36 @@ def test_two_real_client_instances_heartbeat_disconnect_and_reconnect(client, mo
                 DeviceWfpEvent.device_id == UUID(identity_one.device_id))).one()
             assert event.event_record_id == 901 and event.remote_ip == "8.8.8.8"
             assert event.process_id == 1234
+        remote_session_id = uuid4()
+        administrator_id = uuid4()
+        remote_session = RemoteDesktopSession(
+            id=remote_session_id,
+            device_id=UUID(identity_one.device_id),
+            administrator_id=administrator_id,
+            media=ScreenStream(
+                remote_session_id,
+                UUID(identity_one.device_id),
+                administrator_id,
+            ),
+            expires_at=datetime.now(UTC) + timedelta(minutes=1),
+        )
+        server_app.state.remote_desktop_sessions[
+            UUID(identity_one.device_id)
+        ] = remote_session
+        startup_failure = agent_one._envelope(
+            "client.remote_desktop.start.failed",
+            {
+                "session_id": str(remote_session_id),
+                "code": "remote_desktop_uac_cancelled",
+            },
+        )
+        await ws_one.send(json.dumps(startup_failure, separators=(",", ":")))
+        startup_failure_ack = json.loads(await asyncio.wait_for(ws_one.recv(), 2))
+        assert startup_failure_ack["type"] == "server.ack"
+        assert startup_failure_ack["payload"]["accepted"] is True
+        assert remote_session.device_offer_error == "remote_desktop_uac_cancelled"
+        assert remote_session.device_offer_ready.is_set()
+        server_app.state.remote_desktop_sessions.pop(UUID(identity_one.device_id))
         await agent_one.heartbeat(ws_one)
         await agent_two.heartbeat(ws_two)
         await ws_two.close()
