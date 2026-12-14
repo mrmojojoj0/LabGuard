@@ -388,5 +388,20 @@ describe("interactive Remote Desktop", () => {
     }));
 
     expect(remoteDesktop.style.cursor).toBe("text");
+
+    const cursorImage = btoa("\x89PNG\r\n\x1a\nimage");
+    act(() => FakePeerConnection.latest?.channel.onmessage?.({
+      data: JSON.stringify({
+        kind: "cursor",
+        cursor: "default",
+        image_base64: cursorImage,
+        hotspot_x: 2,
+        hotspot_y: 3,
+      }),
+    }));
+
+    expect(remoteDesktop.style.cursor).toBe(
+      `url("data:image/png;base64,${cursorImage}") 2 3, default`,
+    );
   });
 });

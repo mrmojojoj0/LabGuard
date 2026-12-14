@@ -11,6 +11,7 @@ from labguard_server.features.remote_desktop import api as remote_api
 from labguard_server.features.remote_desktop.api import RemoteDesktopStart
 from labguard_server.features.remote_desktop.sessions import (
     RemoteDesktopSession,
+    _cursor_update_rate_allowed,
     _valid_clipboard_update,
     _valid_cursor_update,
     publish_remote_desktop_frame,
@@ -107,6 +108,41 @@ def test_remote_desktop_relay_validates_cursor_and_bounded_clipboard_messages():
 
     assert _valid_cursor_update({"kind": "cursor", "cursor": "text"})
     assert not _valid_cursor_update({"kind": "cursor", "cursor": ["pointer"]})
+    cursor_image = base64.b64encode(b"\x89PNG\r\n\x1a\nimage").decode()
+    assert _valid_cursor_update({
+        "kind": "cursor",
+        "cursor": "default",
+        "image_base64": cursor_image,
+        "hotspot_x": 2,
+        "hotspot_y": 3,
+    })
+    assert not _valid_cursor_update({
+        "kind": "cursor",
+        "cursor": "default",
+        "image_base64": cursor_image,
+        "hotspot_x": -1,
+        "hotspot_y": 3,
+    })
+    assert not _valid_cursor_update({
+        "kind": "cursor",
+        "cursor": "default",
+        "image_base64": "not-base64",
+        "hotspot_x": 2,
+        "hotspot_y": 3,
+    })
+    cursor_session = RemoteDesktopSession(
+        id=UUID("24eb386a-6c2f-40f3-aa66-38e6621e8282"),
+        device_id=UUID("560c8190-14c4-48b6-9fb5-7246ecf99294"),
+        administrator_id=UUID("975ff126-0421-424b-bfde-1e47ae3ce488"),
+        media=ScreenStream(
+            UUID("24eb386a-6c2f-40f3-aa66-38e6621e8282"),
+            UUID("560c8190-14c4-48b6-9fb5-7246ecf99294"),
+            UUID("975ff126-0421-424b-bfde-1e47ae3ce488"),
+        ),
+        expires_at=datetime.now(timezone.utc),
+    )
+    assert all(_cursor_update_rate_allowed(cursor_session) for _ in range(12))
+    assert not _cursor_update_rate_allowed(cursor_session)
     assert _valid_clipboard_update(clipboard_message)
     assert not _valid_clipboard_update({
         **clipboard_message,

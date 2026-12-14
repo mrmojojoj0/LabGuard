@@ -176,7 +176,7 @@ def _monitor_desktop_state(stop_event: threading.Event,
                            clipboard_enabled: threading.Event) -> None:
     from labguard_client.features.remote_desktop.input import (
         MAX_CLIPBOARD_BYTES,
-        get_windows_cursor_type,
+        get_windows_cursor_state,
     )
 
     previous_cursor = None
@@ -189,10 +189,14 @@ def _monitor_desktop_state(stop_event: threading.Event,
     was_clipboard_enabled = False
     while not stop_event.wait(0.1):
         try:
-            cursor = get_windows_cursor_type()
-            if cursor != previous_cursor:
-                print(f"LG_CURSOR:{cursor}", file=sys.stderr, flush=True)
-                previous_cursor = cursor
+            cursor_state = get_windows_cursor_state()
+            if cursor_state != previous_cursor:
+                print(
+                    "LG_CURSOR:" + json.dumps(cursor_state, separators=(",", ":")),
+                    file=sys.stderr,
+                    flush=True,
+                )
+                previous_cursor = cursor_state
         except Exception as exc:
             error = type(exc).__name__
             now = time.monotonic()

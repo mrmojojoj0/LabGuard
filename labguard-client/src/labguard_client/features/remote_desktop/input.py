@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import binascii
 import ctypes
+import io
 import math
 import os
 import re
@@ -14,6 +15,9 @@ from uuid import UUID
 _BUTTONS = {"left", "middle", "right"}
 MAX_CLIPBOARD_BYTES = 32 * 1024
 MAX_CLIPBOARD_BASE64_LENGTH = 4 * ((MAX_CLIPBOARD_BYTES + 2) // 3)
+MAX_CURSOR_IMAGE_BYTES = 24 * 1024
+MAX_CURSOR_IMAGE_BASE64_LENGTH = 4 * ((MAX_CURSOR_IMAGE_BYTES + 2) // 3)
+MAX_CURSOR_IMAGE_DIMENSION = 256
 CURSOR_STYLES = {
     "default", "text", "wait", "crosshair", "n-resize", "nesw-resize",
     "ew-resize", "nwse-resize", "move", "not-allowed", "pointer",
@@ -284,17 +288,75 @@ def _system_cursor_handles() -> dict[int, str]:
     return handles
 
 
-def get_windows_cursor_type() -> str:
+@lru_cache(maxsize=32)
+def _cursor_image_state(cursor_handle: int) -> dict[str, int | str] | None:
+    import win32gui
+    import win32ui
+    from PIL import Image
+
+    mask_bitmap = None
+    color_bitmap = None
+    try:
+        _, hotspot_x, hotspot_y, mask_bitmap, color_bitmap = (
+            win32gui.GetIconInfo(cursor_handle)
+        )
+        if not color_bitmap:
+            return None
+        bitmap = win32ui.CreateBitmapFromHandle(color_bitmap)
+        bitmap_info = bitmap.GetInfo()
+        width = bitmap_info["bmWidth"]
+        height = bitmap_info["bmHeight"]
+        if (
+            bitmap_info["bmBitsPixel"] != 32
+            or not 1 <= width <= MAX_CURSOR_IMAGE_DIMENSION
+            or not 1 <= height <= MAX_CURSOR_IMAGE_DIMENSION
+            or not 0 <= hotspot_x < width
+            or not 0 <= hotspot_y < height
+        ):
+            return None
+        pixels = bitmap.GetBitmapBits(True)
+        if len(pixels) != width * height * 4:
+            return None
+        image = Image.frombytes("RGBA", (width, height), pixels, "raw", "BGRA")
+        if image.getchannel("A").getbbox() is None:
+            return None
+        encoded_image = io.BytesIO()
+        image.save(encoded_image, format="PNG", optimize=True)
+        image_bytes = encoded_image.getvalue()
+        if len(image_bytes) > MAX_CURSOR_IMAGE_BYTES:
+            return None
+        return {
+            "image_base64": base64.b64encode(image_bytes).decode("ascii"),
+            "hotspot_x": hotspot_x,
+            "hotspot_y": hotspot_y,
+        }
+    finally:
+        if mask_bitmap:
+            win32gui.DeleteObject(mask_bitmap)
+        if color_bitmap:
+            win32gui.DeleteObject(color_bitmap)
+
+
+def get_windows_cursor_state() -> dict[str, int | str]:
     if os.name != "nt":
-        return "default"
+        return {"cursor": "default"}
     user32 = ctypes.windll.user32
     user32.GetCursorInfo.argtypes = [ctypes.POINTER(_CursorInfo)]
     user32.GetCursorInfo.restype = wintypes.BOOL
     info = _CursorInfo()
     info.cbSize = ctypes.sizeof(info)
     if not user32.GetCursorInfo(ctypes.byref(info)):
-        return "default"
-    return _system_cursor_handles().get(int(info.hCursor or 0), "default")
+        return {"cursor": "default"}
+    cursor_handle = int(info.hCursor or 0)
+    cursor_type = _system_cursor_handles().get(cursor_handle)
+    if cursor_type is not None:
+        return {"cursor": cursor_type}
+    image_state = _cursor_image_state(cursor_handle) if cursor_handle else None
+    return {"cursor": "default", **(image_state or {})}
+
+
+def get_windows_cursor_type() -> str:
+    return str(get_windows_cursor_state()["cursor"])
 
 
 def release_remote_input(pressed_keys: set[str], pressed_buttons: set[str]) -> None:

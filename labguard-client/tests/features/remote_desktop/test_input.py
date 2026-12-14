@@ -10,6 +10,54 @@ from labguard_client.features.remote_desktop.input import (
 )
 
 
+def test_unrecognized_windows_cursor_handle_includes_custom_cursor_image(monkeypatch):
+    import base64
+    import ctypes
+    import sys
+
+    from labguard_client.features.remote_desktop import input as remote_input
+
+    cursor_handle = 123456
+    image = base64.b64encode(b"\x89PNG\r\n\x1a\nimage").decode("ascii")
+
+    def get_cursor_info(pointer):
+        cursor_info = ctypes.cast(
+            pointer,
+            ctypes.POINTER(remote_input._CursorInfo),
+        ).contents
+        cursor_info.hCursor = cursor_handle
+        return 1
+
+    monkeypatch.setattr(remote_input.os, "name", "nt")
+    monkeypatch.setattr(
+        remote_input,
+        "_system_cursor_handles",
+        lambda: {},
+    )
+    monkeypatch.setattr(
+        remote_input,
+        "_cursor_image_state",
+        lambda handle: {
+            "image_base64": image,
+            "hotspot_x": 2,
+            "hotspot_y": 3,
+        } if handle == cursor_handle else None,
+    )
+    monkeypatch.setattr(
+        ctypes,
+        "windll",
+        SimpleNamespace(user32=SimpleNamespace(GetCursorInfo=get_cursor_info)),
+        raising=False,
+    )
+
+    assert remote_input.get_windows_cursor_state() == {
+        "cursor": "default",
+        "image_base64": image,
+        "hotspot_x": 2,
+        "hotspot_y": 3,
+    }
+
+
 def test_remote_input_validation_requires_supported_bounded_messages():
     event = {
         "event_id": str(uuid4()),

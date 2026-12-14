@@ -152,11 +152,25 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
           accepted?: boolean;
           code?: string;
           cursor?: string;
+          image_base64?: string;
+          hotspot_x?: number;
+          hotspot_y?: number;
           text_base64?: string;
         };
         if (message.kind === "cursor" && message.cursor
           && REMOTE_CURSOR_STYLES.has(message.cursor)) {
-          setRemoteCursor(message.cursor);
+          const hotspotX = message.hotspot_x;
+          const hotspotY = message.hotspot_y;
+          const imageIsValid = typeof message.image_base64 === "string"
+            && message.image_base64.length <= 32768
+            && /^[A-Za-z0-9+/]+={0,2}$/.test(message.image_base64)
+            && typeof hotspotX === "number" && Number.isInteger(hotspotX)
+            && typeof hotspotY === "number" && Number.isInteger(hotspotY)
+            && hotspotX >= 0 && hotspotX < 256
+            && hotspotY >= 0 && hotspotY < 256;
+          setRemoteCursor(imageIsValid
+            ? `url("data:image/png;base64,${message.image_base64}") ${hotspotX} ${hotspotY}, ${message.cursor}`
+            : message.cursor);
           return;
         }
         if (message.kind === "clipboard.changed" && clipboardEnabledRef.current

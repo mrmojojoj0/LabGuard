@@ -22,6 +22,27 @@ def test_screen_stream_capture_reads_a_framed_jpeg():
     assert capture.read_frame() == image
 
 
+def test_screen_stream_capture_preserves_custom_cursor_image_and_hotspot():
+    import base64
+    import json
+
+    encoded_image = base64.b64encode(b"\x89PNG\r\n\x1a\nimage").decode("ascii")
+    cursor_state = {
+        "cursor": "default",
+        "image_base64": encoded_image,
+        "hotspot_x": 4,
+        "hotspot_y": 7,
+    }
+    capture = ScreenStreamCapture(None, None)
+
+    capture._handle_helper_line(
+        b"LG_CURSOR:" + json.dumps(cursor_state).encode("ascii"),
+    )
+
+    assert capture.cursor_state == cursor_state
+    assert capture.cursor_type == "default"
+
+
 def test_screen_stream_capture_closes_frame_pipe_before_waiting_for_helper():
     events = []
 
@@ -292,7 +313,11 @@ def test_desktop_state_monitor_reads_clipboard_only_when_opted_in(monkeypatch):
     constants.CF_UNICODETEXT = 13
     monkeypatch.setitem(sys.modules, "win32clipboard", clipboard)
     monkeypatch.setitem(sys.modules, "win32con", constants)
-    monkeypatch.setattr(remote_input, "get_windows_cursor_type", lambda: "text")
+    monkeypatch.setattr(
+        remote_input,
+        "get_windows_cursor_state",
+        lambda: {"cursor": "text"},
+    )
     monkeypatch.setattr(
         ctypes,
         "windll",
@@ -307,7 +332,7 @@ def test_desktop_state_monitor_reads_clipboard_only_when_opted_in(monkeypatch):
     helper._monitor_desktop_state(StopAfterOnePoll(), enabled)
 
     output = stderr.getvalue()
-    assert "LG_CURSOR:text" in output
+    assert 'LG_CURSOR:{"cursor":"text"}' in output
     assert f"LG_CLIPBOARD:{base64.b64encode(b'remote text').decode()}" in output
 
 

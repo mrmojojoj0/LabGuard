@@ -24,7 +24,10 @@ REMOTE_DESKTOP_H264_BITRATE = 3_000_000
 MAX_INPUT_MESSAGE_BYTES = 48 * 1024
 MAX_CLIPBOARD_BYTES = 32 * 1024
 MAX_CLIPBOARD_BASE64_LENGTH = 4 * ((MAX_CLIPBOARD_BYTES + 2) // 3)
+MAX_CURSOR_IMAGE_BYTES = 24 * 1024
+MAX_CURSOR_IMAGE_BASE64_LENGTH = 4 * ((MAX_CURSOR_IMAGE_BYTES + 2) // 3)
 MAX_INPUT_MESSAGES_PER_SECOND = 240
+MAX_CURSOR_MESSAGES_PER_SECOND = 12
 MAX_CLIPBOARD_MESSAGES_PER_SECOND = 5
 CURSOR_STYLES = {
     "default", "text", "wait", "crosshair", "n-resize", "nesw-resize",
@@ -62,6 +65,7 @@ class RemoteDesktopSession:
     device_offer_ready: asyncio.Event = field(default_factory=asyncio.Event)
     device_offer_error: str | None = None
     recent_input_at: deque[float] = field(default_factory=deque)
+    recent_cursor_at: deque[float] = field(default_factory=deque)
     recent_clipboard_at: deque[float] = field(default_factory=deque)
     clipboard_enabled: bool = False
 
@@ -162,13 +166,49 @@ def _clipboard_rate_allowed(session: RemoteDesktopSession) -> bool:
 
 
 def _valid_cursor_update(payload) -> bool:
+    if (
+        not isinstance(payload, dict)
+        or payload.get("kind") != "cursor"
+        or not isinstance(payload.get("cursor"), str)
+        or payload["cursor"] not in CURSOR_STYLES
+    ):
+        return False
+    if set(payload) == {"kind", "cursor"}:
+        return True
+    if set(payload) != {
+        "kind", "cursor", "image_base64", "hotspot_x", "hotspot_y",
+    }:
+        return False
+    encoded_image = payload["image_base64"]
+    hotspot_x = payload["hotspot_x"]
+    hotspot_y = payload["hotspot_y"]
+    if (
+        not isinstance(encoded_image, str)
+        or len(encoded_image) > MAX_CURSOR_IMAGE_BASE64_LENGTH
+        or type(hotspot_x) is not int
+        or type(hotspot_y) is not int
+        or not 0 <= hotspot_x < 256
+        or not 0 <= hotspot_y < 256
+    ):
+        return False
+    try:
+        image_bytes = base64.b64decode(encoded_image, validate=True)
+    except (binascii.Error, ValueError):
+        return False
     return (
-        isinstance(payload, dict)
-        and set(payload) == {"kind", "cursor"}
-        and payload.get("kind") == "cursor"
-        and isinstance(payload.get("cursor"), str)
-        and payload["cursor"] in CURSOR_STYLES
+        len(image_bytes) <= MAX_CURSOR_IMAGE_BYTES
+        and image_bytes.startswith(b"\x89PNG\r\n\x1a\n")
     )
+
+
+def _cursor_update_rate_allowed(session: RemoteDesktopSession) -> bool:
+    now = time.monotonic()
+    while session.recent_cursor_at and now - session.recent_cursor_at[0] >= 1:
+        session.recent_cursor_at.popleft()
+    if len(session.recent_cursor_at) >= MAX_CURSOR_MESSAGES_PER_SECOND:
+        return False
+    session.recent_cursor_at.append(now)
+    return True
 
 
 def _valid_clipboard_update(payload) -> bool:
@@ -316,6 +356,9 @@ async def accept_remote_desktop_device_offer(
             if _valid_ack(payload):
                 pass
             elif _valid_cursor_update(payload):
+                if not _cursor_update_rate_allowed(session):
+                    logger.warning("Rate-limited Remote Desktop cursor update from device")
+                    return
                 viewer = session.viewer_input_channel
                 if viewer is not None and viewer.readyState == "open":
                     viewer.send(json.dumps(payload, separators=(",", ":")))

@@ -1476,17 +1476,17 @@ class AgentClient:
                         input_channel.send(json.dumps(response, separators=(",", ":")))
 
                 async def send_desktop_state():
-                    last_cursor = None
+                    last_cursor_state = None
                     while not stop.is_set() and input_channel.readyState != "closed":
                         if input_channel.readyState == "open":
                             try:
-                                cursor_type = capture.cursor_type
-                                if cursor_type != last_cursor:
+                                cursor_state = capture.cursor_state
+                                if cursor_state != last_cursor_state:
                                     input_channel.send(json.dumps({
                                         "kind": "cursor",
-                                        "cursor": cursor_type,
+                                        **cursor_state,
                                     }, separators=(",", ":")))
-                                    last_cursor = cursor_type
+                                    last_cursor_state = cursor_state
                                 clipboard_payload = capture.take_clipboard_payload()
                                 if clipboard_payload is not None:
                                     try:

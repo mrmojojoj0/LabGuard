@@ -17,6 +17,8 @@ from uuid import UUID
 from labguard_client.features.remote_desktop.input import (
     CURSOR_STYLES,
     MAX_CLIPBOARD_BYTES,
+    MAX_CURSOR_IMAGE_BASE64_LENGTH,
+    MAX_CURSOR_IMAGE_BYTES,
     apply_remote_input,
     validate_remote_input,
 )
@@ -103,7 +105,7 @@ class ScreenStreamCapture:
         self.stopped = False
         self.input_lock = threading.Lock()
         self.state_lock = threading.Lock()
-        self._cursor_type = "default"
+        self._cursor_state: dict[str, int | str] = {"cursor": "default"}
         self._clipboard_enabled = False
         self._clipboard_payload: str | None = None
         self.error_thread = None
@@ -154,10 +156,58 @@ class ScreenStreamCapture:
 
     def _handle_helper_line(self, line: bytes) -> None:
         if line.startswith(b"LG_CURSOR:"):
-            cursor_type = line[len(b"LG_CURSOR:"):].decode("ascii", "ignore")
-            if cursor_type in CURSOR_STYLES:
-                with self.state_lock:
-                    self._cursor_type = cursor_type
+            raw_state = line[len(b"LG_CURSOR:"):].decode("ascii", "ignore")
+            try:
+                cursor_state = json.loads(raw_state)
+            except json.JSONDecodeError:
+                cursor_state = {"cursor": raw_state}
+            if not isinstance(cursor_state, dict):
+                logger.warning("Remote desktop helper emitted an invalid cursor state")
+                return
+            cursor_type = cursor_state.get("cursor")
+            if not isinstance(cursor_type, str) or cursor_type not in CURSOR_STYLES:
+                logger.warning("Remote desktop helper emitted an unknown cursor style")
+                return
+            if set(cursor_state) == {"cursor"}:
+                normalized_state = {"cursor": cursor_type}
+            elif set(cursor_state) == {
+                "cursor", "image_base64", "hotspot_x", "hotspot_y",
+            }:
+                encoded_image = cursor_state["image_base64"]
+                hotspot_x = cursor_state["hotspot_x"]
+                hotspot_y = cursor_state["hotspot_y"]
+                if (
+                    not isinstance(encoded_image, str)
+                    or len(encoded_image) > MAX_CURSOR_IMAGE_BASE64_LENGTH
+                    or type(hotspot_x) is not int
+                    or type(hotspot_y) is not int
+                    or not 0 <= hotspot_x < 256
+                    or not 0 <= hotspot_y < 256
+                ):
+                    logger.warning("Remote desktop helper emitted invalid cursor image metadata")
+                    return
+                try:
+                    image_bytes = base64.b64decode(encoded_image, validate=True)
+                except (binascii.Error, ValueError):
+                    logger.warning("Remote desktop helper emitted an invalid cursor image")
+                    return
+                if (
+                    len(image_bytes) > MAX_CURSOR_IMAGE_BYTES
+                    or not image_bytes.startswith(b"\x89PNG\r\n\x1a\n")
+                ):
+                    logger.warning("Remote desktop helper emitted an invalid cursor image")
+                    return
+                normalized_state = {
+                    "cursor": cursor_type,
+                    "image_base64": encoded_image,
+                    "hotspot_x": hotspot_x,
+                    "hotspot_y": hotspot_y,
+                }
+            else:
+                logger.warning("Remote desktop helper emitted an invalid cursor state")
+                return
+            with self.state_lock:
+                self._cursor_state = normalized_state
             return
         if line.startswith(b"LG_CLIPBOARD:"):
             encoded = line[len(b"LG_CLIPBOARD:"):]
@@ -182,7 +232,12 @@ class ScreenStreamCapture:
     @property
     def cursor_type(self) -> str:
         with self.state_lock:
-            return self._cursor_type
+            return str(self._cursor_state["cursor"])
+
+    @property
+    def cursor_state(self) -> dict[str, int | str]:
+        with self.state_lock:
+            return dict(self._cursor_state)
 
     @property
     def clipboard_enabled(self) -> bool:
