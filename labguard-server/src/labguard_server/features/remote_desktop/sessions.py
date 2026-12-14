@@ -257,7 +257,7 @@ def _send_ack(session: RemoteDesktopSession, event_id: str, accepted: bool,
     channel.send(json.dumps(payload, separators=(",", ":")))
 
 
-async def close_remote_desktop_connections(session: RemoteDesktopSession) -> None:
+def mark_remote_desktop_connections_closed(session: RemoteDesktopSession) -> None:
     session.closed = True
     session.clipboard_enabled = False
     if not session.device_offer_ready.is_set():
@@ -269,6 +269,10 @@ async def close_remote_desktop_connections(session: RemoteDesktopSession) -> Non
     session.device_input_channel = None
     session.viewer_input_channel = None
     session.media.close()
+
+
+async def close_remote_desktop_connections(session: RemoteDesktopSession) -> None:
+    mark_remote_desktop_connections_closed(session)
     await close_screen_stream_connections(session.media)
 
 

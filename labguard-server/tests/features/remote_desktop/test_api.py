@@ -1,4 +1,6 @@
 import asyncio
+from datetime import datetime, timezone
+from types import SimpleNamespace
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -8,6 +10,7 @@ from labguard_server.core.models import AuditEvent
 from labguard_server.features.remote_desktop import api as remote_api
 from labguard_server.features.remote_desktop.api import RemoteDesktopStart
 from labguard_server.features.remote_desktop.sessions import (
+    RemoteDesktopSession,
     _valid_clipboard_update,
     _valid_cursor_update,
     publish_remote_desktop_frame,
@@ -261,6 +264,75 @@ def test_remote_desktop_start_times_out_and_cleans_up_if_endpoint_never_offers_v
     assert started.json()["error"]["code"] == "remote_desktop_source_timeout"
     assert device_id not in client.app.state.remote_desktop_sessions
     assert socket.messages[-1]["payload"]["operation"] == "stop"
+
+
+def test_remote_desktop_stop_notifies_endpoint_before_async_connection_cleanup(
+    monkeypatch,
+):
+    async def run():
+        device_id = UUID("6d414446-f99f-4d0d-b5cf-891ab3437292")
+        session_id = UUID("55121754-6bd2-4c38-814b-788bfa13e969")
+        administrator_id = UUID("29537148-b493-4fe7-bc3b-0183e6ee3f1e")
+        session = RemoteDesktopSession(
+            id=session_id,
+            device_id=device_id,
+            administrator_id=administrator_id,
+            media=ScreenStream(session_id, device_id, administrator_id),
+            expires_at=datetime.now(timezone.utc),
+            video_transport="mjpeg",
+        )
+        state = SimpleNamespace(
+            remote_desktop_sessions={device_id: session},
+            active_devices={device_id: object()},
+            remote_desktop_cleanup_tasks=set(),
+            session_factory=object(),
+        )
+        application = SimpleNamespace(state=state)
+        cleanup_started = asyncio.Event()
+        finish_cleanup = asyncio.Event()
+        events = []
+
+        async def send_stop(_application, _device_id, payload):
+            assert payload == {"operation": "stop", "session_id": str(session_id)}
+            events.append("stop_sent")
+            return True
+
+        async def close_connections(_session):
+            events.append("connection_cleanup_started")
+            cleanup_started.set()
+            await finish_cleanup.wait()
+
+        monkeypatch.setattr(remote_api, "send_remote_desktop_command", send_stop)
+        monkeypatch.setattr(
+            remote_api,
+            "close_remote_desktop_connections",
+            close_connections,
+        )
+        monkeypatch.setattr(
+            remote_api,
+            "_audit_session_end",
+            lambda *_args: events.append("audited"),
+        )
+
+        await remote_api.stop_remote_desktop(
+            application,
+            device_id,
+            session_id,
+            "administrator_requested",
+        )
+
+        await asyncio.wait_for(cleanup_started.wait(), timeout=1)
+        assert events[0] == "stop_sent"
+        assert session.closed
+        assert session.media.closed
+        assert device_id not in state.remote_desktop_sessions
+        cleanup_tasks = tuple(state.remote_desktop_cleanup_tasks)
+        assert len(cleanup_tasks) == 1
+
+        finish_cleanup.set()
+        await asyncio.gather(*cleanup_tasks)
+
+    asyncio.run(run())
 
 
 def test_remote_desktop_start_returns_endpoint_uac_cancellation_immediately(client, monkeypatch):

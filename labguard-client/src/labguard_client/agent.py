@@ -1642,15 +1642,32 @@ class AgentClient:
                     operation = command["operation"]
                     session_id = command["session_id"]
                     if operation == "stop":
+                        logger.info(
+                            "Remote Desktop stop received for session %s",
+                            session_id,
+                        )
                         if session_id == active_session_id and active_task is not None:
                             active_task.cancel()
                             await asyncio.gather(active_task, return_exceptions=True)
                             active_task = None
                             active_session_id = None
+                            logger.info(
+                                "Remote Desktop session %s stopped",
+                                session_id,
+                            )
+                        elif session_id != active_session_id:
+                            logger.info(
+                                "Ignored stale Remote Desktop stop for session %s",
+                                session_id,
+                            )
                         continue
                     if active_task is not None and not active_task.done():
                         logger.warning(
-                            "Ignored remote desktop start while another session is active")
+                            "Ignored Remote Desktop start for session %s while "
+                            "session %s is still active",
+                            session_id,
+                            active_session_id,
+                        )
                         continue
                     active_session_id = session_id
                     active_task = asyncio.create_task(run_remote_desktop(command))

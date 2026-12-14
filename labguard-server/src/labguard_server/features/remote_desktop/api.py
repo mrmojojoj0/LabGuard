@@ -21,6 +21,7 @@ from labguard_server.features.remote_desktop.sessions import (
     RemoteDesktopSession,
     accept_remote_desktop_viewer_offer,
     close_remote_desktop_connections,
+    mark_remote_desktop_connections_closed,
 )
 from labguard_server.features.screenshots.streaming import (
     MAX_ACTIVE_SCREEN_STREAMS,
@@ -81,7 +82,7 @@ async def stop_remote_desktop(
     if session is None or session.id != session_id:
         return
     application.state.remote_desktop_sessions.pop(device_id, None)
-    await close_remote_desktop_connections(session)
+    mark_remote_desktop_connections_closed(session)
     if application.state.active_devices.get(device_id) is not None:
         sent = await send_remote_desktop_command(application, device_id, {
             "operation": "stop",
@@ -92,6 +93,30 @@ async def stop_remote_desktop(
                 "Could not deliver stop command for Remote Desktop session %s",
                 session.id,
             )
+    cleanup_tasks = getattr(
+        application.state,
+        "remote_desktop_cleanup_tasks",
+        None,
+    )
+    if cleanup_tasks is None:
+        cleanup_tasks = set()
+        application.state.remote_desktop_cleanup_tasks = cleanup_tasks
+    cleanup_task = asyncio.create_task(close_remote_desktop_connections(session))
+    cleanup_tasks.add(cleanup_task)
+
+    def finish_cleanup(task: asyncio.Task) -> None:
+        cleanup_tasks.discard(task)
+        if task.cancelled():
+            return
+        error = task.exception()
+        if error is not None:
+            logger.error(
+                "Remote Desktop connection cleanup failed for session %s",
+                session.id,
+                exc_info=(type(error), error, error.__traceback__),
+            )
+
+    cleanup_task.add_done_callback(finish_cleanup)
     await asyncio.to_thread(_audit_session_end, application, session, reason)
 
 
