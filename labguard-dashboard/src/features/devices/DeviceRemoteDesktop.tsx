@@ -58,7 +58,17 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
 
   useEffect(() => {
     mountedRef.current = true;
+    const stopOnPageHide = () => {
+      const sessionId = sessionIdRef.current;
+      if (!sessionId) return;
+      sessionIdRef.current = null;
+      setSession(null);
+      setPhase("stopped");
+      stopMessageForDevice(deviceId, sessionId);
+    };
+    window.addEventListener("pagehide", stopOnPageHide);
     return () => {
+      window.removeEventListener("pagehide", stopOnPageHide);
       mountedRef.current = false;
       const sessionId = sessionIdRef.current;
       sessionIdRef.current = null;

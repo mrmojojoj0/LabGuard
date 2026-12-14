@@ -167,3 +167,33 @@ def test_agent_reports_typed_rdp_result_without_passing_windows_credentials(monk
         "username": "LAB-PC-01\\student",
     })]
     assert all("password" not in key.casefold() for _event, payload in sent for key in payload)
+
+
+def test_agent_reports_unexpected_rdp_preparation_failure(monkeypatch):
+    now = datetime.now(UTC)
+    request_id = str(uuid4())
+    sent = []
+    client = AgentClient.__new__(AgentClient)
+
+    def fail_prepare(*_args, **_kwargs):
+        raise RuntimeError("unexpected Windows API failure")
+
+    monkeypatch.setattr(agent_module, "prepare_rdp_access", fail_prepare)
+    monkeypatch.setattr(agent_module, "active_windows_username", lambda: None)
+
+    async def send(_ws, event_type, payload, _pending, _send_lock):
+        sent.append((event_type, payload))
+        return {"accepted": True}
+
+    client._send_session_event = send
+    asyncio.run(client._run_rdp_access_request({
+        "request_id": request_id,
+        "expires_at": (now + timedelta(minutes=1)).isoformat(),
+        "access_expires_at": (now + timedelta(minutes=30)).isoformat(),
+    }, object(), {}, asyncio.Lock()))
+
+    assert sent == [("client.rdp.access.result", {
+        "request_id": request_id,
+        "status": "FAILED",
+        "error_code": "rdp_prepare_failed",
+    })]

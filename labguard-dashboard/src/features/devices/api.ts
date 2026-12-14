@@ -105,7 +105,7 @@ export const devicesApi = {
   stopRemoteDesktop: (deviceId: string, sessionId: string) =>
     api<void>(
       `/devices/${deviceId}/remote-desktop/${encodeURIComponent(sessionId)}/stop`,
-      { method: "POST", body: "{}" },
+      { method: "POST", body: "{}", keepalive: true },
     ),
   scanStorage: (deviceId: string) =>
     api<StorageOperationResponse>(`/devices/${deviceId}/storage/scans`, {

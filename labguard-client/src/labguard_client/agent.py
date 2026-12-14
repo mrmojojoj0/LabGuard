@@ -3089,8 +3089,14 @@ class AgentClient:
             if expires.astimezone(UTC) <= datetime.now(UTC):
                 result = {"status": "FAILED", "error_code": "rdp_request_expired"}
             else:
-                result = await asyncio.to_thread(prepare_rdp_access, request_id,
-                    access_expires_at.isoformat(), now=datetime.now(UTC))
+                try:
+                    result = await asyncio.to_thread(prepare_rdp_access, request_id,
+                        access_expires_at.isoformat(), now=datetime.now(UTC))
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    logger.exception("RDP access preparation failed unexpectedly")
+                    result = {"status": "FAILED", "error_code": "rdp_prepare_failed"}
         except (TypeError, ValueError, AttributeError):
             logger.warning("Rejected invalid RDP access request payload")
             return
