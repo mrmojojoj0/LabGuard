@@ -45,7 +45,7 @@ def test_screen_stream_capture_closes_frame_pipe_before_waiting_for_helper():
             return None
 
         def wait(self, timeout):
-            assert timeout == 3
+            assert timeout == 1
             assert events == [b'{"kind":"stop"}\n', "writer_closed", "reader_closed"]
             events.append("wait")
             return 0

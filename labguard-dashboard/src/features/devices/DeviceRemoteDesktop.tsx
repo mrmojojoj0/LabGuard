@@ -40,6 +40,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [inputError, setInputError] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [stopRequestPending, setStopRequestPending] = useState(false);
   const sessionIdRef = useRef<string | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -57,7 +58,8 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
     clipboardEnabledRef.current = false;
     setClipboardEnabled(false);
     setClipboardPayload(null);
-    setPhase("stopping");
+    setStopRequestPending(true);
+    setPhase("stopped");
     if (reason) setError(reason);
     try {
       await devicesApi.stopRemoteDesktop(deviceId, sessionId);
@@ -67,7 +69,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
         : "Could not stop the Remote Desktop session.";
       setError((current) => current ?? message);
     } finally {
-      setPhase("stopped");
+      setStopRequestPending(false);
     }
   }, [deviceId]);
 
@@ -413,7 +415,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
     {!allowed && <p className="mb-3 text-[12px] text-[var(--color-muted)]">LAB_ADMIN access is required for interactive control.</p>}
     <div className="mb-3 flex flex-wrap items-center gap-2">
       {!active
-        ? <Button disabled={!allowed || phase === "starting" || phase === "stopping"} onClick={() => void start()}>
+        ? <Button disabled={!allowed || phase === "starting" || phase === "stopping" || stopRequestPending} onClick={() => void start()}>
             <MousePointer2 size={14} /> {phase === "starting" ? "Starting…" : "Authorize and start control"}
           </Button>
         : <Button disabled={phase === "stopping"} onClick={() => void stopSession(session!.session_id)}>
@@ -425,6 +427,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
           : phase === "connecting" ? "Connecting; controls activate when the data channel is ready"
             : phase === "starting" ? "Approve Windows elevation on the PC (waiting up to 5 minutes)"
               : phase === "stopping" ? "Ending session"
+                : stopRequestPending ? "Session closed; server cleanup finishing"
                 : "Stopped"}
       </span>
     </div>

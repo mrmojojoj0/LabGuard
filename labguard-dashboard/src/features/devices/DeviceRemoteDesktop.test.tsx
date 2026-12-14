@@ -146,6 +146,37 @@ describe("interactive Remote Desktop", () => {
     })).toBeTruthy();
   });
 
+  it("closes the local view immediately while server cleanup finishes", async () => {
+    let resolveStop: (() => void) | undefined;
+    mocks.stop.mockReturnValue(new Promise<void>((resolve) => {
+      resolveStop = resolve;
+    }));
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <DeviceRemoteDesktop deviceId="device-1" />
+      </QueryClientProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Authorize and start control" }));
+    await user.click(await screen.findByRole("button", { name: "Stop Remote Desktop" }));
+
+    expect(mocks.stop).toHaveBeenCalledWith("device-1", "session-1");
+    expect(screen.getByText("Session closed; server cleanup finishing")).toBeTruthy();
+    expect(screen.getByRole("button", {
+      name: "Authorize and start control",
+    })).toHaveProperty("disabled", true);
+
+    await act(async () => resolveStop?.());
+
+    expect(screen.getByText("Stopped")).toBeTruthy();
+    expect(screen.getByRole("button", {
+      name: "Authorize and start control",
+    })).toHaveProperty("disabled", false);
+  });
+
   it("asks the administrator to approve Windows elevation on the endpoint during startup", async () => {
     let resolveStart: ((result: {
       session_id: string;

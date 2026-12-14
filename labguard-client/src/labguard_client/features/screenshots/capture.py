@@ -25,6 +25,8 @@ MAX_IMAGE_BYTES = 4 * 1024 * 1024
 MAX_STREAM_IMAGE_BYTES = 2040 * 1024
 SCREEN_STREAM_TARGET_FPS = 24
 SCREEN_STREAM_PACKET_HEADER = b"LGSC"
+HELPER_STOP_TIMEOUT_MS = 1000
+HELPER_STOP_TIMEOUT_SECONDS = 1
 logger = logging.getLogger("labguard_client.remote_desktop")
 
 
@@ -327,10 +329,16 @@ class ScreenStreamCapture:
                     self.process, 0,
                 ) == win32event.WAIT_TIMEOUT):
                     win32process.TerminateProcess(self.process, 0)
-                result = win32event.WaitForSingleObject(self.process, 3000)
+                result = win32event.WaitForSingleObject(
+                    self.process,
+                    HELPER_STOP_TIMEOUT_MS,
+                )
                 if result == win32event.WAIT_TIMEOUT:
                     win32process.TerminateProcess(self.process, 0)
-                    result = win32event.WaitForSingleObject(self.process, 3000)
+                    result = win32event.WaitForSingleObject(
+                        self.process,
+                        HELPER_STOP_TIMEOUT_MS,
+                    )
                     if result == win32event.WAIT_TIMEOUT:
                         raise RuntimeError("screen_stream_helper_stop_timeout")
             finally:
@@ -351,14 +359,14 @@ class ScreenStreamCapture:
             if not graceful:
                 self.process.terminate()
             try:
-                self.process.wait(timeout=3)
+                self.process.wait(timeout=HELPER_STOP_TIMEOUT_SECONDS)
             except subprocess.TimeoutExpired:
                 self.process.terminate()
                 try:
-                    self.process.wait(timeout=3)
+                    self.process.wait(timeout=HELPER_STOP_TIMEOUT_SECONDS)
                 except subprocess.TimeoutExpired:
                     self.process.kill()
-                    self.process.wait(timeout=3)
+                    self.process.wait(timeout=HELPER_STOP_TIMEOUT_SECONDS)
         if self.error_reader is not None:
             self.error_reader.close()
         if self.error_thread is not None:
@@ -373,14 +381,14 @@ class ScreenStreamCapture:
         try:
             if process.poll() is None:
                 try:
-                    process.wait(timeout=3)
+                    process.wait(timeout=HELPER_STOP_TIMEOUT_SECONDS)
                 except subprocess.TimeoutExpired:
                     process.terminate()
                     try:
-                        process.wait(timeout=3)
+                        process.wait(timeout=HELPER_STOP_TIMEOUT_SECONDS)
                     except subprocess.TimeoutExpired:
                         process.kill()
-                        process.wait(timeout=3)
+                        process.wait(timeout=HELPER_STOP_TIMEOUT_SECONDS)
         except Exception as exc:
             logger.warning(
                 "Could not stop the elevated Remote Desktop input helper (%s)",
