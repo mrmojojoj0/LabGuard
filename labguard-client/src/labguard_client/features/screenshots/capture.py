@@ -236,15 +236,28 @@ class ScreenStreamCapture:
     def _read_exact(self, size: int) -> bytes:
         content = bytearray()
         while len(content) < size:
+            reader = self.reader
+            if reader is None:
+                raise RuntimeError("screen_stream_helper_stopped")
             if self.win32_handles:
                 import win32file
-                _result, chunk = win32file.ReadFile(self.reader, size - len(content))
+                _result, chunk = win32file.ReadFile(reader, size - len(content))
             else:
-                chunk = self.reader.read(size - len(content))
+                chunk = reader.read(size - len(content))
             if not chunk:
                 raise RuntimeError("screen_stream_helper_stopped")
             content.extend(chunk)
         return bytes(content)
+
+    def _close_reader(self) -> None:
+        reader = self.reader
+        if reader is None:
+            return
+        if self.win32_handles:
+            reader.Close()
+        else:
+            reader.close()
+        self.reader = None
 
     def read_frame(self) -> bytes:
         header = self._read_exact(4)
@@ -279,6 +292,14 @@ class ScreenStreamCapture:
             import win32event
             import win32process
             try:
+                try:
+                    # The helper may be blocked writing a frame after its reader stops.
+                    self._close_reader()
+                except Exception as exc:
+                    logger.warning(
+                        "Could not close remote desktop frame pipe (%s)",
+                        type(exc).__name__,
+                    )
                 if (not graceful and win32event.WaitForSingleObject(
                     self.process, 0,
                 ) == win32event.WAIT_TIMEOUT):
@@ -290,11 +311,18 @@ class ScreenStreamCapture:
                     if result == win32event.WAIT_TIMEOUT:
                         raise RuntimeError("screen_stream_helper_stop_timeout")
             finally:
-                self.reader.Close()
                 self.process.Close()
                 if self.error_reader is not None:
                     self.error_reader.Close()
             return
+        try:
+            # Closing the pipe lets a helper blocked in stdout.write exit cleanly.
+            self._close_reader()
+        except Exception as exc:
+            logger.warning(
+                "Could not close remote desktop frame pipe (%s)",
+                type(exc).__name__,
+            )
         if self.process.poll() is None:
             if not graceful:
                 self.process.terminate()
@@ -307,8 +335,6 @@ class ScreenStreamCapture:
                 except subprocess.TimeoutExpired:
                     self.process.kill()
                     self.process.wait(timeout=3)
-        if self.reader is not None:
-            self.reader.close()
         if self.error_reader is not None:
             self.error_reader.close()
         if self.error_thread is not None:

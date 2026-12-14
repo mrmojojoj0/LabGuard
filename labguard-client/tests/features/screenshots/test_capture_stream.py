@@ -22,6 +22,49 @@ def test_screen_stream_capture_reads_a_framed_jpeg():
     assert capture.read_frame() == image
 
 
+def test_screen_stream_capture_closes_frame_pipe_before_waiting_for_helper():
+    events = []
+
+    class Reader:
+        def close(self):
+            events.append("reader_closed")
+
+    class Writer:
+        def write(self, content):
+            events.append(content)
+            return len(content)
+
+        def flush(self):
+            pass
+
+        def close(self):
+            events.append("writer_closed")
+
+    class Process:
+        def poll(self):
+            return None
+
+        def wait(self, timeout):
+            assert timeout == 3
+            assert events == [b'{"kind":"stop"}\n', "writer_closed", "reader_closed"]
+            events.append("wait")
+            return 0
+
+        def terminate(self):
+            raise AssertionError("a clean helper should not be terminated")
+
+    process = Process()
+    capture = ScreenStreamCapture(
+        process,
+        Reader(),
+        input_writer=Writer(),
+    )
+
+    capture.stop()
+
+    assert events == [b'{"kind":"stop"}\n', "writer_closed", "reader_closed", "wait"]
+
+
 def test_screen_stream_packet_encodes_frame_identity_and_jpeg():
     from uuid import uuid4
 
