@@ -240,8 +240,6 @@ def start_elevated_input_bridge(cancel_event=None):
         while True:
             if cancel_event is not None and cancel_event.is_set():
                 raise RuntimeError("remote_desktop_start_cancelled")
-            if process.poll() is not None:
-                raise RuntimeError("remote_desktop_elevation_failed")
             if time.monotonic() >= deadline:
                 raise RuntimeError("remote_desktop_elevation_timeout")
             try:
@@ -309,18 +307,7 @@ def _stop_broker_process(process) -> None:
 
 
 def run_elevated_input_broker(port: int, secret: str) -> int:
-    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 0)
-    listener.bind(("127.0.0.1", 0))
-    listener.listen(1)
-    listener.settimeout(0.25)
-    worker_port = listener.getsockname()[1]
-    worker_connection = None
-    parent_connection = None
-    worker_reader = None
-    worker_process = None
     process_handle = None
-    deadline = time.monotonic() + BROKER_TIMEOUT_SECONDS
     try:
         from ctypes import wintypes
 
@@ -348,7 +335,7 @@ def run_elevated_input_broker(port: int, secret: str) -> int:
             "-m",
             "labguard_client.features.screenshots.helper",
             "--elevated-input-worker",
-            str(worker_port),
+            str(port),
             secret,
         ]
         info = ShellExecuteInfo()
@@ -366,6 +353,10 @@ def run_elevated_input_broker(port: int, secret: str) -> int:
         if not shell32.ShellExecuteExW(ctypes.byref(info)):
             error = ctypes.get_last_error()
             code = "uac_cancelled" if error == 1223 else "elevation_failed"
+            logger.info(
+                "Remote Desktop UAC launch returned Windows error %s",
+                error,
+            )
             _report_broker_failure(port, secret, code)
             return 1
 
@@ -376,80 +367,18 @@ def run_elevated_input_broker(port: int, secret: str) -> int:
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
         kernel32.GetProcessId.argtypes = [wintypes.HANDLE]
         kernel32.GetProcessId.restype = wintypes.DWORD
-        kernel32.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
-        kernel32.WaitForSingleObject.restype = wintypes.DWORD
-        kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
-        kernel32.CloseHandle.restype = wintypes.BOOL
-        worker_process = int(kernel32.GetProcessId(process_handle))
-        if not worker_process:
+        if not kernel32.GetProcessId(process_handle):
             _report_broker_failure(port, secret, "elevation_failed")
             return 1
-        while True:
-            if time.monotonic() >= deadline:
-                _report_broker_failure(port, secret, "elevation_timeout")
-                return 1
-            result = kernel32.WaitForSingleObject(process_handle, 0)
-            if result != 0x00000102:
-                _report_broker_failure(port, secret, "elevation_failed")
-                return 1
-            try:
-                worker_connection, _address = listener.accept()
-                break
-            except socket.timeout:
-                continue
-        worker_connection.settimeout(5)
-        worker_reader, payload = _read_handshake(worker_connection)
-        if payload.get("type") == "failed":
-            _report_broker_failure(port, secret, payload.get("code", "elevation_failed"))
-            return 1
-        if (
-            payload.get("type") != "hello"
-            or payload.get("elevated") is not True
-            or not isinstance(payload.get("secret"), str)
-            or not hmac.compare_digest(payload["secret"], secret)
-        ):
-            _report_broker_failure(port, secret, "elevation_required")
-            return 1
-        worker_reader.close()
-        worker_reader = None
-        parent_connection = socket.create_connection(
-            ("127.0.0.1", port),
-            timeout=10,
-        )
-        parent_connection.sendall((
-            json.dumps({
-                "type": "hello",
-                "secret": secret,
-                "elevated": True,
-            }, separators=(",", ":")) + "\n"
-        ).encode("utf-8"))
-        parent_reader = parent_connection.makefile("rb", buffering=0)
-        if parent_reader.readline(128) != b'{"accepted":true}\n':
-            parent_reader.close()
-            return 1
-        parent_reader.close()
-        worker_connection.sendall(b'{"accepted":true}\n')
-        worker_connection.settimeout(None)
-        parent_connection.settimeout(None)
-        while True:
-            content = parent_connection.recv(4096)
-            if not content:
-                break
-            worker_connection.sendall(content)
-        kernel32.WaitForSingleObject(process_handle, 3000)
         return 0
-    except Exception:
-        logger.exception("Could not launch the elevated Remote Desktop input helper")
+    except Exception as exc:
+        logger.exception(
+            "Could not launch the elevated Remote Desktop input helper (%s)",
+            type(exc).__name__,
+        )
         _report_broker_failure(port, secret, "elevation_failed")
         return 1
     finally:
-        listener.close()
-        if worker_reader is not None:
-            worker_reader.close()
-        if worker_connection is not None:
-            worker_connection.close()
-        if parent_connection is not None:
-            parent_connection.close()
         if process_handle is not None:
             _close_process_handle(process_handle)
 
