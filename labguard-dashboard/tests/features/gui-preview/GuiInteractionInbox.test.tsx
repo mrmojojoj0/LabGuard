@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { GuiInteractionInbox } from "./GuiInteractionInbox";
+import { GuiInteractionInbox } from "../../../src/features/gui-preview/GuiInteractionInbox";
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
@@ -9,14 +9,14 @@ const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
 }));
 
-vi.mock("./api", () => ({
+vi.mock("../../../src/features/gui-preview/api", () => ({
   guiInteractionsApi: {
     list: mocks.list,
     decide: mocks.decide,
   },
 }));
 
-vi.mock("../../components/Toast", () => ({
+vi.mock("../../../src/components/Toast", () => ({
   useToast: () => mocks.toast,
 }));
 

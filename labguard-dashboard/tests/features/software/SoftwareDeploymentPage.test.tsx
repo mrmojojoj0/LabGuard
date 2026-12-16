@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { SoftwareDeploymentPage } from "./SoftwareDeploymentPage";
+import { SoftwareDeploymentPage } from "../../../src/features/software/SoftwareDeploymentPage";
 
 const mocks = vi.hoisted(() => ({ jobs: vi.fn(), devices: vi.fn(), rooms: vi.fn(), layout: vi.fn(), catalog: vi.fn(), search: vi.fn(), details: vi.fn(), createJob: vi.fn(), refresh: vi.fn(), toast: vi.fn() }));
-vi.mock("./api", () => ({ softwareApi: { jobs: mocks.jobs, catalog: mocks.catalog, searchWingetRepository: mocks.search, wingetPackageDetails: mocks.details, createJob: mocks.createJob, refresh: mocks.refresh } }));
-vi.mock("../devices/api", () => ({ devicesApi: { list: mocks.devices } }));
-vi.mock("../rooms/api", () => ({ roomsApi: { list: mocks.rooms, layout: mocks.layout } }));
-vi.mock("../auth/AuthProvider", () => ({ useAuth: () => ({ admin: { role: "LAB_ADMIN" } }) }));
-vi.mock("../../components/Toast", () => ({ useToast: () => mocks.toast }));
+vi.mock("../../../src/features/software/api", () => ({ softwareApi: { jobs: mocks.jobs, catalog: mocks.catalog, searchWingetRepository: mocks.search, wingetPackageDetails: mocks.details, createJob: mocks.createJob, refresh: mocks.refresh } }));
+vi.mock("../../../src/features/devices/api", () => ({ devicesApi: { list: mocks.devices } }));
+vi.mock("../../../src/features/rooms/api", () => ({ roomsApi: { list: mocks.rooms, layout: mocks.layout } }));
+vi.mock("../../../src/features/auth/AuthProvider", () => ({ useAuth: () => ({ admin: { role: "LAB_ADMIN" } }) }));
+vi.mock("../../../src/components/Toast", () => ({ useToast: () => mocks.toast }));
 
 beforeEach(() => {
   mocks.jobs.mockResolvedValue({ items: [{

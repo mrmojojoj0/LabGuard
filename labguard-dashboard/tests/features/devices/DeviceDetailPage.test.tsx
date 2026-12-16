@@ -3,7 +3,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
-import { DeviceDetailPage } from "./DeviceDetailPage";
+import { DeviceDetailPage } from "../../../src/features/devices/DeviceDetailPage";
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
@@ -14,21 +14,21 @@ const mocks = vi.hoisted(() => ({
   role: { value: "LAB_ADMIN" as string },
 }));
 
-vi.mock("./api", () => ({
+vi.mock("../../../src/features/devices/api", () => ({
   devicesApi: { list: mocks.list, status: mocks.status, telemetry: mocks.telemetry, remove: mocks.remove },
 }));
-vi.mock("../auth/AuthProvider", () => ({
+vi.mock("../../../src/features/auth/AuthProvider", () => ({
   useAuth: () => ({
     admin: { id: "admin-1", username: "admin", role: mocks.role.value },
   }),
 }));
-vi.mock("../../components/Toast", () => ({ useToast: () => mocks.toast }));
-vi.mock("./SystemTelemetry", () => ({
+vi.mock("../../../src/components/Toast", () => ({ useToast: () => mocks.toast }));
+vi.mock("../../../src/features/devices/SystemTelemetry", () => ({
   OperatingSystemUptime: () => null,
   SystemTelemetry: () => <div data-testid="performance-panel" />,
   SystemTelemetrySummary: () => <div data-testid="telemetry-summary" />,
 }));
-vi.mock("./DeviceResourceWarnings", () => ({
+vi.mock("../../../src/features/devices/DeviceResourceWarnings", () => ({
   DeviceResourceWarnings: () => null,
 }));
 

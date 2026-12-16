@@ -400,6 +400,9 @@ export function DeviceDetailPage() {
                 <DeviceRemoteAccess
                   key={id}
                   deviceId={id}
+                  deviceLabel={device?.assigned_name || device?.hostname || id}
+                  isOnline={statuses.data?.connected === true}
+                  isSuperAdmin={admin?.role === "SUPER_ADMIN"}
                   initialMode={initialRemoteAccessMode}
                 />
               ) : (
@@ -434,7 +437,6 @@ export function DeviceDetailPage() {
                   isOnline={statuses.data?.connected === true}
                   snapshot={liveSnapshot}
                   snapshotStale={telemetry.data?.stale ?? true}
-                  isSuperAdmin={admin?.role === "SUPER_ADMIN"}
                   refreshSnapshot={async () => {
                     const result = await telemetry.refetch();
                     if (result.isError) throw result.error;

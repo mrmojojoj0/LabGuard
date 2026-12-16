@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { DeviceScreenshotPanel } from "./ScreenshotMonitoringPage";
+import { DeviceScreenshotPanel } from "../../../src/features/devices/ScreenshotMonitoringPage";
 
 const mocks = vi.hoisted(() => ({
   screenshots: vi.fn(),
@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   stopScreenStream: vi.fn(),
 }));
 
-vi.mock("./api", () => ({
+vi.mock("../../../src/features/devices/api", () => ({
   devicesApi: {
     screenshots: mocks.screenshots,
     requestScreenshot: mocks.requestScreenshot,
@@ -27,7 +27,7 @@ vi.mock("./api", () => ({
     stopScreenStream: mocks.stopScreenStream,
   },
 }));
-vi.mock("../auth/AuthProvider", () => ({
+vi.mock("../../../src/features/auth/AuthProvider", () => ({
   useAuth: () => ({ admin: { role: "LAB_ADMIN" } }),
 }));
 

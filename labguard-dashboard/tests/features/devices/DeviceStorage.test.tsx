@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { DeviceStorage } from "./DeviceStorage";
-import type { StorageEntry, StorageOperationResponse } from "../../lib/types";
+import { DeviceStorage } from "../../../src/features/devices/DeviceStorage";
+import type { StorageEntry, StorageOperationResponse } from "../../../src/lib/types";
 
 const mocks = vi.hoisted(() => ({
   scanStorage: vi.fn(),
@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
 }));
 
-vi.mock("./api", () => ({
+vi.mock("../../../src/features/devices/api", () => ({
   devicesApi: {
     scanStorage: mocks.scanStorage,
     scanStorageFolder: mocks.scanStorageFolder,
@@ -25,7 +25,7 @@ vi.mock("./api", () => ({
     purgeStorageQuarantine: mocks.purgeStorageQuarantine,
   },
 }));
-vi.mock("../../components/Toast", () => ({ useToast: () => mocks.toast }));
+vi.mock("../../../src/components/Toast", () => ({ useToast: () => mocks.toast }));
 
 const scanResult = {
   request_id: "scan-1",

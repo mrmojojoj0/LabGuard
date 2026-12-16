@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { DeviceDiagnostics } from "./DeviceDiagnostics";
+import { DeviceDiagnostics } from "../../../src/features/devices/DeviceDiagnostics";
 
 const mocks = vi.hoisted(() => ({
   liveInterfaces: vi.fn(),
@@ -11,13 +11,13 @@ const mocks = vi.hoisted(() => ({
   refreshSnapshot: vi.fn(),
 }));
 
-vi.mock("./api", () => ({
+vi.mock("../../../src/features/devices/api", () => ({
   devicesApi: {
     requestProcessOperation: mocks.requestProcessOperation,
     processRequest: mocks.processRequest,
   },
 }));
-vi.mock("../network/api", () => ({
+vi.mock("../../../src/features/network/api", () => ({
   networkApi: { liveInterfaces: mocks.liveInterfaces },
 }));
 

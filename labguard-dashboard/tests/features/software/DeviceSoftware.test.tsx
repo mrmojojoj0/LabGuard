@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { DeviceSoftware } from "./DeviceSoftware";
+import { DeviceSoftware } from "../../../src/features/software/DeviceSoftware";
 
 const mocks = vi.hoisted(() => ({ device: vi.fn(), refresh: vi.fn(), catalog: vi.fn(), jobs: vi.fn(), search: vi.fn(), details: vi.fn(), createJob: vi.fn(), toast: vi.fn(), role: { value: "LAB_ADMIN" as string } }));
-vi.mock("./api", () => ({ softwareApi: { device: mocks.device, refresh: mocks.refresh, catalog: mocks.catalog, jobs: mocks.jobs, searchWingetRepository: mocks.search, wingetPackageDetails: mocks.details, createJob: mocks.createJob } }));
-vi.mock("../auth/AuthProvider", () => ({ useAuth: () => ({ admin: { role: mocks.role.value } }) }));
-vi.mock("../../components/Toast", () => ({ useToast: () => mocks.toast }));
+vi.mock("../../../src/features/software/api", () => ({ softwareApi: { device: mocks.device, refresh: mocks.refresh, catalog: mocks.catalog, jobs: mocks.jobs, searchWingetRepository: mocks.search, wingetPackageDetails: mocks.details, createJob: mocks.createJob } }));
+vi.mock("../../../src/features/auth/AuthProvider", () => ({ useAuth: () => ({ admin: { role: mocks.role.value } }) }));
+vi.mock("../../../src/components/Toast", () => ({ useToast: () => mocks.toast }));
 
 function renderPanel() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });

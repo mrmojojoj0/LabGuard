@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { DeviceRdpAccess, makeRdpConnectionFile } from "./DeviceRdpAccess";
+import { DeviceRdpAccess, makeRdpConnectionFile } from "../../../src/features/devices/DeviceRdpAccess";
 
 const mocks = vi.hoisted(() => ({ requestRdp: vi.fn(), rdpRequest: vi.fn(), toast: vi.fn() }));
-vi.mock("./api", () => ({ devicesApi: { requestRdp: mocks.requestRdp, rdpRequest: mocks.rdpRequest } }));
-vi.mock("../../components/Toast", () => ({ useToast: () => mocks.toast }));
+vi.mock("../../../src/features/devices/api", () => ({ devicesApi: { requestRdp: mocks.requestRdp, rdpRequest: mocks.rdpRequest } }));
+vi.mock("../../../src/components/Toast", () => ({ useToast: () => mocks.toast }));
 
 beforeEach(() => {
   mocks.requestRdp.mockResolvedValue({ id: "request-1", device_id: "device-1", hostname: "LAB-PC-01", status: "PENDING", error_code: null, created_at: "2026-11-07T00:00:00Z", expires_at: "2026-11-07T00:02:00Z", access_expires_at: "2099-11-07T01:00:00Z" });

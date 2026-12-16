@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { SoftwareManagementControls } from "./SoftwareManagementControls";
+import { SoftwareManagementControls } from "../../../src/features/software/SoftwareManagementControls";
 
 const mocks = vi.hoisted(() => ({ catalog: vi.fn(), jobs: vi.fn(), createJob: vi.fn(), wingetSources: vi.fn(), searchWingetRepository: vi.fn(), importWingetPackage: vi.fn(), role: "LAB_ADMIN" as string, toast: vi.fn() }));
-vi.mock("./api", () => ({ softwareApi: { catalog: mocks.catalog, jobs: mocks.jobs, createJob: mocks.createJob, wingetSources: mocks.wingetSources, searchWingetRepository: mocks.searchWingetRepository, importWingetPackage: mocks.importWingetPackage } }));
-vi.mock("../auth/AuthProvider", () => ({ useAuth: () => ({ admin: { role: mocks.role } }) }));
-vi.mock("../../components/Toast", () => ({ useToast: () => mocks.toast }));
+vi.mock("../../../src/features/software/api", () => ({ softwareApi: { catalog: mocks.catalog, jobs: mocks.jobs, createJob: mocks.createJob, wingetSources: mocks.wingetSources, searchWingetRepository: mocks.searchWingetRepository, importWingetPackage: mocks.importWingetPackage } }));
+vi.mock("../../../src/features/auth/AuthProvider", () => ({ useAuth: () => ({ admin: { role: mocks.role } }) }));
+vi.mock("../../../src/components/Toast", () => ({ useToast: () => mocks.toast }));
 
 beforeEach(() => {
   mocks.role = "LAB_ADMIN";

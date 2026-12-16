@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { devicesApi } from "./api";
+import { devicesApi } from "../../../src/features/devices/api";
 
 afterEach(() => vi.unstubAllGlobals());
 

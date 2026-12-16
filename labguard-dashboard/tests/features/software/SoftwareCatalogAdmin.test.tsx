@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { SoftwareCatalogAdmin } from "./SoftwareCatalogAdmin";
+import { SoftwareCatalogAdmin } from "../../../src/features/software/SoftwareCatalogAdmin";
 
 const mocks = vi.hoisted(() => ({ catalog: vi.fn(), createCatalogPackage: vi.fn(), approveCatalogPackage: vi.fn(), rejectCatalogPackage: vi.fn(), revokeCatalogPackage: vi.fn(), wingetDiscoveryStatus: vi.fn(), wingetSources: vi.fn(), searchWingetRepository: vi.fn(), importWingetPackage: vi.fn(), toast: vi.fn() }));
-vi.mock("./api", () => ({ softwareApi: { catalog: mocks.catalog, createCatalogPackage: mocks.createCatalogPackage, approveCatalogPackage: mocks.approveCatalogPackage, rejectCatalogPackage: mocks.rejectCatalogPackage, revokeCatalogPackage: mocks.revokeCatalogPackage, wingetDiscoveryStatus: mocks.wingetDiscoveryStatus, wingetSources: mocks.wingetSources, searchWingetRepository: mocks.searchWingetRepository, importWingetPackage: mocks.importWingetPackage } }));
-vi.mock("../auth/AuthProvider", () => ({ useAuth: () => ({ admin: { role: "SUPER_ADMIN" } }) }));
-vi.mock("../../components/Toast", () => ({ useToast: () => mocks.toast }));
+vi.mock("../../../src/features/software/api", () => ({ softwareApi: { catalog: mocks.catalog, createCatalogPackage: mocks.createCatalogPackage, approveCatalogPackage: mocks.approveCatalogPackage, rejectCatalogPackage: mocks.rejectCatalogPackage, revokeCatalogPackage: mocks.revokeCatalogPackage, wingetDiscoveryStatus: mocks.wingetDiscoveryStatus, wingetSources: mocks.wingetSources, searchWingetRepository: mocks.searchWingetRepository, importWingetPackage: mocks.importWingetPackage } }));
+vi.mock("../../../src/features/auth/AuthProvider", () => ({ useAuth: () => ({ admin: { role: "SUPER_ADMIN" } }) }));
+vi.mock("../../../src/components/Toast", () => ({ useToast: () => mocks.toast }));
 
 beforeEach(() => {
   mocks.wingetDiscoveryStatus.mockResolvedValue({ available: true, version: "v1.9.0", error: null });

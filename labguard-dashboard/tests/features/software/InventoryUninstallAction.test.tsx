@@ -2,13 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { InventoryUninstallAction } from "./InventoryUninstallAction";
-import type { SoftwareItem } from "../../lib/types";
+import { InventoryUninstallAction } from "../../../src/features/software/InventoryUninstallAction";
+import type { SoftwareItem } from "../../../src/lib/types";
 
 const mocks = vi.hoisted(() => ({ jobs: vi.fn(), createJob: vi.fn(), catalog: vi.fn(), toast: vi.fn() }));
-vi.mock("./api", () => ({ softwareApi: { jobs: mocks.jobs, createJob: mocks.createJob, catalog: mocks.catalog } }));
-vi.mock("../auth/AuthProvider", () => ({ useAuth: () => ({ admin: { role: "LAB_ADMIN" } }) }));
-vi.mock("../../components/Toast", () => ({ useToast: () => mocks.toast }));
+vi.mock("../../../src/features/software/api", () => ({ softwareApi: { jobs: mocks.jobs, createJob: mocks.createJob, catalog: mocks.catalog } }));
+vi.mock("../../../src/features/auth/AuthProvider", () => ({ useAuth: () => ({ admin: { role: "LAB_ADMIN" } }) }));
+vi.mock("../../../src/components/Toast", () => ({ useToast: () => mocks.toast }));
 
 const item: SoftwareItem = {
   id: "inventory-1", device_id: "device-1", software_key: "a".repeat(64), entry_key: "b".repeat(64),

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { FilesPage } from "./FilesPage";
+import { FilesPage } from "../../../src/features/files/FilesPage";
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
 }));
 
-vi.mock("./api", () => ({
+vi.mock("../../../src/features/files/api", () => ({
   filesApi: {
     list: mocks.list,
     remove: mocks.remove,
@@ -22,13 +22,13 @@ vi.mock("./api", () => ({
     upload: mocks.upload,
   },
 }));
-vi.mock("../devices/api", () => ({
+vi.mock("../../../src/features/devices/api", () => ({
   devicesApi: { list: mocks.devices },
 }));
-vi.mock("../auth/AuthProvider", () => ({
+vi.mock("../../../src/features/auth/AuthProvider", () => ({
   useAuth: () => ({ admin: { role: "LAB_ADMIN" } }),
 }));
-vi.mock("../../components/Toast", () => ({
+vi.mock("../../../src/components/Toast", () => ({
   useToast: () => mocks.toast,
 }));
 

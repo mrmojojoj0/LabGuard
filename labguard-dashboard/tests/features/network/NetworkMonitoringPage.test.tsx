@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { NetworkMonitoringPage } from "./NetworkMonitoringPage";
+import { NetworkMonitoringPage } from "../../../src/features/network/NetworkMonitoringPage";
 
 const mocks = vi.hoisted(() => ({ connections: vi.fn(), events: vi.fn() }));
-vi.mock("./api", () => ({ networkApi: { connections: mocks.connections, events: mocks.events } }));
+vi.mock("../../../src/features/network/api", () => ({ networkApi: { connections: mocks.connections, events: mocks.events } }));
 
 beforeEach(() => {
   mocks.connections.mockResolvedValue({ lookups_enabled: true, public_ip_count: 1, connections: [{

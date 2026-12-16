@@ -1,9 +1,8 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Activity, Cpu, HardDrive, List, Network, Play, RefreshCw, Terminal as TerminalIcon } from "lucide-react";
+import { Activity, Cpu, HardDrive, List, Network, Play, RefreshCw } from "lucide-react";
 import { Button, Panel } from "../../components/ui";
 import { devicesApi } from "./api";
-import { DeviceTerminal } from "./DeviceTerminal";
 import { networkApi } from "../network/api";
 import type {
   DeviceProcessRequest,
@@ -18,7 +17,7 @@ const diagnosticTools = [
   { id: "processes", label: "Process list", icon: List },
 ] as const;
 
-type DiagnosticTool = (typeof diagnosticTools)[number]["id"] | "terminal";
+type DiagnosticTool = (typeof diagnosticTools)[number]["id"];
 
 function formatBytes(bytes: number | null | undefined): string {
   if (bytes == null || !Number.isFinite(bytes)) return "Unavailable";
@@ -55,25 +54,16 @@ export function DeviceDiagnostics({
   snapshot,
   snapshotStale,
   refreshSnapshot,
-  isSuperAdmin = false,
 }: {
   deviceId: string;
   isOnline: boolean;
   snapshot: TelemetrySnapshot | null | undefined;
   snapshotStale: boolean;
   refreshSnapshot: () => Promise<void>;
-  isSuperAdmin?: boolean;
 }) {
   const [selectedTool, setSelectedTool] = useState<DiagnosticTool>("system");
   const [networkResult, setNetworkResult] = useState<LiveNetworkInterfacesResponse | null>(null);
   const [processRequestId, setProcessRequestId] = useState<string | null>(null);
-  const availableTools = isSuperAdmin
-    ? [...diagnosticTools, { id: "terminal" as const, label: "Remote terminal", icon: TerminalIcon }]
-    : diagnosticTools;
-
-  useEffect(() => {
-    if (!isSuperAdmin && selectedTool === "terminal") setSelectedTool("system");
-  }, [isSuperAdmin, selectedTool]);
 
   const snapshotCheck = useMutation({ mutationFn: refreshSnapshot });
   const networkCheck = useMutation({
@@ -94,7 +84,7 @@ export function DeviceDiagnostics({
     retry: false,
   });
 
-  const selected = availableTools.find((tool) => tool.id === selectedTool);
+  const selected = diagnosticTools.find((tool) => tool.id === selectedTool);
   const selectedLabel = selected?.label ?? "System summary";
   const pending =
     (selectedTool === "system" || selectedTool === "storage") && snapshotCheck.isPending ||
@@ -121,7 +111,7 @@ export function DeviceDiagnostics({
             <Cpu size={14} /> Diagnostics
           </div>
           <nav aria-label="Diagnostic tools" className="grid gap-1">
-            {availableTools.map((tool) => {
+            {diagnosticTools.map((tool) => {
               const Icon = tool.icon;
               return (
                 <button
@@ -137,9 +127,7 @@ export function DeviceDiagnostics({
             })}
           </nav>
           <p className="mt-4 px-2 text-[11px] leading-relaxed text-[var(--color-muted)]">
-            {isSuperAdmin
-              ? "Read-only checks plus a SUPER_ADMIN terminal for authorized repair work."
-              : "Fixed, read-only diagnostic checks."}
+            Fixed, read-only diagnostic checks.
           </p>
         </aside>
 
@@ -152,23 +140,16 @@ export function DeviceDiagnostics({
               </p> */}
               {selectedLabel}
             </div>
-            {selectedTool !== "terminal" && (
-              <Button
+            <Button
                 className="gap-1.5"
                 disabled={pending || (selectedTool === "network" || selectedTool === "processes") && !isOnline}
                 onClick={runSelectedTool}
               >
                 {pending ? <RefreshCw size={14} className="animate-spin" /> : <Play size={14} />}
                 {pending ? "Checking…" : "Run check"}
-              </Button>
-            )}
+            </Button>
           </div>
 
-          {selectedTool === "terminal" ? (
-            <div className="mt-4">
-              <DeviceTerminal deviceId={deviceId} isOnline={isOnline} />
-            </div>
-          ) : (
           <div className="mt-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3 font-mono text-[12px]">
             <div className="mb-2 flex items-center justify-between gap-3 border-b border-[var(--color-border)] pb-2 text-[11px] text-[var(--color-muted)]">
               <span>Read-only diagnostic output</span>
@@ -258,7 +239,6 @@ export function DeviceDiagnostics({
               <p className="py-3 text-[var(--color-muted)]">Requesting a read-only process list…</p>
             )}
           </div>
-          )}
         </div>
       </div>
     </Panel>

@@ -244,94 +244,77 @@ export function DeviceScreenshotPanel({ deviceId }: { deviceId: string }) {
     <Panel>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="m-0 flex items-center gap-2 text-[13px] font-bold"><Monitor size={15} /> Remote Screen <span className="rounded bg-[var(--color-surface-subtle)] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--color-muted)]">View-only</span></h2>
-          <p className="mb-0 mt-1 text-[12px] text-[var(--color-muted)]">View-only Remote Screen · target up to 24 FPS · no mouse or keyboard control and no recording. It runs until you stop it or leave this page.</p>
+          <h2 className="m-0 flex items-center gap-2 text-[13px] font-bold"><Monitor size={15} /> Remote screen <span className="rounded-full bg-[var(--color-surface-subtle)] px-2 py-1 text-[10px] font-semibold text-[var(--color-muted)]">View only</span></h2>
+          <p className="mb-0 mt-1 text-[12px] text-[var(--color-muted)]">Watch this computer without controlling it.</p>
         </div>
-        {streamId
-          ? <Button className="border-sky-300 text-sky-800" disabled={stopStream.isPending} onClick={() => stopStream.mutate(streamId)}><Square size={13} /> {stopStream.isPending ? "Stopping…" : "Stop Remote Screen"}</Button>
-          : <Button className="border-sky-300 text-sky-800" disabled={startStream.isPending || request.isPending} onClick={() => startStream.mutate()}><Monitor size={14} /> {startStream.isPending ? "Starting…" : "Start Remote Screen"}</Button>}
+        {streamId && <div className="flex items-center gap-3">
+          <span className="rounded-full bg-emerald-100 px-3 py-1 text-[12px] font-medium text-emerald-800" role="status">{stopStream.isPending ? "Ending preview…" : "Live preview"}</span>
+          <Button disabled={stopStream.isPending} onClick={() => stopStream.mutate(streamId)}><Square size={13} /> Stop preview</Button>
+        </div>}
       </div>
-      <div className="mb-3 flex flex-wrap items-end gap-5">
-        <label className="grid gap-1 text-[12px] font-medium">
-          Video transport
-          <select
-            className="min-h-9 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[12px]"
-            value={transport}
-            disabled={Boolean(streamId) || startStream.isPending}
-            onChange={(event) => setTransport(event.target.value === "webrtc" ? "webrtc" : "mjpeg")}
-          >
-            <option value="mjpeg">Original MJPEG (consistent quality)</option>
-            <option value="webrtc">H.264 WebRTC (lower bandwidth)</option>
-          </select>
-        </label>
-        <label className="grid gap-1 text-[12px] font-medium">
-          Resolution
-          <select
-            className="min-h-9 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[12px]"
-            value={resolution}
-            disabled={Boolean(streamId) || startStream.isPending}
-            onChange={(event) => setResolution(event.target.value === "1080p" ? "1080p" : "720p")}
-          >
-            <option value="720p">720p (1280×720)</option>
-            <option value="1080p">1080p (1920×1080)</option>
-          </select>
-        </label>
-        <label className="grid min-w-48 gap-1 text-[12px] font-medium">
-          <span className="flex items-center justify-between gap-3">Source image quality <output>{quality}</output></span>
-          <input
-            type="range"
-            min={20}
-            max={80}
-            step={5}
-            value={quality}
-            aria-label="Source image quality"
-            disabled={Boolean(streamId) || startStream.isPending}
-            onChange={(event) => setQuality(Number(event.target.value))}
-          />
-          <span className="text-[11px] font-normal text-[var(--color-muted)]">{transport === "webrtc" ? "Controls source detail before H.264 encoding." : "Controls JPEG frame detail for the original stream."}</span>
-        </label>
-      </div>
-      <p className="mb-3 mt-0 text-[11px] text-[var(--color-muted)]">{transport === "webrtc" ? "H.264 WebRTC is relayed through the server and may adapt to network conditions." : "MJPEG sends each captured JPEG frame directly through the server without an H.264 re-encode."}</p>
-      <div className="aspect-video overflow-hidden rounded-lg border border-[var(--color-border)] bg-black">
+      {!streamId && <details className="mb-3 rounded-lg border border-[var(--color-border)] px-3 py-2">
+        <summary className="cursor-pointer text-[12px] font-medium">Connection settings</summary>
+        <div className="mt-3 flex flex-wrap items-end gap-5">
+          <label className="grid gap-1 text-[12px] font-medium">
+            Connection type
+            <select className="min-h-9 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[12px]" value={transport} disabled={startStream.isPending} onChange={(event) => setTransport(event.target.value === "webrtc" ? "webrtc" : "mjpeg")}>
+              <option value="mjpeg">Recommended</option>
+              <option value="webrtc">Lower data use</option>
+            </select>
+          </label>
+          <label className="grid gap-1 text-[12px] font-medium">
+            Screen size
+            <select className="min-h-9 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[12px]" value={resolution} disabled={startStream.isPending} onChange={(event) => setResolution(event.target.value === "1080p" ? "1080p" : "720p")}>
+              <option value="720p">Standard</option>
+              <option value="1080p">High</option>
+            </select>
+          </label>
+          <label className="grid min-w-48 gap-1 text-[12px] font-medium">
+            Image quality
+            <input type="range" min={20} max={80} step={5} value={quality} aria-label="Image quality" disabled={startStream.isPending} onChange={(event) => setQuality(Number(event.target.value))} />
+            <span className="text-[11px] font-normal text-[var(--color-muted)]">Higher quality may use more data.</span>
+          </label>
+        </div>
+      </details>}
+      <div className="aspect-video overflow-hidden rounded-lg border border-[var(--color-border)] bg-slate-950">
         {streamId
           ? activeTransport === "mjpeg"
-            ? <img
-                className="h-full w-full object-contain"
-                src={devicesApi.screenStreamUrl(deviceId, streamId)}
-                alt="Live client screen preview"
-                onError={() => {
-                  if (imageErrorStreamRef.current === streamId) return;
-                  imageErrorStreamRef.current = streamId;
-                  setStreamError("The live screen stream stopped or could not be loaded.");
-                  stopLivePreview(streamId);
-                }}
-              />
-            : <video
-              ref={videoRef}
-              className="h-full w-full object-contain"
-              autoPlay
-              muted
-              playsInline
-              aria-label="Live client screen preview"
-            />
-          : <div className="grid h-full place-items-center px-4 text-center text-[12px] text-white/70"><div><Monitor className="mx-auto mb-2" size={28} /><p className="m-0">{startStream.isPending ? "Connecting to device…" : "Preview is stopped."}</p></div></div>}
+            ? <img className="h-full w-full object-contain" src={devicesApi.screenStreamUrl(deviceId, streamId)} alt="Live computer screen" onError={() => {
+                if (imageErrorStreamRef.current === streamId) return;
+                imageErrorStreamRef.current = streamId;
+                setStreamError("The live screen could not be loaded.");
+                stopLivePreview(streamId);
+              }} />
+            : <video ref={videoRef} className="h-full w-full object-contain" autoPlay muted playsInline aria-label="Live computer screen" />
+          : <div className="grid h-full place-items-center px-4 text-center text-white">
+              <div>
+                <Monitor className="mx-auto mb-3 text-slate-400" size={42} />
+                <h3 className="mb-2 text-lg font-semibold">{startStream.isPending ? "Starting preview" : "Ready to connect"}</h3>
+                <p className="mb-5 text-[13px] text-slate-400">{startStream.isPending ? "Waiting for the computer to respond." : "Start a session to view this computer's screen."}</p>
+                <Button disabled={startStream.isPending || request.isPending} onClick={() => startStream.mutate()}><Monitor size={14} /> {startStream.isPending ? "Starting…" : "Start preview"}</Button>
+              </div>
+            </div>}
       </div>
-      <p className="mb-0 mt-2 text-[12px] text-[var(--color-muted)]" role="status">{streamId ? "Preview is active. Actual frame rate depends on device performance and network speed." : "Preview is stopped."}</p>
       {streamErrorMessage && <p className="mb-0 mt-2 text-[12px] text-red-600" role="alert">{streamErrorMessage}</p>}
     </Panel>
-    <Panel>
-      <div className="flex flex-wrap items-center gap-3">
-        <Button disabled={request.isPending || Boolean(streamId) || startStream.isPending} onClick={() => request.mutate()}><Camera size={14} /> {request.isPending ? "Requesting…" : "Capture screen"}</Button>
-        <span className="text-[12px] text-[var(--color-muted)]">Requires an online device with an active Windows desktop session.</span>
+    <details className="rounded-lg border border-[var(--color-border)] px-3 py-2">
+      <summary className="cursor-pointer text-[12px] font-medium">Screen captures</summary>
+      <div className="mt-3 grid gap-3">
+        <Panel>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button disabled={request.isPending || Boolean(streamId) || startStream.isPending} onClick={() => request.mutate()}><Camera size={14} /> {request.isPending ? "Capturing…" : "Capture screen"}</Button>
+            <span className="text-[12px] text-[var(--color-muted)]">Save a still image from this computer.</span>
+          </div>
+          {request.isError && <p className="mb-0 mt-2 text-[12px] text-red-600">{request.error.message}</p>}
+        </Panel>
+        {captures.isError && <QueryError error={captures.error} />}
+        <Panel>
+          <div className="mb-4 flex items-center justify-between"><h2 className="m-0 text-[13px] font-bold">Recent captures</h2><span className="text-[12px] text-[var(--color-muted)]">Kept for 24 hours</span></div>
+          {captures.isLoading ? <Skeleton rows={3} /> : captures.data?.length ?
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{captures.data.map((capture) => <CaptureCard key={capture.id} capture={capture} deleting={remove.isPending} onDelete={() => remove.mutate(capture.id)} />)}</div>
+            : <Empty title="No captures yet" detail="Capture the screen to save an image here." />}
+        </Panel>
       </div>
-      {request.isError && <p className="mb-0 mt-2 text-[12px] text-red-600">{request.error.message}</p>}
-    </Panel>
-    {captures.isError && <QueryError error={captures.error} />}
-    <Panel>
-      <div className="mb-4 flex items-center justify-between"><h2 className="m-0 text-[13px] font-bold">Device captures</h2><span className="text-[12px] text-[var(--color-muted)]">Auto-delete after 24 hours</span></div>
-      {captures.isLoading ? <Skeleton rows={3} /> : captures.data?.length ?
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{captures.data.map((capture) => <CaptureCard key={capture.id} capture={capture} deleting={remove.isPending} onDelete={() => remove.mutate(capture.id)} />)}</div>
-        : <Empty title="No screenshots captured" detail="Request a screen capture for this device." />}
-    </Panel>
+    </details>
   </div>;
 }

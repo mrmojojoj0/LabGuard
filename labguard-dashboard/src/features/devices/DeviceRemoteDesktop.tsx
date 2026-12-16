@@ -4,9 +4,21 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { Copy, Keyboard, Maximize, Monitor, MoreHorizontal, MousePointer2, Send, Square, X } from "lucide-react";
+import {
+  Copy,
+  GripVertical,
+  Keyboard,
+  Maximize,
+  Monitor,
+  MoreHorizontal,
+  MousePointer2,
+  Send,
+  Square,
+  X,
+} from "lucide-react";
 import { flushSync } from "react-dom";
 import { Button, Panel, PanelTitle } from "../../components/ui";
 import { useAuth } from "../auth/AuthProvider";
@@ -26,28 +38,148 @@ type TouchPointer = {
   startY: number;
 };
 
+type TwoFingerTap = {
+  startedAt: number;
+  x: number;
+  y: number;
+  moved: boolean;
+};
+
+type ToolsDrag = {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  startLeft: number;
+  startTop: number;
+  moved: boolean;
+};
+
+type MobileKeyPress = {
+  code: string;
+  repeatTimer: ReturnType<typeof setTimeout> | null;
+  repeatInterval: ReturnType<typeof setInterval> | null;
+};
+
 const REMOTE_CURSOR_STYLES = new Set([
-  "default", "text", "wait", "crosshair", "n-resize", "nesw-resize",
-  "ew-resize", "nwse-resize", "move", "not-allowed", "pointer",
-  "progress", "help", "ns-resize",
+  "default",
+  "text",
+  "wait",
+  "crosshair",
+  "n-resize",
+  "nesw-resize",
+  "ew-resize",
+  "nwse-resize",
+  "move",
+  "not-allowed",
+  "pointer",
+  "progress",
+  "help",
+  "ns-resize",
 ]);
 const MAX_CLIPBOARD_BYTES = 32 * 1024;
+const TWO_FINGER_TAP_MOVE_THRESHOLD = 12;
+const TWO_FINGER_TAP_MAX_DURATION = 500;
+const MOBILE_KEY_ROWS: Array<
+  Array<{ label: string; code: string; wide?: number }>
+> = [
+  [
+    { label: "Esc", code: "Escape" },
+    { label: "`", code: "Backquote" },
+    ..."1234567890".split("").map((n) => ({ label: n, code: `Digit${n}` })),
+    { label: "-", code: "Minus" },
+    { label: "=", code: "Equal" },
+    { label: "⌫", code: "Backspace", wide: 1.5 },
+  ],
+  [
+    { label: "Tab", code: "Tab", wide: 1.4 },
+    ..."QWERTYUIOP"
+      .split("")
+      .map((letter) => ({ label: letter, code: `Key${letter}` })),
+    { label: "[", code: "BracketLeft" },
+    { label: "]", code: "BracketRight" },
+    { label: "\\", code: "Backslash" },
+    { label: "Del", code: "Delete" },
+  ],
+  [
+    { label: "Caps", code: "CapsLock", wide: 1.6 },
+    ..."ASDFGHJKL"
+      .split("")
+      .map((letter) => ({ label: letter, code: `Key${letter}` })),
+    { label: ";", code: "Semicolon" },
+    { label: "'", code: "Quote" },
+    { label: "Enter", code: "Enter", wide: 2 },
+  ],
+  [
+    { label: "Shift", code: "ShiftLeft", wide: 1.8 },
+    ..."ZXCVBNM"
+      .split("")
+      .map((letter) => ({ label: letter, code: `Key${letter}` })),
+    { label: ",", code: "Comma" },
+    { label: ".", code: "Period" },
+    { label: "/", code: "Slash" },
+    { label: "↑", code: "ArrowUp" },
+    { label: "Shift", code: "ShiftRight", wide: 1.8 },
+  ],
+  [
+    { label: "Ctrl", code: "ControlLeft", wide: 1.2 },
+    { label: "Win", code: "MetaLeft", wide: 1.2 },
+    { label: "Alt", code: "AltLeft", wide: 1.2 },
+    { label: "Space", code: "Space", wide: 5 },
+    { label: "Alt", code: "AltRight", wide: 1.2 },
+    { label: "←", code: "ArrowLeft" },
+    { label: "↓", code: "ArrowDown" },
+    { label: "↑", code: "ArrowUp" },
+    { label: "→", code: "ArrowRight" },
+  ],
+];
+const MOBILE_MODIFIER_CODES = new Set([
+  "ShiftLeft",
+  "ShiftRight",
+  "ControlLeft",
+  "ControlRight",
+  "AltLeft",
+  "AltRight",
+  "MetaLeft",
+  "MetaRight",
+]);
+
+function createInputEventId(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
 
 export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
   const { admin } = useAuth();
   const [session, setSession] = useState<ActiveSession | null>(null);
-  const [phase, setPhase] = useState<"stopped" | "starting" | "connecting" | "active" | "stopping">("stopped");
+  const [phase, setPhase] = useState<
+    "stopped" | "starting" | "connecting" | "active" | "stopping"
+  >("stopped");
   const [resolution, setResolution] = useState<"720p" | "1080p">("720p");
   const [quality, setQuality] = useState(70);
-  const [videoTransport, setVideoTransport] = useState<"webrtc" | "mjpeg">("webrtc");
+  const [videoTransport, setVideoTransport] = useState<"webrtc" | "mjpeg">(
+    "webrtc",
+  );
   const [clipboardEnabled, setClipboardEnabled] = useState(false);
   const [clipboardUpdating, setClipboardUpdating] = useState(false);
   const [clipboardPayload, setClipboardPayload] = useState<string | null>(null);
   const [clipboardStatus, setClipboardStatus] = useState<string | null>(null);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
-  const [keyboardText, setKeyboardText] = useState("");
+  const [toolsPosition, setToolsPosition] = useState<{
+    left: number;
+    top: number;
+  } | null>(null);
   const [keyboardStatus, setKeyboardStatus] = useState<string | null>(null);
+  const [mobileKeyboardCompact, setMobileKeyboardCompact] = useState(true);
+  const [mobileModifiers, setMobileModifiers] = useState<string[]>([]);
+  const [heldMobileKeys, setHeldMobileKeys] = useState<string[]>([]);
   const [remoteCursor, setRemoteCursor] = useState("default");
   const [error, setError] = useState<string | null>(null);
   const [inputError, setInputError] = useState<string | null>(null);
@@ -55,42 +187,54 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
   const [stopRequestPending, setStopRequestPending] = useState(false);
   const sessionIdRef = useRef<string | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const imageRef = useRef<HTMLImageElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const keyboardInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const toolsContainerRef = useRef<HTMLDivElement | null>(null);
+  const toolsDragRef = useRef<ToolsDrag | null>(null);
+  const suppressToolsClickRef = useRef(false);
   const inputChannelRef = useRef<RTCDataChannel | null>(null);
   const pressedKeysRef = useRef(new Set<string>());
+  const mobileModifiersRef = useRef(new Set<string>());
+  const mobileKeyPressesRef = useRef(new Map<number, MobileKeyPress>());
+  const suppressMobileClickRef = useRef(false);
   const pressedButtonsRef = useRef(new Set<string>());
   const touchPointersRef = useRef(new Map<number, TouchPointer>());
   const touchScrollActiveRef = useRef(false);
   const touchScrollCenterRef = useRef<{ x: number; y: number } | null>(null);
+  const twoFingerTapRef = useRef<TwoFingerTap | null>(null);
   const clipboardEnabledRef = useRef(false);
   const lastMoveAtRef = useRef(0);
   const mountedRef = useRef(false);
 
-  const stopSession = useCallback(async (sessionId: string, reason?: string) => {
-    if (sessionIdRef.current !== sessionId) return;
-    sessionIdRef.current = null;
-    setSession(null);
-    setKeyboardOpen(false);
-    setToolsOpen(false);
-    setKeyboardStatus(null);
-    clipboardEnabledRef.current = false;
-    setClipboardEnabled(false);
-    setClipboardPayload(null);
-    setStopRequestPending(true);
-    setPhase("stopped");
-    if (reason) setError(reason);
-    try {
-      await devicesApi.stopRemoteDesktop(deviceId, sessionId);
-    } catch (stopError) {
-      const message = stopError instanceof Error
-        ? stopError.message
-        : "Could not stop the Remote Desktop session.";
-      setError((current) => current ?? message);
-    } finally {
-      setStopRequestPending(false);
-    }
-  }, [deviceId]);
+  const stopSession = useCallback(
+    async (sessionId: string, reason?: string) => {
+      if (sessionIdRef.current !== sessionId) return;
+      sessionIdRef.current = null;
+      setSession(null);
+      setKeyboardOpen(false);
+      setToolsOpen(false);
+      setKeyboardStatus(null);
+      clipboardEnabledRef.current = false;
+      setClipboardEnabled(false);
+      setClipboardUpdating(false);
+      setClipboardPayload(null);
+      setStopRequestPending(true);
+      setPhase("stopped");
+      if (reason) setError(reason);
+      try {
+        await devicesApi.stopRemoteDesktop(deviceId, sessionId);
+      } catch (stopError) {
+        const message =
+          stopError instanceof Error
+            ? stopError.message
+            : "Could not stop the Remote Desktop session.";
+        setError((current) => current ?? message);
+      } finally {
+        setStopRequestPending(false);
+      }
+    },
+    [deviceId],
+  );
 
   useEffect(() => {
     mountedRef.current = true;
@@ -101,6 +245,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
       setSession(null);
       clipboardEnabledRef.current = false;
       setClipboardEnabled(false);
+      setClipboardUpdating(false);
       setClipboardPayload(null);
       setPhase("stopped");
       stopMessageForDevice(deviceId, sessionId);
@@ -120,8 +265,36 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
       setIsFullscreen(document.fullscreenElement === stageRef.current);
     };
     document.addEventListener("fullscreenchange", updateFullscreen);
-    return () => document.removeEventListener("fullscreenchange", updateFullscreen);
+    return () =>
+      document.removeEventListener("fullscreenchange", updateFullscreen);
   }, []);
+
+  const enableClipboardSharing = useCallback(async () => {
+    const activeSession = session;
+    if (!activeSession || clipboardEnabledRef.current) return;
+    clipboardEnabledRef.current = true;
+    setClipboardEnabled(true);
+    setClipboardUpdating(true);
+    setClipboardStatus("Enabling clipboard sharing…");
+    try {
+      await devicesApi.setRemoteDesktopClipboardSharing(
+        deviceId,
+        activeSession.session_id,
+        true,
+      );
+      setClipboardStatus("Clipboard sharing is enabled for this session.");
+    } catch (clipboardError) {
+      clipboardEnabledRef.current = false;
+      setClipboardEnabled(false);
+      setClipboardStatus(
+        clipboardError instanceof Error
+          ? clipboardError.message
+          : "Could not enable clipboard sharing.",
+      );
+    } finally {
+      setClipboardUpdating(false);
+    }
+  }, [deviceId, session]);
 
   useEffect(() => {
     if (!session) return;
@@ -132,32 +305,44 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
     const videoTransceiver = usesWebRtcVideo
       ? peer.addTransceiver("video", { direction: "recvonly" })
       : null;
-    const inputChannel = peer.createDataChannel("labguard-input", { ordered: true });
+    const inputChannel = peer.createDataChannel("labguard-input", {
+      ordered: true,
+    });
     inputChannelRef.current = inputChannel;
     setPhase("connecting");
     if (usesWebRtcVideo) {
-      const h264 = RTCRtpSender.getCapabilities("video")?.codecs.filter(
-        (codec) => codec.mimeType.toLowerCase() === "video/h264",
-      ) ?? [];
+      const h264 =
+        RTCRtpSender.getCapabilities("video")?.codecs.filter(
+          (codec) => codec.mimeType.toLowerCase() === "video/h264",
+        ) ?? [];
       if (!h264.length || videoTransceiver === null) {
         setError("This browser does not support H.264 WebRTC video.");
-        void stopSession(sessionId, "Remote Desktop requires H.264 WebRTC video.");
+        void stopSession(
+          sessionId,
+          "Remote Desktop requires H.264 WebRTC video.",
+        );
         return () => peer.close();
       }
       videoTransceiver.setCodecPreferences(h264);
     }
     peer.ontrack = (event) => {
       if (videoRef.current) {
-        videoRef.current.srcObject = event.streams[0] ?? new MediaStream([event.track]);
+        videoRef.current.srcObject =
+          event.streams[0] ?? new MediaStream([event.track]);
       }
     };
     peer.onconnectionstatechange = () => {
       if (peer.connectionState === "failed" && !disposed) {
-        void stopSession(sessionId, "The Remote Desktop WebRTC connection failed.");
+        void stopSession(
+          sessionId,
+          "The Remote Desktop WebRTC connection failed.",
+        );
       }
     };
     inputChannel.onopen = () => {
-      if (!disposed) setPhase("active");
+      if (disposed) return;
+      setPhase("active");
+      void enableClipboardSharing();
     };
     inputChannel.onclose = () => {
       if (!disposed && sessionIdRef.current === sessionId) {
@@ -176,33 +361,50 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
           hotspot_y?: number;
           text_base64?: string;
         };
-        if (message.kind === "cursor" && message.cursor
-          && REMOTE_CURSOR_STYLES.has(message.cursor)) {
+        if (
+          message.kind === "cursor" &&
+          message.cursor &&
+          REMOTE_CURSOR_STYLES.has(message.cursor)
+        ) {
           const hotspotX = message.hotspot_x;
           const hotspotY = message.hotspot_y;
-          const imageIsValid = typeof message.image_base64 === "string"
-            && message.image_base64.length <= 32768
-            && /^[A-Za-z0-9+/]+={0,2}$/.test(message.image_base64)
-            && typeof hotspotX === "number" && Number.isInteger(hotspotX)
-            && typeof hotspotY === "number" && Number.isInteger(hotspotY)
-            && hotspotX >= 0 && hotspotX < 256
-            && hotspotY >= 0 && hotspotY < 256;
-          setRemoteCursor(imageIsValid
-            ? `url("data:image/png;base64,${message.image_base64}") ${hotspotX} ${hotspotY}, ${message.cursor}`
-            : message.cursor);
+          const imageIsValid =
+            typeof message.image_base64 === "string" &&
+            message.image_base64.length <= 32768 &&
+            /^[A-Za-z0-9+/]+={0,2}$/.test(message.image_base64) &&
+            typeof hotspotX === "number" &&
+            Number.isInteger(hotspotX) &&
+            typeof hotspotY === "number" &&
+            Number.isInteger(hotspotY) &&
+            hotspotX >= 0 &&
+            hotspotX < 256 &&
+            hotspotY >= 0 &&
+            hotspotY < 256;
+          setRemoteCursor(
+            imageIsValid
+              ? `url("data:image/png;base64,${message.image_base64}") ${hotspotX} ${hotspotY}, ${message.cursor}`
+              : message.cursor,
+          );
           return;
         }
-        if (message.kind === "clipboard.changed" && clipboardEnabledRef.current
-          && typeof message.text_base64 === "string") {
+        if (
+          message.kind === "clipboard.changed" &&
+          clipboardEnabledRef.current &&
+          typeof message.text_base64 === "string"
+        ) {
           setClipboardPayload(message.text_base64);
-          setClipboardStatus("Remote PC clipboard updated. Use Copy latest remote clipboard to copy it here.");
+          setClipboardStatus(
+            "Remote PC clipboard updated. Use Copy latest remote clipboard to copy it here.",
+          );
           return;
         }
         if (message.kind === "ack" && message.accepted === false) {
-          setInputError(message.code?.replaceAll("_", " ") ?? "Remote input was not accepted.");
+          setInputError(
+            "Some input could not be sent. Please try again.",
+          );
         }
       } catch {
-        setInputError("The Remote Desktop input channel returned an invalid response.");
+        setInputError("The connection had a problem. Please try again.");
       }
     };
     const connect = async () => {
@@ -210,11 +412,16 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
       await peer.setLocalDescription(offer);
       await waitForIceGathering(peer);
       const local = peer.localDescription;
-      if (!local?.sdp) throw new Error("The browser did not create a WebRTC offer.");
-      const answer = await devicesApi.negotiateRemoteDesktop(deviceId, sessionId, {
-        type: "offer",
-        sdp: local.sdp,
-      });
+      if (!local?.sdp)
+        throw new Error("The browser did not create a WebRTC offer.");
+      const answer = await devicesApi.negotiateRemoteDesktop(
+        deviceId,
+        sessionId,
+        {
+          type: "offer",
+          sdp: local.sdp,
+        },
+      );
       if (!disposed) await peer.setRemoteDescription(answer);
     };
     void connect().catch((connectError: unknown) => {
@@ -228,29 +435,34 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
     });
     return () => {
       disposed = true;
-      if (inputChannelRef.current === inputChannel) inputChannelRef.current = null;
+      if (inputChannelRef.current === inputChannel)
+        inputChannelRef.current = null;
       peer.close();
       if (videoRef.current) videoRef.current.srcObject = null;
     };
-  }, [deviceId, session, stopSession]);
+  }, [deviceId, enableClipboardSharing, session, stopSession]);
 
   const start = async () => {
     if (
-      typeof RTCPeerConnection === "undefined"
-      || (videoTransport === "webrtc"
-        && (typeof RTCRtpSender === "undefined"
-          || typeof RTCRtpSender.getCapabilities !== "function"))
+      typeof RTCPeerConnection === "undefined" ||
+      (videoTransport === "webrtc" &&
+        (typeof RTCRtpSender === "undefined" ||
+          typeof RTCRtpSender.getCapabilities !== "function"))
     ) {
       setError("This browser does not support WebRTC Remote Desktop.");
       return;
     }
-    if (!window.confirm(
-      "Start an interactive Remote Desktop session? You will be able to move the mouse, click, scroll, and type on this PC. This action is recorded in the audit log.",
-    )) return;
+    if (
+      !window.confirm(
+        "Start remote access to this computer? Your session will be logged, and clipboard sharing will turn on automatically.",
+      )
+    )
+      return;
     setError(null);
     setInputError(null);
     setClipboardEnabled(false);
     clipboardEnabledRef.current = false;
+    setClipboardUpdating(false);
     setClipboardPayload(null);
     setClipboardStatus(null);
     setRemoteCursor("default");
@@ -276,19 +488,23 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
       }
     } catch (startError) {
       setPhase("stopped");
-      setError(startError instanceof Error
-        ? startError.message
-        : "Could not start Remote Desktop.");
+      setError(
+        startError instanceof Error
+          ? startError.message
+          : "Could not start Remote Desktop.",
+      );
     }
   };
 
   const sendInput = (payload: Record<string, unknown>) => {
     const channel = inputChannelRef.current;
     if (channel?.readyState !== "open") return false;
-    channel.send(JSON.stringify({
-      ...payload,
-      event_id: crypto.randomUUID(),
-    }));
+    channel.send(
+      JSON.stringify({
+        ...payload,
+        event_id: createInputEventId(),
+      }),
+    );
     return true;
   };
 
@@ -297,69 +513,111 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
       setToolsOpen(true);
       setKeyboardOpen(true);
     });
-    keyboardInputRef.current?.focus({ preventScroll: true });
   };
 
   const toggleMobileKeyboard = () => {
     if (keyboardOpen) {
+      for (const code of mobileModifiersRef.current)
+        sendInput({ kind: "keyboard.key", code, pressed: false });
+      mobileModifiersRef.current.clear();
+      setMobileModifiers([]);
       setKeyboardOpen(false);
       return;
     }
     openMobileKeyboard();
   };
 
-  const sendKeyboardText = () => {
-    try {
-      if (!keyboardText.length) throw new Error("Type something before sending it to the remote PC.");
-      const textBase64 = encodeClipboardText(keyboardText);
-      if (!sendInput({ kind: "keyboard.text", text_base64: textBase64 })) {
-        throw new Error("The Remote Desktop input channel is not ready.");
+  const pressMobileKey = (code: string) => {
+    if (phase !== "active") return;
+    if (MOBILE_MODIFIER_CODES.has(code)) {
+      const pressed = mobileModifiersRef.current;
+      if (pressed.has(code)) {
+        pressed.delete(code);
+        sendInput({ kind: "keyboard.key", code, pressed: false });
+      } else {
+        if (!sendInput({ kind: "keyboard.key", code, pressed: true })) {
+          setKeyboardStatus("The Remote Desktop input channel is not ready.");
+          return;
+        }
+        pressed.add(code);
       }
-      setKeyboardStatus("Text sent to the remote PC.");
-      setKeyboardText("");
-    } catch (keyboardError) {
-      setKeyboardStatus(keyboardError instanceof Error
-        ? keyboardError.message
-        : "Could not send text to the remote PC.");
+      setMobileModifiers(Array.from(pressed));
+      return;
     }
+    if (!sendInput({ kind: "keyboard.key", code, pressed: true })) {
+      setKeyboardStatus("The Remote Desktop input channel is not ready.");
+      return;
+    }
+    sendInput({ kind: "keyboard.key", code, pressed: false });
+    for (const modifier of mobileModifiersRef.current)
+      sendInput({ kind: "keyboard.key", code: modifier, pressed: false });
+    mobileModifiersRef.current.clear();
+    setMobileModifiers([]);
+    setKeyboardStatus(null);
   };
 
-  const updateClipboardSharing = async (enabled: boolean) => {
-    const activeSession = session;
-    if (!activeSession) return;
-    const previousEnabled = clipboardEnabledRef.current;
-    clipboardEnabledRef.current = enabled;
-    setClipboardEnabled(enabled);
-    setClipboardUpdating(true);
-    setClipboardStatus(enabled ? "Enabling clipboard sharing…" : "Disabling clipboard sharing…");
-    try {
-      await devicesApi.setRemoteDesktopClipboardSharing(
-        deviceId,
-        activeSession.session_id,
-        enabled,
-      );
-      setClipboardStatus(enabled
-        ? "Clipboard sharing is enabled for this session."
-        : "Clipboard sharing is disabled.");
-      if (!enabled) setClipboardPayload(null);
-    } catch (clipboardError) {
-      clipboardEnabledRef.current = previousEnabled;
-      setClipboardEnabled(previousEnabled);
-      setClipboardStatus(clipboardError instanceof Error
-        ? clipboardError.message
-        : "Could not update clipboard sharing.");
-    } finally {
-      setClipboardUpdating(false);
-    }
+  const startMobileKeyPress = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+    code: string,
+  ) => {
+    if (
+      MOBILE_MODIFIER_CODES.has(code) ||
+      event.button !== 0 ||
+      phase !== "active"
+    )
+      return;
+    event.preventDefault();
+    event.stopPropagation();
+    suppressMobileClickRef.current = true;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    if (!sendInput({ kind: "keyboard.key", code, pressed: true })) return;
+    pressedKeysRef.current.add(code);
+    mobileKeyPressesRef.current.set(event.pointerId, {
+      code,
+      repeatTimer: null,
+      repeatInterval: null,
+    });
+    setHeldMobileKeys(
+      Array.from(mobileKeyPressesRef.current.values(), (press) => press.code),
+    );
+    const press = mobileKeyPressesRef.current.get(event.pointerId);
+    if (!press) return;
+    press.repeatTimer = setTimeout(() => {
+      if (!mobileKeyPressesRef.current.has(event.pointerId)) return;
+      sendInput({ kind: "keyboard.key", code, pressed: true });
+      press.repeatInterval = setInterval(() => {
+        sendInput({ kind: "keyboard.key", code, pressed: true });
+      }, 55);
+    }, 400);
+  };
+
+  const endMobileKeyPress = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const press = mobileKeyPressesRef.current.get(event.pointerId);
+    if (!press) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (press.repeatTimer) clearTimeout(press.repeatTimer);
+    if (press.repeatInterval) clearInterval(press.repeatInterval);
+    mobileKeyPressesRef.current.delete(event.pointerId);
+    pressedKeysRef.current.delete(press.code);
+    sendInput({ kind: "keyboard.key", code: press.code, pressed: false });
+    setHeldMobileKeys(
+      Array.from(
+        mobileKeyPressesRef.current.values(),
+        (activePress) => activePress.code,
+      ),
+    );
   };
 
   const sendDashboardClipboard = async () => {
     try {
       if (!clipboardEnabledRef.current) {
-        throw new Error("Enable clipboard sharing for this session first.");
+        throw new Error("Clipboard sharing is not ready yet.");
       }
       if (!navigator.clipboard?.readText) {
-        throw new Error("This browser does not allow reading the dashboard clipboard.");
+        throw new Error(
+          "This browser does not allow reading the dashboard clipboard.",
+        );
       }
       const text = await navigator.clipboard.readText();
       const textBase64 = encodeClipboardText(text);
@@ -368,9 +626,11 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
       }
       setClipboardStatus("Dashboard clipboard sent to the remote PC.");
     } catch (clipboardError) {
-      setClipboardStatus(clipboardError instanceof Error
-        ? clipboardError.message
-        : "Could not send the dashboard clipboard.");
+      setClipboardStatus(
+        clipboardError instanceof Error
+          ? clipboardError.message
+          : "Could not send the dashboard clipboard.",
+      );
     }
   };
 
@@ -378,14 +638,20 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
     if (!clipboardEnabledRef.current || !clipboardPayload) return;
     try {
       if (!navigator.clipboard?.writeText) {
-        throw new Error("This browser does not allow writing to the dashboard clipboard.");
+        throw new Error(
+          "This browser does not allow writing to the dashboard clipboard.",
+        );
       }
-      await navigator.clipboard.writeText(decodeClipboardText(clipboardPayload));
+      await navigator.clipboard.writeText(
+        decodeClipboardText(clipboardPayload),
+      );
       setClipboardStatus("Remote PC clipboard copied to the dashboard.");
     } catch (clipboardError) {
-      setClipboardStatus(clipboardError instanceof Error
-        ? clipboardError.message
-        : "Could not copy the remote clipboard.");
+      setClipboardStatus(
+        clipboardError instanceof Error
+          ? clipboardError.message
+          : "Could not copy the remote clipboard.",
+      );
     }
   };
 
@@ -394,16 +660,39 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
     clientX: number,
     clientY: number,
   ) => {
-    const bounds = event.currentTarget.getBoundingClientRect();
+    const stageBounds = event.currentTarget.getBoundingClientRect();
+    const media = videoRef.current;
+    const image = imageRef.current;
+    const mediaWidth = media?.videoWidth || image?.naturalWidth || 0;
+    const mediaHeight = media?.videoHeight || image?.naturalHeight || 0;
+    let bounds = stageBounds;
+    if (
+      mediaWidth > 0 &&
+      mediaHeight > 0 &&
+      stageBounds.width > 0 &&
+      stageBounds.height > 0
+    ) {
+      const scale = Math.min(
+        stageBounds.width / mediaWidth,
+        stageBounds.height / mediaHeight,
+      );
+      const width = mediaWidth * scale;
+      const height = mediaHeight * scale;
+      bounds = {
+        left: stageBounds.left + (stageBounds.width - width) / 2,
+        top: stageBounds.top + (stageBounds.height - height) / 2,
+        width,
+        height,
+      } as DOMRect;
+    }
     return {
       x: Math.max(0, Math.min(1, (clientX - bounds.left) / bounds.width)),
       y: Math.max(0, Math.min(1, (clientY - bounds.top) / bounds.height)),
     };
   };
 
-  const pointerPosition = (event: ReactPointerEvent<HTMLDivElement>) => (
-    pointerPositionAt(event, event.clientX, event.clientY)
-  );
+  const pointerPosition = (event: ReactPointerEvent<HTMLDivElement>) =>
+    pointerPositionAt(event, event.clientX, event.clientY);
 
   const touchCenter = () => {
     const points = [...touchPointersRef.current.values()];
@@ -415,17 +704,26 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
   };
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.pointerType === "touch"
-      && touchPointersRef.current.has(event.pointerId)) {
+    if (
+      event.pointerType === "touch" &&
+      touchPointersRef.current.has(event.pointerId)
+    ) {
       const touchPointer = touchPointersRef.current.get(event.pointerId);
       if (!touchPointer) return;
       touchPointersRef.current.set(event.pointerId, {
         ...touchPointer,
         x: event.clientX,
         y: event.clientY,
-        startX: event.clientX,
-        startY: event.clientY,
       });
+      if (
+        twoFingerTapRef.current &&
+        Math.hypot(
+          event.clientX - touchPointer.startX,
+          event.clientY - touchPointer.startY,
+        ) >= TWO_FINGER_TAP_MOVE_THRESHOLD
+      ) {
+        twoFingerTapRef.current.moved = true;
+      }
       if (touchScrollActiveRef.current) {
         const center = touchCenter();
         const now = performance.now();
@@ -443,19 +741,29 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
             Math.min(1200, Math.round((center.y - previousCenter.y) * 2)),
           );
           if (deltaX || deltaY) {
-            sendInput({ kind: "pointer.wheel", delta_x: deltaX, delta_y: deltaY });
+            sendInput({
+              kind: "pointer.wheel",
+              delta_x: deltaX,
+              delta_y: deltaY,
+            });
           }
         }
         return;
       }
-      if (Math.hypot(
-        event.clientX - touchPointer.startX,
-        event.clientY - touchPointer.startY,
-      ) >= 5) {
+      if (
+        Math.hypot(
+          event.clientX - touchPointer.startX,
+          event.clientY - touchPointer.startY,
+        ) >= 5
+      ) {
         if (!pressedButtonsRef.current.has("left")) {
           sendInput({
             kind: "pointer.move",
-            ...pointerPositionAt(event, touchPointer.startX, touchPointer.startY),
+            ...pointerPositionAt(
+              event,
+              touchPointer.startX,
+              touchPointer.startY,
+            ),
           });
           pressedButtonsRef.current.add("left");
           sendInput({ kind: "pointer.button", button: "left", pressed: true });
@@ -486,16 +794,49 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
       if (touchScrollActiveRef.current || touchPointersRef.current.size >= 2) {
         if (!touchScrollActiveRef.current) {
           touchScrollActiveRef.current = true;
-          if (pressedButtonsRef.current.delete("left")) {
-            sendInput({ kind: "pointer.button", button: "left", pressed: false });
+          const wasDragging = pressedButtonsRef.current.delete("left");
+          if (wasDragging) {
+            sendInput({
+              kind: "pointer.button",
+              button: "left",
+              pressed: false,
+            });
           }
+          const points = [...touchPointersRef.current.values()];
+          if (
+            !wasDragging &&
+            points.length === 2 &&
+            points.every(
+              (point) =>
+                Math.hypot(point.x - point.startX, point.y - point.startY) < 5,
+            )
+          ) {
+            const center = touchCenter();
+            if (center) {
+              twoFingerTapRef.current = {
+                startedAt: Date.now(),
+                x: center.x,
+                y: center.y,
+                moved: false,
+              };
+            }
+          }
+        } else if (touchPointersRef.current.size > 2) {
+          twoFingerTapRef.current = null;
         }
         touchScrollCenterRef.current = touchCenter();
         return;
       }
       return;
     }
-    const button = event.button === 0 ? "left" : event.button === 1 ? "middle" : event.button === 2 ? "right" : null;
+    const button =
+      event.button === 0
+        ? "left"
+        : event.button === 1
+          ? "middle"
+          : event.button === 2
+            ? "right"
+            : null;
     if (!button) return;
     pressedButtonsRef.current.add(button);
     sendInput({ kind: "pointer.move", ...pointerPosition(event) });
@@ -505,11 +846,40 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.pointerType === "touch") {
       const touchPointer = touchPointersRef.current.get(event.pointerId);
+      if (touchPointer) {
+        touchPointersRef.current.set(event.pointerId, {
+          ...touchPointer,
+          x: event.clientX,
+          y: event.clientY,
+        });
+      }
       touchPointersRef.current.delete(event.pointerId);
       if (touchScrollActiveRef.current) {
         if (touchPointersRef.current.size === 0) {
+          const twoFingerTap = twoFingerTapRef.current;
           touchScrollActiveRef.current = false;
           touchScrollCenterRef.current = null;
+          twoFingerTapRef.current = null;
+          if (
+            twoFingerTap &&
+            !twoFingerTap.moved &&
+            Date.now() - twoFingerTap.startedAt <= TWO_FINGER_TAP_MAX_DURATION
+          ) {
+            sendInput({
+              kind: "pointer.move",
+              ...pointerPositionAt(event, twoFingerTap.x, twoFingerTap.y),
+            });
+            sendInput({
+              kind: "pointer.button",
+              button: "right",
+              pressed: true,
+            });
+            sendInput({
+              kind: "pointer.button",
+              button: "right",
+              pressed: false,
+            });
+          }
         } else {
           touchScrollCenterRef.current = touchCenter();
         }
@@ -526,7 +896,14 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
         return;
       }
     }
-    const button = event.button === 0 ? "left" : event.button === 1 ? "middle" : event.button === 2 ? "right" : null;
+    const button =
+      event.button === 0
+        ? "left"
+        : event.button === 1
+          ? "middle"
+          : event.button === 2
+            ? "right"
+            : null;
     if (!button) return;
     pressedButtonsRef.current.delete(button);
     sendInput({ kind: "pointer.button", button, pressed: false });
@@ -547,17 +924,112 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
   };
 
   const releasePressedInput = () => {
+    for (const press of mobileKeyPressesRef.current.values()) {
+      if (press.repeatTimer) clearTimeout(press.repeatTimer);
+      if (press.repeatInterval) clearInterval(press.repeatInterval);
+    }
+    mobileKeyPressesRef.current.clear();
+    setHeldMobileKeys([]);
     for (const code of pressedKeysRef.current) {
       sendInput({ kind: "keyboard.key", code, pressed: false });
     }
+    for (const code of mobileModifiersRef.current)
+      sendInput({ kind: "keyboard.key", code, pressed: false });
     for (const button of pressedButtonsRef.current) {
       sendInput({ kind: "pointer.button", button, pressed: false });
     }
     pressedKeysRef.current.clear();
+    mobileModifiersRef.current.clear();
+    setMobileModifiers([]);
     pressedButtonsRef.current.clear();
     touchPointersRef.current.clear();
     touchScrollActiveRef.current = false;
     touchScrollCenterRef.current = null;
+    twoFingerTapRef.current = null;
+  };
+
+  const onToolsPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
+    event.stopPropagation();
+    if (
+      event.currentTarget.tagName !== "BUTTON" &&
+      event.target instanceof Element &&
+      event.target.closest("button")
+    ) return;
+    if (event.button !== 0) return;
+    const stage = stageRef.current;
+    const container = toolsContainerRef.current;
+    if (!stage || !container) return;
+    const stageBounds = stage.getBoundingClientRect();
+    const containerBounds = container.getBoundingClientRect();
+    toolsDragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      startLeft: containerBounds.left - stageBounds.left,
+      startTop: containerBounds.top - stageBounds.top,
+      moved: false,
+    };
+    if (typeof event.currentTarget.setPointerCapture === "function") {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
+  };
+
+  const onToolsPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
+    event.stopPropagation();
+    const drag = toolsDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const deltaX = event.clientX - drag.startX;
+    const deltaY = event.clientY - drag.startY;
+    if (!drag.moved && Math.hypot(deltaX, deltaY) < 4) return;
+    drag.moved = true;
+    event.preventDefault();
+    const stage = stageRef.current;
+    const container = toolsContainerRef.current;
+    if (!stage || !container) return;
+    const stageBounds = stage.getBoundingClientRect();
+    const containerBounds = container.getBoundingClientRect();
+    setToolsPosition({
+      left: Math.max(
+        0,
+        Math.min(
+          stageBounds.width - containerBounds.width,
+          drag.startLeft + deltaX,
+        ),
+      ),
+      top: Math.max(
+        0,
+        Math.min(
+          stageBounds.height - containerBounds.height,
+          drag.startTop + deltaY,
+        ),
+      ),
+    });
+  };
+
+  const onToolsPointerUp = (event: ReactPointerEvent<HTMLElement>) => {
+    event.stopPropagation();
+    const drag = toolsDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (drag.moved && event.currentTarget.tagName === "BUTTON") {
+      suppressToolsClickRef.current = true;
+    }
+    toolsDragRef.current = null;
+  };
+
+  const onToolsPointerCancel = (
+    event: ReactPointerEvent<HTMLElement>,
+  ) => {
+    event.stopPropagation();
+    toolsDragRef.current = null;
+  };
+
+  const onToolsClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
+    if (suppressToolsClickRef.current) {
+      suppressToolsClickRef.current = false;
+      return;
+    }
+    setToolsOpen((open) => !open);
   };
 
   const toggleFullscreen = async () => {
@@ -567,14 +1039,37 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
       if (document.fullscreenElement === stage) await document.exitFullscreen();
       else await stage.requestFullscreen();
     } catch (fullscreenError) {
-      setError(fullscreenError instanceof Error
-        ? fullscreenError.message
-        : "Fullscreen mode is unavailable.");
+      setError(
+        fullscreenError instanceof Error
+          ? fullscreenError.message
+          : "Fullscreen mode is unavailable.",
+      );
     }
   };
 
   const allowed = admin?.role === "LAB_ADMIN" || admin?.role === "SUPER_ADMIN";
   const active = Boolean(session);
+
+  useEffect(() => {
+    if (!active) return;
+    const stage = stageRef.current;
+    const container = toolsContainerRef.current;
+    if (!stage || !container) return;
+    const stageBounds = stage.getBoundingClientRect();
+    const containerBounds = container.getBoundingClientRect();
+    const maxLeft = Math.max(0, stage.clientWidth - container.offsetWidth);
+    const maxTop = Math.max(0, stage.clientHeight - container.offsetHeight);
+    setToolsPosition((position) => {
+      const current = position ?? {
+        left: containerBounds.left - stageBounds.left,
+        top: containerBounds.top - stageBounds.top,
+      };
+      const left = Math.max(0, Math.min(current.left, maxLeft));
+      const top = Math.max(0, Math.min(current.top, maxTop));
+      if (left === current.left && top === current.top) return position;
+      return { left, top };
+    });
+  }, [active, keyboardOpen, toolsOpen, toolsPosition]);
 
   useEffect(() => {
     if (!active) return;
@@ -585,97 +1080,100 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
     return () => stage.removeEventListener("wheel", suppressPageScroll);
   }, [active]);
 
-  return <Panel>
-    <PanelTitle>Interactive Remote Desktop</PanelTitle>
-    <p className="my-3 text-[12px] leading-relaxed text-[var(--color-muted)]">
-      Live H.264 or original MJPEG video with mouse and keyboard control. Starting a session requires explicit administrator confirmation, is audit logged, and expires after 60 minutes. This is separate from view-only Remote Screen.
-    </p>
-    {!allowed && <p className="mb-3 text-[12px] text-[var(--color-muted)]">LAB_ADMIN access is required for interactive control.</p>}
-    <div className="mb-3 flex flex-wrap items-center gap-2">
-      {!active
-        ? <Button disabled={!allowed || phase === "starting" || phase === "stopping" || stopRequestPending} onClick={() => void start()}>
-            <MousePointer2 size={14} /> {phase === "starting" ? "Starting…" : "Authorize and start control"}
+  return (
+    <Panel>
+      <PanelTitle>Remote access</PanelTitle>
+      <p className="my-3 text-[13px] leading-relaxed text-[var(--color-muted)]">
+        Connect to and control this computer. Remote sessions are authorized and logged.
+      </p>
+      {!allowed && (
+        <p className="mb-3 text-[12px] text-[var(--color-muted)]">
+          An administrator account is required to start remote access.
+        </p>
+      )}
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        {active ? (
+          <>
+          <Button
+            disabled={phase === "stopping"}
+            onClick={() => void stopSession(session!.session_id)}
+          >
+            <Square size={13} />{" "}
+            {phase === "stopping" ? "Ending session…" : "End session"}
           </Button>
-        : <Button disabled={phase === "stopping"} onClick={() => void stopSession(session!.session_id)}>
-            <Square size={13} /> {phase === "stopping" ? "Stopping…" : "Stop Remote Desktop"}
-          </Button>}
-      {active && <Button onClick={() => void toggleFullscreen()}><Maximize size={14} /> {isFullscreen ? "Exit fullscreen" : "Fullscreen"}</Button>}
-      <span className="text-[12px] text-[var(--color-muted)]" role="status">
-        {phase === "active" ? "Interactive control active"
-          : phase === "connecting" ? "Connecting; controls activate when the data channel is ready"
-            : phase === "starting" ? "Approve Windows elevation on the PC (waiting up to 5 minutes)"
-              : phase === "stopping" ? "Ending session"
-                : stopRequestPending ? "Session closed; server cleanup finishing"
-                : "Stopped"}
-      </span>
-    </div>
-    {active && <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-[var(--color-border)] p-3">
-      <label className="flex items-center gap-2 text-[12px] font-medium">
-        <input
-          type="checkbox"
-          checked={clipboardEnabled}
-          disabled={phase !== "active" || clipboardUpdating}
-          onChange={(event) => void updateClipboardSharing(event.target.checked)}
-        />
-        Enable clipboard sharing for this session
-      </label>
-      <span className="basis-full text-[11px] text-[var(--color-muted)]">
-        Text only, up to 32 KiB. Clipboard content is not logged and is shared only while enabled.
-      </span>
-      {clipboardStatus && <span className="basis-full text-[11px]" role="status">{clipboardStatus}</span>}
-    </div>}
-    <div className="mb-3 flex flex-wrap items-end gap-5">
-      <label className="grid gap-1 text-[12px] font-medium">
-        Video transport
-        <select
-          className="min-h-9 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[12px]"
-          value={videoTransport}
-          disabled={active || phase === "starting"}
-          onChange={(event) => setVideoTransport(event.target.value === "mjpeg" ? "mjpeg" : "webrtc")}
-        >
-          <option value="webrtc">H.264 WebRTC (lower bandwidth)</option>
-          <option value="mjpeg">Original MJPEG (consistent detail; higher bandwidth)</option>
-        </select>
-      </label>
-      <label className="grid gap-1 text-[12px] font-medium">
-        Resolution
-        <select
-          className="min-h-9 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[12px]"
-          value={resolution}
-          disabled={active || phase === "starting"}
-          onChange={(event) => setResolution(event.target.value === "1080p" ? "1080p" : "720p")}
-        >
-          <option value="720p">720p (1280×720)</option>
-          <option value="1080p">1080p (1920×1080)</option>
-        </select>
-      </label>
-      <label className="grid min-w-48 gap-1 text-[12px] font-medium">
-        <span className="flex items-center justify-between gap-3">
-          Source image quality <output>{quality}</output>
-        </span>
-        <input
-          type="range"
-          min={20}
-          max={80}
-          step={5}
-          value={quality}
-          aria-label="Remote Desktop source image quality"
-          disabled={active || phase === "starting"}
-          onChange={(event) => setQuality(Number(event.target.value))}
-        />
-        <span className="text-[11px] font-normal text-[var(--color-muted)]">
-          {videoTransport === "webrtc"
-            ? "Higher resolution needs more bitrate; 720p can look sharper on slower links."
-            : "Higher quality and resolution increase MJPEG bandwidth."}
-        </span>
-      </label>
-    </div>
-    <div
-      ref={stageRef}
-      className={`aspect-video overflow-hidden overscroll-contain rounded-lg border border-[var(--color-border)] bg-black ${isFullscreen ? "h-screen w-screen aspect-auto rounded-none" : ""}`}
-    >
-      {active
-        ? <div
+          <Button onClick={() => void toggleFullscreen()}>
+            <Maximize size={14} />{" "}
+            {isFullscreen ? "Exit full screen" : "Full screen"}
+          </Button>
+          <span className={`rounded-full px-3 py-1 text-[12px] font-medium ${phase === "active" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-700"}`} role="status">
+            {phase === "active" ? "Connected" : phase === "connecting" ? "Connecting…" : "Ending session…"}
+          </span>
+          </>
+        ) : phase === "stopping" || stopRequestPending ? (
+          <span className="text-[12px] text-[var(--color-muted)]" role="status">
+            Closing session…
+          </span>
+        ) : null}
+      </div>
+      {active && clipboardStatus && (
+        <p className="mb-3 text-[11px] text-[var(--color-muted)]" role="status">
+          {clipboardEnabled ? "Clipboard sharing is on. " : ""}{clipboardStatus}
+        </p>
+      )}
+      {!active && phase === "stopped" && !stopRequestPending && (
+      <details className="mb-3 rounded-lg border border-[var(--color-border)] px-3 py-2">
+        <summary className="cursor-pointer text-[12px] font-medium">Connection settings</summary>
+      <div className="mt-3 flex flex-wrap items-end gap-5">
+        <label className="grid gap-1 text-[12px] font-medium">
+          Connection type
+          <select
+            className="min-h-9 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[12px]"
+            value={videoTransport}
+            onChange={(event) =>
+              setVideoTransport(
+                event.target.value === "mjpeg" ? "mjpeg" : "webrtc",
+              )
+            }
+          >
+            <option value="webrtc">Recommended</option>
+            <option value="mjpeg">Compatibility mode</option>
+          </select>
+        </label>
+        <label className="grid gap-1 text-[12px] font-medium">
+          Screen size
+          <select
+            className="min-h-9 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[12px]"
+            value={resolution}
+            onChange={(event) =>
+              setResolution(event.target.value === "1080p" ? "1080p" : "720p")
+            }
+          >
+            <option value="720p">Standard</option>
+            <option value="1080p">High</option>
+          </select>
+        </label>
+        <label className="grid min-w-48 gap-1 text-[12px] font-medium">
+          Image quality
+          <input
+            type="range"
+            min={20}
+            max={80}
+            step={5}
+            value={quality}
+            aria-label="Remote Desktop source image quality"
+            onChange={(event) => setQuality(Number(event.target.value))}
+          />
+          <span className="text-[11px] font-normal text-[var(--color-muted)]">Higher quality may use more data.</span>
+        </label>
+      </div>
+      </details>
+      )}
+      <div
+        ref={stageRef}
+        className={`aspect-video overflow-hidden overscroll-contain rounded-lg border border-[var(--color-border)] bg-black ${isFullscreen ? "h-screen w-screen aspect-auto rounded-none" : ""}`}
+      >
+        {active ? (
+          <div
             className="relative h-full w-full outline-none"
             style={{ cursor: remoteCursor, touchAction: "none" }}
             tabIndex={0}
@@ -689,37 +1187,64 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
               event.preventDefault();
               sendInput({
                 kind: "pointer.wheel",
-                delta_x: Math.max(-1200, Math.min(1200, Math.round(event.deltaX))),
-                delta_y: Math.max(-1200, Math.min(1200, Math.round(event.deltaY))),
+                delta_x: Math.max(
+                  -1200,
+                  Math.min(1200, Math.round(event.deltaX)),
+                ),
+                delta_y: Math.max(
+                  -1200,
+                  Math.min(1200, Math.round(event.deltaY)),
+                ),
               });
             }}
             onKeyDown={onKeyDown}
             onKeyUp={onKeyUp}
-            onBlur={releasePressedInput}
+            onBlur={(event) => {
+              if (
+                !event.currentTarget.contains(
+                  event.relatedTarget as Node | null,
+                )
+              )
+                releasePressedInput();
+            }}
             onContextMenu={(event) => event.preventDefault()}
           >
-            {session?.video_transport === "mjpeg"
-              ? <img
-                  className="h-full w-full object-contain"
-                  src={devicesApi.remoteDesktopVideoUrl(deviceId, session.session_id)}
-                  alt="Remote desktop video"
-                  draggable={false}
-                  onError={() => void stopSession(
+            {session?.video_transport === "mjpeg" ? (
+              <img
+                ref={imageRef}
+                className="h-full w-full object-contain"
+                src={devicesApi.remoteDesktopVideoUrl(
+                  deviceId,
+                  session.session_id,
+                )}
+                alt="Remote desktop video"
+                draggable={false}
+                onError={() =>
+                  void stopSession(
                     session.session_id,
                     "The Remote Desktop MJPEG stream stopped.",
-                  )}
-                />
-              : <video
-                  ref={videoRef}
-                  className="h-full w-full object-contain"
-                  autoPlay
-                  muted
-                  playsInline
-                  aria-label="Remote desktop video"
-                />}
+                  )
+                }
+              />
+            ) : (
+              <video
+                ref={videoRef}
+                className="h-full w-full object-contain"
+                autoPlay
+                muted
+                playsInline
+                aria-label="Remote desktop video"
+              />
+            )}
             <div
+              ref={toolsContainerRef}
               data-remote-actions
-              className="absolute bottom-3 right-3 z-20 text-white"
+              className="absolute z-20 flex flex-col items-end gap-2 text-white"
+              style={
+                toolsPosition
+                  ? { left: toolsPosition.left, top: toolsPosition.top }
+                  : { right: "0.75rem", bottom: "0.75rem" }
+              }
               onPointerDown={(event) => event.stopPropagation()}
               onPointerMove={(event) => event.stopPropagation()}
               onPointerUp={(event) => event.stopPropagation()}
@@ -729,103 +1254,212 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
               onKeyUp={(event) => event.stopPropagation()}
               onContextMenu={(event) => event.preventDefault()}
             >
-              {toolsOpen && (keyboardOpen ? <div id="remote-desktop-tools-panel" className="w-[min(18rem,calc(100vw-2rem))] rounded-xl border border-white/20 bg-slate-950/95 p-3 text-white shadow-xl backdrop-blur">
-                <label htmlFor="remote-desktop-mobile-keyboard" className="mb-2 block text-[12px] font-medium">
-                  Type on the remote PC
-                </label>
-                <textarea
-                  ref={keyboardInputRef}
-                  id="remote-desktop-mobile-keyboard"
-                  className="min-h-14 w-full resize-y rounded-lg border border-white/20 bg-white/10 p-2 text-[13px] text-white placeholder:text-white/50 focus:outline-none focus:ring-2 focus:ring-sky-400"
-                  rows={2}
-                  value={keyboardText}
-                  onChange={(event) => setKeyboardText(event.target.value)}
-                  placeholder="Tap here to open your device keyboard"
-                  aria-label="Type on the remote PC"
-                />
-                {keyboardStatus && <p className="mb-0 mt-2 text-[11px] text-white/75" role="status">{keyboardStatus}</p>}
-                <div className="mt-2 flex justify-end gap-2">
-                  <button
-                    type="button"
-                    className="min-h-9 rounded-lg px-3 text-[11px] font-medium hover:bg-white/10"
-                    onClick={() => setKeyboardOpen(false)}
+              {toolsOpen &&
+                (keyboardOpen ? (
+                  <div
+                    id="remote-desktop-tools-panel"
+                    className={`${mobileKeyboardCompact ? "w-auto max-w-[calc(100vw-1rem)]" : "w-[min(48rem,calc(100vw-1rem))]"} rounded-xl border border-white/20 bg-slate-950/95 p-2 text-white shadow-xl backdrop-blur`}
+                    onPointerDown={onToolsPointerDown}
+                    onPointerMove={onToolsPointerMove}
+                    onPointerUp={onToolsPointerUp}
+                    onPointerCancel={onToolsPointerCancel}
                   >
-                    Hide
-                  </button>
-                  <button
-                    type="button"
-                    className="flex min-h-9 items-center gap-1.5 rounded-lg bg-sky-500 px-3 text-[11px] font-semibold text-white hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-45"
-                    disabled={phase !== "active"}
-                    onClick={sendKeyboardText}
+                    <div
+                      className="mb-2 flex touch-none select-none cursor-move items-center justify-between gap-2"
+                      title="Drag the keyboard to move it"
+                    >
+                      <span className="text-[12px] font-medium">
+                        <GripVertical className="mr-1 inline-block align-middle" size={14} />
+                        {mobileKeyboardCompact
+                          ? "Compact keyboard"
+                          : "Remote keyboard"}
+                      </span>
+                      <div className="flex gap-1">
+                        <button
+                          type="button"
+                          className="rounded-md px-2 py-1 text-[11px] hover:bg-white/10"
+                          onClick={() =>
+                            setMobileKeyboardCompact((current) => !current)
+                          }
+                        >
+                          {mobileKeyboardCompact ? "Expand" : "Compact"}
+                        </button>
+                      </div>
+                    </div>
+                    <div
+                        className={`${mobileKeyboardCompact ? "inline-flex max-w-[calc(100vw-1rem)] gap-y-1 flex-col items-center" : "w-full space-y-1 overflow-x-auto pb-1"}`}
+                        aria-label={
+                          mobileKeyboardCompact
+                            ? "Compact full keyboard"
+                            : "On-screen keyboard"
+                        }
+                      >
+                        {MOBILE_KEY_ROWS.map((row, rowIndex) => (
+                          <div
+                            key={rowIndex}
+                            className={`flex gap-1 ${mobileKeyboardCompact ? "w-full justify-center" : "min-w-[34rem]"}`}
+                          >
+                            {row.map((key) => (
+                              <button
+                                key={`${key.code}-${key.label}`}
+                                type="button"
+                                disabled={phase !== "active"}
+                                aria-pressed={mobileModifiers.includes(
+                                  key.code,
+                                )}
+                                className={`touch-manipulation rounded-md border border-white/10 font-medium disabled:opacity-40 ${mobileKeyboardCompact ? "min-h-7 w-7 flex-none px-0 text-[9px]" : "min-h-10 min-w-0 flex-1 px-1 text-[11px]"} ${mobileModifiers.includes(key.code) ? "bg-sky-600" : "bg-white/10 active:bg-sky-600"} ${heldMobileKeys.includes(key.code) ? "bg-sky-600" : ""}`}
+                                style={
+                                  key.wide
+                                    ? {
+                                        ...(mobileKeyboardCompact
+                                          ? {
+                                              width: `${key.code === "Space" ? 96 : Math.max(36, 28 * key.wide)}px`,
+                                              flex: "none",
+                                            }
+                                          : { flexGrow: key.wide }),
+                                      }
+                                    : undefined
+                                }
+                                onPointerDown={(event) =>
+                                  startMobileKeyPress(event, key.code)
+                                }
+                                onPointerUp={endMobileKeyPress}
+                                onPointerCancel={endMobileKeyPress}
+                                onLostPointerCapture={endMobileKeyPress}
+                                onClick={() => {
+                                  if (suppressMobileClickRef.current) {
+                                    suppressMobileClickRef.current = false;
+                                    return;
+                                  }
+                                  pressMobileKey(key.code);
+                                }}
+                              >
+                                {key.label}
+                              </button>
+                            ))}
+                          </div>
+                        ))}
+                    </div>
+                    {keyboardStatus && (
+                      <p
+                        className="mb-0 mt-2 text-[11px] text-white/75"
+                        role="status"
+                      >
+                        {keyboardStatus}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <div
+                    id="remote-desktop-tools-panel"
+                    className="flex items-center gap-1 rounded-xl border border-white/20 bg-slate-950/75 p-1 shadow-xl backdrop-blur"
                   >
-                    <Send size={13} /> Send text
-                  </button>
-                </div>
-              </div> : <div id="remote-desktop-tools-panel" className="flex items-center gap-1 rounded-xl border border-white/20 bg-slate-950/75 p-1 shadow-xl backdrop-blur">
-                <button
-                  type="button"
-                  aria-label="Keyboard"
-                  aria-expanded={keyboardOpen}
-                  aria-controls="remote-desktop-mobile-keyboard"
-                  title="Type text on the remote PC"
-                  className="flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium hover:bg-white/10"
-                  onClick={toggleMobileKeyboard}
-                >
-                  <Keyboard size={14} /> Keyboard
-                </button>
-                <button
-                  type="button"
-                  aria-label="Paste dashboard clipboard on remote PC"
-                  title="Paste the dashboard clipboard on the remote PC"
-                  className="flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-45"
-                  disabled={!clipboardEnabled || clipboardUpdating || phase !== "active"}
-                  onClick={() => void sendDashboardClipboard()}
-                >
-                  <Send size={14} /> Paste to PC
-                </button>
-                <button
-                  type="button"
-                  aria-label="Copy latest remote clipboard"
-                  title="Copy the latest remote PC clipboard here"
-                  className="flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-45"
-                  disabled={!clipboardEnabled || clipboardUpdating || phase !== "active" || !clipboardPayload}
-                  onClick={() => void copyRemoteClipboard()}
-                >
-                  <Copy size={14} /> Copy from PC
-                </button>
-                <button
-                  type="button"
-                  aria-label="Close remote tools"
-                  title="Close remote tools"
-                  className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-base text-white/70 hover:bg-white/10 hover:text-white"
-                  onClick={() => setToolsOpen(false)}
-                >
-                  <X size={14} />
-                </button>
-              </div>)}
-              {!toolsOpen && <button
+                    <button
+                      type="button"
+                      aria-label="Keyboard"
+                      aria-expanded={keyboardOpen}
+                      aria-controls="remote-desktop-tools-panel"
+                      title="Open the on-screen keyboard"
+                      className="mobile-remote-keyboard-button flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium hover:bg-white/10"
+                      onClick={toggleMobileKeyboard}
+                    >
+                      <Keyboard size={14} /> Keyboard
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Paste dashboard clipboard on remote PC"
+                      title="Paste the dashboard clipboard on the remote PC"
+                      className="flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-45"
+                      disabled={
+                        !clipboardEnabled ||
+                        clipboardUpdating ||
+                        phase !== "active"
+                      }
+                      onClick={() => void sendDashboardClipboard()}
+                    >
+                      <Send size={14} /> Paste to PC
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Copy latest remote clipboard"
+                      title="Copy the latest remote PC clipboard here"
+                      className="flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-45"
+                      disabled={
+                        !clipboardEnabled ||
+                        clipboardUpdating ||
+                        phase !== "active" ||
+                        !clipboardPayload
+                      }
+                      onClick={() => void copyRemoteClipboard()}
+                    >
+                      <Copy size={14} /> Copy from PC
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Close remote tools"
+                      title="Close remote tools"
+                      className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-base text-white/70 hover:bg-white/10 hover:text-white"
+                      onClick={() => setToolsOpen(false)}
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                ))}
+              <button
                 type="button"
                 aria-label="Remote tools"
                 aria-expanded={toolsOpen}
                 aria-controls="remote-desktop-tools-panel"
-                title="Open remote tools"
-                className="grid h-10 w-10 place-items-center rounded-full border border-white/20 bg-slate-950/85 text-white shadow-xl backdrop-blur transition hover:bg-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
-                onClick={() => setToolsOpen(true)}
+                title="Drag to move; tap to open or close tools"
+                className="remote-tools-glass-orb relative grid h-10 w-10 touch-none cursor-move place-items-center rounded-full text-white transition focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
+                onPointerDown={onToolsPointerDown}
+                onPointerMove={onToolsPointerMove}
+                onPointerUp={onToolsPointerUp}
+                onPointerCancel={onToolsPointerCancel}
+                onClick={onToolsClick}
               >
                 <MoreHorizontal size={19} />
-              </button>}
+              </button>
             </div>
           </div>
-        : <div className="grid h-full place-items-center text-white/70">
-            <div className="text-center"><Monitor className="mx-auto mb-2" size={28} /><p className="m-0 text-[12px]">No interactive session is active.</p></div>
-          </div>}
-    </div>
-    {session && <p className="mb-0 mt-2 text-[11px] text-[var(--color-muted)]">
-      Session expires {new Date(session.expires_at).toLocaleTimeString()}. Tap or click to select; drag with one finger or mouse. Use two fingers to scroll.
-    </p>}
-    {inputError && <p className="mb-0 mt-2 text-[12px] text-amber-700" role="status">{inputError}</p>}
-    {error && <p className="mb-0 mt-2 text-[12px] text-red-600" role="alert">{error}</p>}
-  </Panel>;
+        ) : (
+          <div className="grid h-full place-items-center bg-slate-950 px-4 text-white">
+            <div className="text-center">
+              <Monitor className="mx-auto mb-3 text-slate-400" size={42} />
+              <h3 className="mb-2 text-lg font-semibold">
+                {phase === "starting" ? "Starting remote access" : "Ready to connect"}
+              </h3>
+              <p className="mb-5 text-[13px] text-slate-400">
+                {phase === "starting" ? "Waiting for the computer to respond." : "Start a session to access this computer."}
+              </p>
+              <Button
+                disabled={!allowed || phase === "starting" || phase === "stopping" || stopRequestPending}
+                onClick={() => void start()}
+              >
+                <MousePointer2 size={14} />{" "}
+                {phase === "starting" ? "Starting…" : "Start remote access"}
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+      {session && (
+        <p className="mb-0 mt-2 text-[11px] text-[var(--color-muted)]">
+          Use the screen to interact. On touchscreens, use two fingers to scroll or tap with two fingers for right-click.
+        </p>
+      )}
+      {inputError && (
+        <p className="mb-0 mt-2 text-[12px] text-amber-700" role="status">
+          {inputError}
+        </p>
+      )}
+      {error && (
+        <p className="mb-0 mt-2 text-[12px] text-red-600" role="alert">
+          {error}
+        </p>
+      )}
+    </Panel>
+  );
 }
 
 function encodeClipboardText(text: string): string {
@@ -850,7 +1484,12 @@ function decodeClipboardText(encoded: string): string {
 }
 
 function stopMessageForDevice(deviceId: string, sessionId: string): void {
-  void devicesApi.stopRemoteDesktop(deviceId, sessionId).catch((error: unknown) => {
-    console.error("Could not stop the interactive Remote Desktop session.", error);
-  });
+  void devicesApi
+    .stopRemoteDesktop(deviceId, sessionId)
+    .catch((error: unknown) => {
+      console.error(
+        "Could not stop the interactive Remote Desktop session.",
+        error,
+      );
+    });
 }

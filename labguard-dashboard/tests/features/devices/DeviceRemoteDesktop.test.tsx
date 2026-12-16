@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { DeviceRemoteDesktop } from "./DeviceRemoteDesktop";
+import { DeviceRemoteDesktop } from "../../../src/features/devices/DeviceRemoteDesktop";
 
 const mocks = vi.hoisted(() => ({
   start: vi.fn(),
@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
 }));
 const originalClipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
 
-vi.mock("./api", () => ({
+vi.mock("../../../src/features/devices/api", () => ({
   devicesApi: {
     startRemoteDesktop: mocks.start,
     negotiateRemoteDesktop: mocks.negotiate,
@@ -22,7 +22,7 @@ vi.mock("./api", () => ({
     stopRemoteDesktop: mocks.stop,
   },
 }));
-vi.mock("../auth/AuthProvider", () => ({
+vi.mock("../../../src/features/auth/AuthProvider", () => ({
   useAuth: () => ({ admin: { role: "LAB_ADMIN" } }),
 }));
 

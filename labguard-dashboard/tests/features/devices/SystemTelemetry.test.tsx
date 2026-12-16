@@ -1,14 +1,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { SystemTelemetry } from "./SystemTelemetry";
+import { SystemTelemetry } from "../../../src/features/devices/SystemTelemetry";
 
 const mocks = vi.hoisted(() => ({
   telemetry: vi.fn(),
   telemetryHistory: vi.fn(),
 }));
 
-vi.mock("./api", () => ({
+vi.mock("../../../src/features/devices/api", () => ({
   devicesApi: {
     telemetry: mocks.telemetry,
     telemetryHistory: mocks.telemetryHistory,

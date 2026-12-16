@@ -382,10 +382,10 @@ export function DeviceTerminal({ deviceId, isOnline }: { deviceId: string; isOnl
 
   return (
     <div className="space-y-3">
-      <div className="flex items-start gap-2 rounded border border-amber-700/70 bg-amber-950/25 px-3 py-2 text-[11px] text-amber-100">
+      {/* <div className="flex items-start gap-2 rounded border border-amber-700/70 bg-amber-950/25 px-3 py-2 text-[11px] text-amber-100">
         <AlertTriangle className="mt-0.5 shrink-0" size={14} />
         <p>Unrestricted terminal.</p>
-      </div>
+      </div> */}
       {(terminalError || sessionsQuery.error) && (
         <p role="alert" className="text-[11px] text-red-700 dark:text-red-300">
           {terminalError ?? sessionsQuery.error?.message}
@@ -450,6 +450,24 @@ export function DeviceTerminal({ deviceId, isOnline }: { deviceId: string; isOnl
             <Plus size={16} />
           </button>
         </div>
+
+        {selectedSession && !showCreateForm && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2">
+            <p className="m-0 text-[11px] text-[var(--color-muted)]">
+              <strong className="text-[var(--color-foreground)]">{selectedSession.device_label}</strong>
+              {" · "}{selectedSession.execution_mode === "ELEVATED" ? "Admin mode" : "User mode"}
+              {" · No automatic time limit"}
+            </p>
+            <Button
+              className="border-red-300 text-red-700"
+              disabled={closingSessionId === selectedSession.id}
+              onClick={() => void closeTab(selectedSession)}
+            >
+              <X size={13} />
+              {closingSessionId === selectedSession.id ? "Closing…" : "Close terminal"}
+            </Button>
+          </div>
+        )}
 
         {sessionTabs.map((session) => (
           <TerminalSessionPane

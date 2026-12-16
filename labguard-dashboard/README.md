@@ -28,6 +28,8 @@ Open the Vite URL printed by npm. Vite proxies `/api` to the local server, so th
 
 ## Checks and production build
 
+Vitest tests are kept under `tests/features`, grouped by the feature they cover.
+
 ~~~powershell
 npm test
 npm run typecheck

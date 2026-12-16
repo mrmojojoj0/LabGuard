@@ -3,13 +3,13 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
-import { SoftwarePage } from "./SoftwarePage";
+import { SoftwarePage } from "../../../src/features/software/SoftwarePage";
 
 const mocks = vi.hoisted(() => ({ summary: vi.fn(), list: vi.fn(), installations: vi.fn(), devices: vi.fn(), catalog: vi.fn(), createCatalogPackage: vi.fn(), approveCatalogPackage: vi.fn(), revokeCatalogPackage: vi.fn(), jobs: vi.fn(), createJob: vi.fn(), toast: vi.fn() }));
-vi.mock("./api", () => ({ softwareApi: { summary: mocks.summary, list: mocks.list, installations: mocks.installations, catalog: mocks.catalog, createCatalogPackage: mocks.createCatalogPackage, approveCatalogPackage: mocks.approveCatalogPackage, revokeCatalogPackage: mocks.revokeCatalogPackage, jobs: mocks.jobs, createJob: mocks.createJob } }));
-vi.mock("../devices/api", () => ({ devicesApi: { list: mocks.devices } }));
-vi.mock("../auth/AuthProvider", () => ({ useAuth: () => ({ admin: { role: "SUPER_ADMIN" } }) }));
-vi.mock("../../components/Toast", () => ({ useToast: () => mocks.toast }));
+vi.mock("../../../src/features/software/api", () => ({ softwareApi: { summary: mocks.summary, list: mocks.list, installations: mocks.installations, catalog: mocks.catalog, createCatalogPackage: mocks.createCatalogPackage, approveCatalogPackage: mocks.approveCatalogPackage, revokeCatalogPackage: mocks.revokeCatalogPackage, jobs: mocks.jobs, createJob: mocks.createJob } }));
+vi.mock("../../../src/features/devices/api", () => ({ devicesApi: { list: mocks.devices } }));
+vi.mock("../../../src/features/auth/AuthProvider", () => ({ useAuth: () => ({ admin: { role: "SUPER_ADMIN" } }) }));
+vi.mock("../../../src/components/Toast", () => ({ useToast: () => mocks.toast }));
 
 function renderPage() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
