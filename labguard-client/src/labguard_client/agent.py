@@ -1727,13 +1727,26 @@ class AgentClient:
                     raise
                 except Exception as exc:
                     logger.warning(
-                        "Could not report Session 0 Tab probe result (%s)",
+                        "Could not report Session 0 Tab probe result request_id=%s session_id=%s (%s)",
+                        request_id,
+                        result.get("session_id", -1),
                         type(exc).__name__,
                     )
                     continue
+                logger.info(
+                    "Sent Session 0 Tab probe result event request_id=%s session_id=%s "
+                    "status=%s send_input_count=%s accepted=%s",
+                    request_id,
+                    result.get("session_id", -1),
+                    result.get("status", "FAILED"),
+                    result.get("send_input_count", 0),
+                    bool(ack.get("accepted")),
+                )
                 if not ack.get("accepted"):
                     logger.warning(
-                        "Session 0 Tab probe result was rejected (%s)",
+                        "Session 0 Tab probe result event rejected request_id=%s session_id=%s (%s)",
+                        request_id,
+                        result.get("session_id", -1),
                         ack.get("reason", "unknown"),
                     )
 
