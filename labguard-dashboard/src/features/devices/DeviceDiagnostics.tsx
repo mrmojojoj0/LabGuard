@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Activity, Cpu, HardDrive, List, Network, Play, RefreshCw } from "lucide-react";
+import { Activity, Cpu, HardDrive, List, Network, Play, RefreshCw, ShieldCheck } from "lucide-react";
 import { Button, Panel } from "../../components/ui";
 import { devicesApi } from "./api";
 import { networkApi } from "../network/api";
@@ -54,12 +54,14 @@ export function DeviceDiagnostics({
   snapshot,
   snapshotStale,
   refreshSnapshot,
+  canRunSession0TabProbe,
 }: {
   deviceId: string;
   isOnline: boolean;
   snapshot: TelemetrySnapshot | null | undefined;
   snapshotStale: boolean;
   refreshSnapshot: () => Promise<void>;
+  canRunSession0TabProbe: boolean;
 }) {
   const [selectedTool, setSelectedTool] = useState<DiagnosticTool>("system");
   const [networkResult, setNetworkResult] = useState<LiveNetworkInterfacesResponse | null>(null);
@@ -75,6 +77,9 @@ export function DeviceDiagnostics({
     mutationFn: () => devicesApi.requestProcessOperation(deviceId, "LIST"),
     onMutate: () => setProcessRequestId(null),
     onSuccess: (request) => setProcessRequestId(request.id),
+  });
+  const session0TabProbe = useMutation({
+    mutationFn: () => devicesApi.session0TabProbe(deviceId),
   });
   const processResult = useQuery({
     queryKey: ["device-diagnostic-processes", deviceId, processRequestId],
@@ -126,9 +131,24 @@ export function DeviceDiagnostics({
               );
             })}
           </nav>
-          <p className="mt-4 px-2 text-[11px] leading-relaxed text-[var(--color-muted)]">
-            Fixed, read-only diagnostic checks.
-          </p>
+          {canRunSession0TabProbe && (
+            <button
+              type="button"
+              disabled={!isOnline || session0TabProbe.isPending}
+              onClick={() => session0TabProbe.mutate()}
+              className="mt-3 flex min-h-9 w-full items-center gap-2 rounded border border-[var(--color-border)] px-2 text-left text-[12px] text-[var(--color-foreground)] hover:bg-[var(--color-surface)] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {session0TabProbe.isPending
+                ? <RefreshCw size={14} className="animate-spin" />
+                : <ShieldCheck size={14} />}
+              Send Tab in Session 0 (test)
+            </button>
+          )}
+          {canRunSession0TabProbe && (
+            <p className="mt-3 px-2 text-[11px] leading-relaxed text-[var(--color-muted)]">
+              Sends one Tab key-down/up pair from the LocalSystem service. It does not target an RDP or UAC desktop.
+            </p>
+          )}
         </aside>
 
         <div className="min-w-0 flex-1 p-4">
@@ -152,11 +172,37 @@ export function DeviceDiagnostics({
 
           <div className="mt-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3 font-mono text-[12px]">
             <div className="mb-2 flex items-center justify-between gap-3 border-b border-[var(--color-border)] pb-2 text-[11px] text-[var(--color-muted)]">
-              <span>Read-only diagnostic output</span>
+              <span>Diagnostic output</span>
               <span>{isOnline ? "Device online" : "Device offline"}</span>
             </div>
 
             {error && <p role="alert" className="py-3 text-red-600">{error.message}</p>}
+            {session0TabProbe.isError && (
+              <p role="alert" className="mb-3 rounded border border-red-300 p-3 text-red-700">
+                Session 0 Tab probe request failed: {session0TabProbe.error.message}
+              </p>
+            )}
+            {session0TabProbe.isPending && (
+              <p role="status" className="mb-3 rounded border border-[var(--color-border)] p-3 text-[var(--color-muted)]">
+                Waiting for the Session 0 service probe result…
+              </p>
+            )}
+            {session0TabProbe.data && (
+              <div
+                role="status"
+                className={`mb-3 rounded border p-3 ${session0TabProbe.data.status === "SUCCEEDED" ? "border-emerald-300 text-emerald-800" : "border-amber-300 text-amber-800"}`}
+              >
+                <strong>
+                  {session0TabProbe.data.status === "SUCCEEDED"
+                    ? "Windows accepted both Tab events in Session 0."
+                    : `Probe failed: ${session0TabProbe.data.error_code ?? "unknown_error"}.`}
+                </strong>
+                <p className="mt-1">
+                  Session {session0TabProbe.data.session_id}; SendInput accepted {session0TabProbe.data.send_input_count} of 2 events.
+                  This does not confirm delivery to an application, RDP session, or UAC prompt.
+                </p>
+              </div>
+            )}
             {(selectedTool === "system" || selectedTool === "storage") && !snapshot && (
               <p className="py-3 text-[var(--color-muted)]">No telemetry snapshot has been reported yet.</p>
             )}

@@ -441,6 +441,7 @@ export function DeviceDetailPage() {
                     const result = await telemetry.refetch();
                     if (result.isError) throw result.error;
                   }}
+                  canRunSession0TabProbe={admin?.role === "SUPER_ADMIN"}
                 />
               ) : (
                 <Panel>

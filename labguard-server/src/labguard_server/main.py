@@ -31,6 +31,9 @@ from labguard_server.features.remote_desktop.api import (
     router as remote_desktop_router,
     stop_remote_desktop,
 )
+from labguard_server.features.session0_tab_probe.api import (
+    router as session0_tab_probe_router,
+)
 from labguard_server.features.terminal.sessions import (
     shutdown_terminal_sessions,
     terminal_session_monitor,
@@ -92,6 +95,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         application.state.screen_streams = {}
         application.state.remote_desktop_sessions = {}
         application.state.remote_desktop_session_lock = asyncio.Lock()
+        application.state.session0_tab_probe_requests = {}
+        application.state.session0_tab_probe_locks = {}
         application.state.terminal_sessions = {}
         application.state.terminal_session_lock = asyncio.Lock()
         application.state.transient_gui_decisions = {}
@@ -189,6 +194,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(terminal_router, prefix="/api/v1")
     application.include_router(screen_stream_router)
     application.include_router(remote_desktop_router)
+    application.include_router(session0_tab_probe_router)
 
     @application.middleware("http")
     async def request_id_middleware(request: Request, call_next):
