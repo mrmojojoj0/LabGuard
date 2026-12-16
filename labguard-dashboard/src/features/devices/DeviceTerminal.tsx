@@ -456,7 +456,7 @@ export function DeviceTerminal({ deviceId, isOnline }: { deviceId: string; isOnl
             <p className="m-0 text-[11px] text-[var(--color-muted)]">
               <strong className="text-[var(--color-foreground)]">{selectedSession.device_label}</strong>
               {" · "}{selectedSession.execution_mode === "ELEVATED" ? "Admin mode" : "User mode"}
-              {" · No automatic time limit"}
+              {" · Automatically closes after 60 minutes"}
             </p>
             <Button
               className="border-red-300 text-red-700"

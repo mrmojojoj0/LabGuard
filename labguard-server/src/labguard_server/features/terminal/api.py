@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -17,6 +18,7 @@ from labguard_server.features.terminal.sessions import (
     ACTIVE_STATUSES,
     MAX_SESSIONS_PER_ADMIN,
     MAX_SESSIONS_PER_DEVICE,
+    TERMINAL_SESSION_TIMEOUT,
     TerminalSession,
     active_sessions,
     get_owned_session,
@@ -116,6 +118,7 @@ async def create_terminal_session(body: TerminalSessionCreate, request: Request,
             id=uuid4(), device_id=body.device_id, device_label=label,
             administrator_id=admin.id, shell=body.shell,
             execution_mode=body.execution_mode, reason=body.reason,
+            expires_at=datetime.now(UTC) + TERMINAL_SESSION_TIMEOUT,
         )
         all_sessions[session.id] = session
 
@@ -130,7 +133,7 @@ async def create_terminal_session(body: TerminalSessionCreate, request: Request,
                 else "active_console_user_uac_elevation"
             ),
             "reason": body.reason,
-            "session_lifetime": "unlimited",
+            "session_lifetime": "60_minutes",
         })
         db.commit()
     except Exception:
@@ -146,7 +149,7 @@ async def create_terminal_session(body: TerminalSessionCreate, request: Request,
         "operation": "start", "session_id": str(session.id), "shell": body.shell,
         "execution_mode": body.execution_mode,
         "cols": body.cols, "rows": body.rows,
-        "expires_at": None,
+        "expires_at": session.expires_at.isoformat(),
     })
     if not sent:
         all_sessions.pop(session.id, None)

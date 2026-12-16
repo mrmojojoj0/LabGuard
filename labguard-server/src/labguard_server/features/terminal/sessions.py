@@ -13,6 +13,7 @@ MAX_BUFFER_BYTES = 512 * 1024
 MAX_INPUT_BYTES_PER_SECOND = 32 * 1024
 MAX_INPUT_MESSAGES_PER_SECOND = 120
 STARTING_SESSION_TIMEOUT_SECONDS = 330
+TERMINAL_SESSION_TIMEOUT = timedelta(minutes=60)
 ACTIVE_STATUSES = {"STARTING", "RUNNING", "CLOSING"}
 TERMINAL_STATUSES = {"CLOSED", "FAILED", "EXPIRED", "DISCONNECTED"}
 
@@ -225,6 +226,16 @@ async def terminal_session_monitor(application) -> None:
                 if session.closing_at and now - session.closing_at > timedelta(seconds=10):
                     await session.set_status("FAILED",
                                              error_code=session.error_code or "terminal_close_timeout")
+                continue
+            if session.expires_at is not None and now >= session.expires_at:
+                from labguard_server.api.websocket import send_terminal_command
+
+                await session.set_status("CLOSING")
+                sent = await send_terminal_command(application, session.device_id, {
+                    "operation": "close", "session_id": str(session_id),
+                })
+                if not sent:
+                    await session.set_status("DISCONNECTED", error_code="agent_disconnected")
                 continue
             if (session.status == "STARTING"
                     and now - session.created_at > timedelta(

@@ -109,7 +109,7 @@ export function ScreenshotMonitoringPage() {
   </>;
 }
 
-export function DeviceScreenshotPanel({ deviceId }: { deviceId: string }) {
+export function DeviceScreenshotPanel({ deviceId, view = "live" }: { deviceId: string; view?: "live" | "captures" }) {
   const { admin } = useAuth();
   const queryClient = useQueryClient();
   const allowed = admin?.role === "LAB_ADMIN" || admin?.role === "SUPER_ADMIN";
@@ -239,6 +239,25 @@ export function DeviceScreenshotPanel({ deviceId }: { deviceId: string }) {
     };
   }, [activeTransport, deviceId, stopLivePreview, streamId]);
   if (!allowed) return <Panel><p className="m-0 p-2 text-[12px] text-[var(--color-muted)]">Screenshot capture requires lab-admin access.</p></Panel>;
+  if (view === "captures") return <div className="grid gap-3">
+    <Panel>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="m-0 flex items-center gap-2 text-[13px] font-bold"><Camera size={15} /> Screen captures</h2>
+          <p className="mb-0 mt-1 text-[12px] text-[var(--color-muted)]">Save a still image from this computer. Captures are kept for 24 hours.</p>
+        </div>
+        <Button disabled={request.isPending} onClick={() => request.mutate()}><Camera size={14} /> {request.isPending ? "Capturing…" : "Capture screen"}</Button>
+      </div>
+      {request.isError && <p className="mb-0 mt-2 text-[12px] text-red-600" role="alert">{request.error.message}</p>}
+    </Panel>
+    {captures.isError && <QueryError error={captures.error} />}
+    <Panel>
+      <div className="mb-4 flex items-center justify-between"><h2 className="m-0 text-[13px] font-bold">Recent captures</h2><span className="text-[12px] text-[var(--color-muted)]">Auto-delete after 24 hours</span></div>
+      {captures.isLoading ? <Skeleton rows={3} /> : captures.data?.length ?
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{captures.data.map((capture) => <CaptureCard key={capture.id} capture={capture} deleting={remove.isPending} onDelete={() => remove.mutate(capture.id)} />)}</div>
+        : <Empty title="No captures yet" detail="Capture the screen to save an image here." />}
+    </Panel>
+  </div>;
   const streamErrorMessage = streamError ?? startStream.error?.message;
   return <div className="grid gap-4">
     <Panel>
@@ -291,30 +310,11 @@ export function DeviceScreenshotPanel({ deviceId }: { deviceId: string }) {
                 <Monitor className="mx-auto mb-3 text-slate-400" size={42} />
                 <h3 className="mb-2 text-lg font-semibold">{startStream.isPending ? "Starting preview" : "Ready to connect"}</h3>
                 <p className="mb-5 text-[13px] text-slate-400">{startStream.isPending ? "Waiting for the computer to respond." : "Start a session to view this computer's screen."}</p>
-                <Button disabled={startStream.isPending || request.isPending} onClick={() => startStream.mutate()}><Monitor size={14} /> {startStream.isPending ? "Starting…" : "Start preview"}</Button>
+                <Button disabled={startStream.isPending} onClick={() => startStream.mutate()}><Monitor size={14} /> {startStream.isPending ? "Starting…" : "Start preview"}</Button>
               </div>
             </div>}
       </div>
       {streamErrorMessage && <p className="mb-0 mt-2 text-[12px] text-red-600" role="alert">{streamErrorMessage}</p>}
     </Panel>
-    <details className="rounded-lg border border-[var(--color-border)] px-3 py-2">
-      <summary className="cursor-pointer text-[12px] font-medium">Screen captures</summary>
-      <div className="mt-3 grid gap-3">
-        <Panel>
-          <div className="flex flex-wrap items-center gap-3">
-            <Button disabled={request.isPending || Boolean(streamId) || startStream.isPending} onClick={() => request.mutate()}><Camera size={14} /> {request.isPending ? "Capturing…" : "Capture screen"}</Button>
-            <span className="text-[12px] text-[var(--color-muted)]">Save a still image from this computer.</span>
-          </div>
-          {request.isError && <p className="mb-0 mt-2 text-[12px] text-red-600">{request.error.message}</p>}
-        </Panel>
-        {captures.isError && <QueryError error={captures.error} />}
-        <Panel>
-          <div className="mb-4 flex items-center justify-between"><h2 className="m-0 text-[13px] font-bold">Recent captures</h2><span className="text-[12px] text-[var(--color-muted)]">Kept for 24 hours</span></div>
-          {captures.isLoading ? <Skeleton rows={3} /> : captures.data?.length ?
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{captures.data.map((capture) => <CaptureCard key={capture.id} capture={capture} deleting={remove.isPending} onDelete={() => remove.mutate(capture.id)} />)}</div>
-            : <Empty title="No captures yet" detail="Capture the screen to save an image here." />}
-        </Panel>
-      </div>
-    </details>
   </div>;
 }
