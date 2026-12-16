@@ -496,7 +496,7 @@ describe("interactive Remote Desktop", () => {
     expect(mocks.setClipboard).toHaveBeenCalledWith("device-1", "session-1", true);
     await screen.findByText("Clipboard sharing is enabled for this session.");
 
-    await user.click(screen.getByRole("button", { name: "Send dashboard clipboard to PC" }));
+    await user.click(screen.getByRole("button", { name: "Paste dashboard clipboard on remote PC" }));
     expect(clipboard.readText).toHaveBeenCalledOnce();
     expect(FakePeerConnection.latest?.channel.messages.map((message) => JSON.parse(message))).toContainEqual(
       expect.objectContaining({ kind: "clipboard.write" }),
@@ -508,6 +508,34 @@ describe("interactive Remote Desktop", () => {
     }));
     await user.click(screen.getByRole("button", { name: "Copy latest remote clipboard" }));
     expect(clipboard.writeText).toHaveBeenCalledWith("remote text");
+  });
+
+  it("sends Unicode text from the mobile keyboard through the input channel", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <DeviceRemoteDesktop deviceId="device-1" />
+      </QueryClientProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Authorize and start control" }));
+    await screen.findByRole("button", { name: "Stop Remote Desktop" });
+    act(() => FakePeerConnection.latest?.channel.onopen?.());
+    await user.click(screen.getByRole("button", { name: "Keyboard" }));
+
+    const textInput = screen.getByRole("textbox", { name: "Type on the remote PC" });
+    expect(document.activeElement).toBe(textInput);
+    await user.type(textInput, "hello \u{1F30D}");
+    await user.click(screen.getByRole("button", { name: "Send text" }));
+
+    const event = FakePeerConnection.latest?.channel.messages
+      .map((message) => JSON.parse(message))
+      .find((message) => message.kind === "keyboard.text");
+    expect(event).toBeTruthy();
+    const bytes = Uint8Array.from(atob(event.text_base64), (character) => character.charCodeAt(0));
+    expect(new TextDecoder().decode(bytes)).toBe("hello \u{1F30D}");
   });
 
   it("uses the remote client's cursor style in the interactive desktop view", async () => {

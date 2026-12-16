@@ -154,7 +154,7 @@ def validate_remote_input(payload: Any) -> dict[str, Any]:
                 or not _KEY_CODE_RE.fullmatch(payload["code"])
                 or type(payload["pressed"]) is not bool):
             raise ValueError("remote_input_invalid")
-    elif kind == "clipboard.write" and set(payload) == {
+    elif kind in {"clipboard.write", "keyboard.text"} and set(payload) == {
         "event_id", "kind", "text_base64",
     }:
         encoded = payload["text_base64"]
@@ -166,7 +166,8 @@ def validate_remote_input(payload: Any) -> dict[str, Any]:
             decoded.decode("utf-8")
         except (binascii.Error, UnicodeDecodeError, ValueError) as exc:
             raise ValueError("remote_input_invalid") from exc
-        if len(decoded) > MAX_CLIPBOARD_BYTES:
+        if (len(decoded) > MAX_CLIPBOARD_BYTES
+                or (kind == "keyboard.text" and not decoded)):
             raise ValueError("remote_input_invalid")
     else:
         raise ValueError("remote_input_invalid")
@@ -210,6 +211,23 @@ def apply_remote_input(payload: Any, *, win32api=None, win32con=None) -> None:
             win32clipboard.SetClipboardData(win32con.CF_UNICODETEXT, text)
         finally:
             win32clipboard.CloseClipboard()
+        return
+
+    if event["kind"] == "keyboard.text":
+        text = base64.b64decode(event["text_base64"], validate=True).decode("utf-8")
+        packet_key = getattr(win32con, "VK_PACKET", 0xE7)
+        unicode_flag = getattr(win32con, "KEYEVENTF_UNICODE", 0x0004)
+        keyup_flag = win32con.KEYEVENTF_KEYUP
+        encoded_text = text.encode("utf-16-le")
+        for offset in range(0, len(encoded_text), 2):
+            code_unit = int.from_bytes(encoded_text[offset:offset + 2], "little")
+            win32api.keybd_event(packet_key, code_unit, unicode_flag, 0)
+            win32api.keybd_event(
+                packet_key,
+                code_unit,
+                unicode_flag | keyup_flag,
+                0,
+            )
         return
 
     if event["kind"] == "pointer.move":

@@ -90,6 +90,44 @@ def test_clipboard_input_is_bounded_and_only_accepts_utf8_text():
         })
 
 
+def test_keyboard_text_is_bounded_and_injected_as_unicode():
+    text = "A\U0001F30D"
+    event = {
+        "event_id": str(uuid4()),
+        "kind": "keyboard.text",
+        "text_base64": base64.b64encode(text.encode()).decode(),
+    }
+    assert validate_remote_input(event) == event
+    with pytest.raises(ValueError, match="remote_input_invalid"):
+        validate_remote_input({**event, "text_base64": base64.b64encode(b"").decode()})
+    with pytest.raises(ValueError, match="remote_input_invalid"):
+        validate_remote_input({
+            **event,
+            "text_base64": base64.b64encode(b"x" * (32 * 1024 + 1)).decode(),
+        })
+
+    calls = []
+    api = SimpleNamespace(
+        keybd_event=lambda key, scan, flags, extra: calls.append(
+            (key, scan, flags, extra),
+        ),
+    )
+    constants = SimpleNamespace(
+        VK_PACKET=0xE7,
+        KEYEVENTF_UNICODE=0x0004,
+        KEYEVENTF_KEYUP=0x0002,
+    )
+    apply_remote_input(event, win32api=api, win32con=constants)
+
+    expected = []
+    for code_unit in (0x0041, 0xD83C, 0xDF0D):
+        expected.extend([
+            (0xE7, code_unit, 0x0004, 0),
+            (0xE7, code_unit, 0x0006, 0),
+        ])
+    assert calls == expected
+
+
 def test_clipboard_input_writes_unicode_text_to_the_windows_clipboard(monkeypatch):
     import sys
 

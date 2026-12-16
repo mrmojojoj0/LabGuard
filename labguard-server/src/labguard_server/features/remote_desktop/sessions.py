@@ -110,7 +110,7 @@ def validate_remote_input(payload) -> dict | None:
                 or not _KEY_CODE_RE.fullmatch(payload["code"])
                 or type(payload["pressed"]) is not bool):
             return None
-    elif kind == "clipboard.write" and set(payload) == {
+    elif kind in {"clipboard.write", "keyboard.text"} and set(payload) == {
         "event_id", "kind", "text_base64",
     }:
         encoded = payload["text_base64"]
@@ -122,7 +122,8 @@ def validate_remote_input(payload) -> dict | None:
             decoded.decode("utf-8")
         except (binascii.Error, UnicodeDecodeError, ValueError):
             return None
-        if len(decoded) > MAX_CLIPBOARD_BYTES:
+        if (len(decoded) > MAX_CLIPBOARD_BYTES
+                or (kind == "keyboard.text" and not decoded)):
             return None
     else:
         return None

@@ -511,6 +511,7 @@ def _process_input_lines(reader, *, win32api=None, win32con=None) -> None:
                     "pointer.button",
                     "pointer.wheel",
                     "keyboard.key",
+                    "keyboard.text",
                 }:
                     logger.warning("Rejected unsupported elevated Remote Desktop input")
                     continue

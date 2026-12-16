@@ -93,8 +93,7 @@ describe("device detail navigation", () => {
     const overviewTab = await screen.findByRole("tab", { name: "Overview" });
     expect(screen.getByRole("tab", { name: "Processes" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Storage" })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "Remote Screen" })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "Remote Desktop" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Remote Access" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Diagnostics" })).toBeTruthy();
     expect(screen.getByTestId("telemetry-summary")).toBeTruthy();
     await user.click(overviewTab);
@@ -119,11 +118,11 @@ describe("device detail navigation", () => {
     ).toBe("true");
   });
 
-  it("routes legacy Screenshots tab links to Remote Screen", async () => {
+  it("routes legacy Screenshots tab links to Remote Access in view-only mode", async () => {
     renderPage(undefined, "/devices/device-1?tab=Screenshots");
 
     expect(
-      (await screen.findByRole("tab", { name: "Remote Screen" })).getAttribute(
+      (await screen.findByRole("tab", { name: "Remote Access" })).getAttribute(
         "aria-selected",
       ),
     ).toBe("true");
@@ -133,7 +132,7 @@ describe("device detail navigation", () => {
     renderPage(undefined, "/devices/device-1?tab=Remote%20Access");
 
     expect(
-      (await screen.findByRole("tab", { name: "Remote Desktop" })).getAttribute(
+      (await screen.findByRole("tab", { name: "Remote Access" })).getAttribute(
         "aria-selected",
       ),
     ).toBe("true");
@@ -142,6 +141,15 @@ describe("device detail navigation", () => {
 
 describe("device deletion", () => {
   it("shows the endpoint-reported username in device information", async () => {
+    mocks.status.mockResolvedValueOnce({
+      device_id: device.id,
+      agent_state: "ONLINE",
+      network_state: "REACHABLE",
+      last_heartbeat_at: null,
+      last_seen_at: null,
+      changed_at: new Date().toISOString(),
+      connected: true,
+    });
     renderPage();
     expect(await screen.findByText("student")).toBeTruthy();
   });
@@ -163,7 +171,7 @@ describe("device deletion", () => {
     renderPage(queryClient);
 
     await user.click(
-      await screen.findByRole("button", { name: /delete device/i }),
+      await screen.findByRole("button", { name: /remove device/i }),
     );
     const dialog = screen.getByRole("alertdialog");
     expect(dialog.textContent).toContain("Lab PC 01");

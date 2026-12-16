@@ -6,7 +6,8 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { Maximize, Monitor, MousePointer2, Square } from "lucide-react";
+import { Copy, Keyboard, Maximize, Monitor, MoreHorizontal, MousePointer2, Send, Square, X } from "lucide-react";
+import { flushSync } from "react-dom";
 import { Button, Panel, PanelTitle } from "../../components/ui";
 import { useAuth } from "../auth/AuthProvider";
 import { devicesApi } from "./api";
@@ -43,6 +44,10 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
   const [clipboardUpdating, setClipboardUpdating] = useState(false);
   const [clipboardPayload, setClipboardPayload] = useState<string | null>(null);
   const [clipboardStatus, setClipboardStatus] = useState<string | null>(null);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [keyboardText, setKeyboardText] = useState("");
+  const [keyboardStatus, setKeyboardStatus] = useState<string | null>(null);
   const [remoteCursor, setRemoteCursor] = useState("default");
   const [error, setError] = useState<string | null>(null);
   const [inputError, setInputError] = useState<string | null>(null);
@@ -51,6 +56,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
   const sessionIdRef = useRef<string | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const keyboardInputRef = useRef<HTMLTextAreaElement | null>(null);
   const inputChannelRef = useRef<RTCDataChannel | null>(null);
   const pressedKeysRef = useRef(new Set<string>());
   const pressedButtonsRef = useRef(new Set<string>());
@@ -65,6 +71,9 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
     if (sessionIdRef.current !== sessionId) return;
     sessionIdRef.current = null;
     setSession(null);
+    setKeyboardOpen(false);
+    setToolsOpen(false);
+    setKeyboardStatus(null);
     clipboardEnabledRef.current = false;
     setClipboardEnabled(false);
     setClipboardPayload(null);
@@ -281,6 +290,38 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
       event_id: crypto.randomUUID(),
     }));
     return true;
+  };
+
+  const openMobileKeyboard = () => {
+    flushSync(() => {
+      setToolsOpen(true);
+      setKeyboardOpen(true);
+    });
+    keyboardInputRef.current?.focus({ preventScroll: true });
+  };
+
+  const toggleMobileKeyboard = () => {
+    if (keyboardOpen) {
+      setKeyboardOpen(false);
+      return;
+    }
+    openMobileKeyboard();
+  };
+
+  const sendKeyboardText = () => {
+    try {
+      if (!keyboardText.length) throw new Error("Type something before sending it to the remote PC.");
+      const textBase64 = encodeClipboardText(keyboardText);
+      if (!sendInput({ kind: "keyboard.text", text_base64: textBase64 })) {
+        throw new Error("The Remote Desktop input channel is not ready.");
+      }
+      setKeyboardStatus("Text sent to the remote PC.");
+      setKeyboardText("");
+    } catch (keyboardError) {
+      setKeyboardStatus(keyboardError instanceof Error
+        ? keyboardError.message
+        : "Could not send text to the remote PC.");
+    }
   };
 
   const updateClipboardSharing = async (enabled: boolean) => {
@@ -578,18 +619,6 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
         />
         Enable clipboard sharing for this session
       </label>
-      <Button
-        disabled={!clipboardEnabled || phase !== "active"}
-        onClick={() => void sendDashboardClipboard()}
-      >
-        Send dashboard clipboard to PC
-      </Button>
-      <Button
-        disabled={!clipboardEnabled || !clipboardPayload}
-        onClick={() => void copyRemoteClipboard()}
-      >
-        Copy latest remote clipboard
-      </Button>
       <span className="basis-full text-[11px] text-[var(--color-muted)]">
         Text only, up to 32 KiB. Clipboard content is not logged and is shared only while enabled.
       </span>
@@ -688,6 +717,104 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
                   playsInline
                   aria-label="Remote desktop video"
                 />}
+            <div
+              data-remote-actions
+              className="absolute bottom-3 right-3 z-20 text-white"
+              onPointerDown={(event) => event.stopPropagation()}
+              onPointerMove={(event) => event.stopPropagation()}
+              onPointerUp={(event) => event.stopPropagation()}
+              onPointerCancel={(event) => event.stopPropagation()}
+              onWheel={(event) => event.stopPropagation()}
+              onKeyDown={(event) => event.stopPropagation()}
+              onKeyUp={(event) => event.stopPropagation()}
+              onContextMenu={(event) => event.preventDefault()}
+            >
+              {toolsOpen && (keyboardOpen ? <div id="remote-desktop-tools-panel" className="w-[min(18rem,calc(100vw-2rem))] rounded-xl border border-white/20 bg-slate-950/95 p-3 text-white shadow-xl backdrop-blur">
+                <label htmlFor="remote-desktop-mobile-keyboard" className="mb-2 block text-[12px] font-medium">
+                  Type on the remote PC
+                </label>
+                <textarea
+                  ref={keyboardInputRef}
+                  id="remote-desktop-mobile-keyboard"
+                  className="min-h-14 w-full resize-y rounded-lg border border-white/20 bg-white/10 p-2 text-[13px] text-white placeholder:text-white/50 focus:outline-none focus:ring-2 focus:ring-sky-400"
+                  rows={2}
+                  value={keyboardText}
+                  onChange={(event) => setKeyboardText(event.target.value)}
+                  placeholder="Tap here to open your device keyboard"
+                  aria-label="Type on the remote PC"
+                />
+                {keyboardStatus && <p className="mb-0 mt-2 text-[11px] text-white/75" role="status">{keyboardStatus}</p>}
+                <div className="mt-2 flex justify-end gap-2">
+                  <button
+                    type="button"
+                    className="min-h-9 rounded-lg px-3 text-[11px] font-medium hover:bg-white/10"
+                    onClick={() => setKeyboardOpen(false)}
+                  >
+                    Hide
+                  </button>
+                  <button
+                    type="button"
+                    className="flex min-h-9 items-center gap-1.5 rounded-lg bg-sky-500 px-3 text-[11px] font-semibold text-white hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-45"
+                    disabled={phase !== "active"}
+                    onClick={sendKeyboardText}
+                  >
+                    <Send size={13} /> Send text
+                  </button>
+                </div>
+              </div> : <div id="remote-desktop-tools-panel" className="flex items-center gap-1 rounded-xl border border-white/20 bg-slate-950/75 p-1 shadow-xl backdrop-blur">
+                <button
+                  type="button"
+                  aria-label="Keyboard"
+                  aria-expanded={keyboardOpen}
+                  aria-controls="remote-desktop-mobile-keyboard"
+                  title="Type text on the remote PC"
+                  className="flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium hover:bg-white/10"
+                  onClick={toggleMobileKeyboard}
+                >
+                  <Keyboard size={14} /> Keyboard
+                </button>
+                <button
+                  type="button"
+                  aria-label="Paste dashboard clipboard on remote PC"
+                  title="Paste the dashboard clipboard on the remote PC"
+                  className="flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-45"
+                  disabled={!clipboardEnabled || clipboardUpdating || phase !== "active"}
+                  onClick={() => void sendDashboardClipboard()}
+                >
+                  <Send size={14} /> Paste to PC
+                </button>
+                <button
+                  type="button"
+                  aria-label="Copy latest remote clipboard"
+                  title="Copy the latest remote PC clipboard here"
+                  className="flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-45"
+                  disabled={!clipboardEnabled || clipboardUpdating || phase !== "active" || !clipboardPayload}
+                  onClick={() => void copyRemoteClipboard()}
+                >
+                  <Copy size={14} /> Copy from PC
+                </button>
+                <button
+                  type="button"
+                  aria-label="Close remote tools"
+                  title="Close remote tools"
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-base text-white/70 hover:bg-white/10 hover:text-white"
+                  onClick={() => setToolsOpen(false)}
+                >
+                  <X size={14} />
+                </button>
+              </div>)}
+              {!toolsOpen && <button
+                type="button"
+                aria-label="Remote tools"
+                aria-expanded={toolsOpen}
+                aria-controls="remote-desktop-tools-panel"
+                title="Open remote tools"
+                className="grid h-10 w-10 place-items-center rounded-full border border-white/20 bg-slate-950/85 text-white shadow-xl backdrop-blur transition hover:bg-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+                onClick={() => setToolsOpen(true)}
+              >
+                <MoreHorizontal size={19} />
+              </button>}
+            </div>
           </div>
         : <div className="grid h-full place-items-center text-white/70">
             <div className="text-center"><Monitor className="mx-auto mb-2" size={28} /><p className="m-0 text-[12px]">No interactive session is active.</p></div>
@@ -704,7 +831,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
 function encodeClipboardText(text: string): string {
   const bytes = new TextEncoder().encode(text);
   if (bytes.length > MAX_CLIPBOARD_BYTES) {
-    throw new Error("Clipboard text exceeds the 32 KiB sharing limit.");
+    throw new Error("Text exceeds the 32 KiB sharing limit.");
   }
   let binary = "";
   for (let offset = 0; offset < bytes.length; offset += 8192) {

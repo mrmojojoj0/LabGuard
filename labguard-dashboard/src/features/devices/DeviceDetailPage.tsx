@@ -36,15 +36,13 @@ import { useAuth } from "../auth/AuthProvider";
 import { canManageLabs } from "../auth/api";
 import { useToast } from "../../components/Toast";
 import { DeviceSoftware } from "../software/DeviceSoftware";
-import { DeviceRdpAccess } from "./DeviceRdpAccess";
-import { DeviceRemoteDesktop } from "./DeviceRemoteDesktop";
+import { DeviceRemoteAccess } from "./DeviceRemoteAccess";
 import { DeviceProcesses } from "./DeviceProcesses";
 import { DeviceDiagnostics } from "./DeviceDiagnostics";
 import { DeviceStorage } from "./DeviceStorage";
 import { shortWindowsUsername } from "./username";
 import { PeripheralActivity } from "./PeripheralActivity";
 import { DeviceNetworkEvents } from "../network/DeviceNetworkEvents";
-import { DeviceScreenshotPanel } from "./ScreenshotMonitoringPage";
 import { DeviceResourceWarnings } from "./DeviceResourceWarnings";
 
 const tabs = [
@@ -54,22 +52,24 @@ const tabs = [
   "Software",
   "Processes",
   "Network",
-  "Remote Desktop",
+  "Remote Access",
   "Peripheral activity",
-  "Remote Screen",
   "Diagnostics",
 ];
 export function DeviceDetailPage() {
   const { id = "" } = useParams();
   const [searchParams] = useSearchParams();
   const requestedTab = searchParams.get("tab");
+  const isViewOnlyRemoteAccess = requestedTab === "Screenshots"
+    || requestedTab === "Monitor screen"
+    || requestedTab === "Remote Screen";
+  const isRemoteAccessTab = isViewOnlyRemoteAccess
+    || requestedTab === "Remote Desktop"
+    || requestedTab === "Remote Access";
+  const initialRemoteAccessMode = isViewOnlyRemoteAccess ? "screen" : "browser";
   const initialTab = requestedTab === "Hardware"
     ? "Performance"
-    : requestedTab === "Screenshots" || requestedTab === "Monitor screen"
-      ? "Remote Screen"
-      : requestedTab === "Remote Access"
-        ? "Remote Desktop"
-      : requestedTab;
+    : isRemoteAccessTab ? "Remote Access" : requestedTab;
   const [tab, setTab] = useState(
     tabs.includes(initialTab ?? "")
       ? initialTab!
@@ -395,16 +395,17 @@ export function DeviceDetailPage() {
                   deviceId={id}
                 />
               </div>
-            ) : tab === "Remote Desktop" ? (
+            ) : tab === "Remote Access" ? (
               canManageLabs(admin?.role) ? (
-                <div className="grid gap-4">
-                  <DeviceRemoteDesktop deviceId={id} />
-                  <DeviceRdpAccess deviceId={id} />
-                </div>
+                <DeviceRemoteAccess
+                  key={id}
+                  deviceId={id}
+                  initialMode={initialRemoteAccessMode}
+                />
               ) : (
                 <Panel>
                   <p className="p-4 text-[12px] text-[var(--color-muted)]">
-                    Remote Desktop access requires lab-admin access.
+                    Remote access requires lab-admin access.
                   </p>
                 </Panel>
               )
@@ -425,8 +426,6 @@ export function DeviceDetailPage() {
               )
             ) : tab === "Peripheral activity" ? (
               <PeripheralActivity deviceId={id} isOnline={statuses.data?.connected === true} />
-            ) : tab === "Remote Screen" ? (
-              <DeviceScreenshotPanel deviceId={id} />
             ) : tab === "Diagnostics" ? (
               canManageLabs(admin?.role) ? (
                 <DeviceDiagnostics

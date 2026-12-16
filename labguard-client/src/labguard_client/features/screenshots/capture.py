@@ -266,6 +266,7 @@ class ScreenStreamCapture:
                 "pointer.button",
                 "pointer.wheel",
                 "keyboard.key",
+                "keyboard.text",
             }
             writer = (
                 self.elevated_input_writer

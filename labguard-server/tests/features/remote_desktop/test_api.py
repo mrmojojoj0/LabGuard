@@ -153,6 +153,21 @@ def test_remote_desktop_relay_validates_cursor_and_bounded_clipboard_messages():
         "kind": "clipboard.write",
         "text_base64": clipboard_payload,
     }) is not None
+    assert validate_remote_input({
+        "event_id": str(uuid4()),
+        "kind": "keyboard.text",
+        "text_base64": clipboard_payload,
+    }) is not None
+    assert validate_remote_input({
+        "event_id": str(uuid4()),
+        "kind": "keyboard.text",
+        "text_base64": base64.b64encode(b"").decode(),
+    }) is None
+    assert validate_remote_input({
+        "event_id": str(uuid4()),
+        "kind": "keyboard.text",
+        "text_base64": base64.b64encode(b"x" * (32 * 1024 + 1)).decode(),
+    }) is None
 
 
 def test_remote_desktop_is_restricted_to_lab_admin_roles(client):
