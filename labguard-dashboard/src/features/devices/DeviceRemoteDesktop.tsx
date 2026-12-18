@@ -22,13 +22,14 @@ import {
 import { flushSync } from "react-dom";
 import { Button, Panel, PanelTitle } from "../../components/ui";
 import { useAuth } from "../auth/AuthProvider";
-import { devicesApi } from "./api";
+import { devicesApi, type RemoteDesktopIceServer } from "./api";
 import { waitForIceGathering } from "./ScreenshotMonitoringPage";
 
 type ActiveSession = {
   session_id: string;
   expires_at: string;
   video_transport: "webrtc" | "mjpeg";
+  ice_servers?: RemoteDesktopIceServer[];
 };
 
 type TouchPointer = {
@@ -193,6 +194,9 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
   const toolsDragRef = useRef<ToolsDrag | null>(null);
   const suppressToolsClickRef = useRef(false);
   const inputChannelRef = useRef<RTCDataChannel | null>(null);
+  const pendingServerInputRef = useRef<Record<string, unknown>[]>([]);
+  const serverInputTimerRef = useRef<number | null>(null);
+  const serverInputChainRef = useRef<Promise<void>>(Promise.resolve());
   const pressedKeysRef = useRef(new Set<string>());
   const mobileModifiersRef = useRef(new Set<string>());
   const mobileKeyPressesRef = useRef(new Map<number, MobileKeyPress>());
@@ -206,9 +210,44 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
   const lastMoveAtRef = useRef(0);
   const mountedRef = useRef(false);
 
+  const flushServerInput = useCallback(async (sessionId: string) => {
+    if (serverInputTimerRef.current !== null) {
+      window.clearTimeout(serverInputTimerRef.current);
+      serverInputTimerRef.current = null;
+    }
+    while (pendingServerInputRef.current.length > 0) {
+      const events = pendingServerInputRef.current.splice(0, 32);
+      serverInputChainRef.current = serverInputChainRef.current
+        .then(async () => {
+          const result = await devicesApi.sendRemoteDesktopInput(
+            deviceId,
+            sessionId,
+            events,
+          );
+          if (result.accepted !== events.length) {
+            throw new Error("Some Remote Desktop input could not be sent.");
+          }
+        })
+        .catch((sendError: unknown) => {
+          setInputError(
+            sendError instanceof Error
+              ? sendError.message
+              : "Some input could not be sent. Please try again.",
+          );
+        });
+      await serverInputChainRef.current;
+    }
+    if (serverInputTimerRef.current !== null) {
+      window.clearTimeout(serverInputTimerRef.current);
+      serverInputTimerRef.current = null;
+    }
+    return serverInputChainRef.current;
+  }, [deviceId]);
+
   const stopSession = useCallback(
     async (sessionId: string, reason?: string) => {
       if (sessionIdRef.current !== sessionId) return;
+      await flushServerInput(sessionId);
       sessionIdRef.current = null;
       setSession(null);
       setKeyboardOpen(false);
@@ -233,7 +272,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
         setStopRequestPending(false);
       }
     },
-    [deviceId],
+    [deviceId, flushServerInput],
   );
 
   useEffect(() => {
@@ -299,32 +338,35 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
   useEffect(() => {
     if (!session) return;
     const sessionId = session.session_id;
-    let disposed = false;
-    const peer = new RTCPeerConnection({ iceServers: [] });
     const usesWebRtcVideo = session.video_transport === "webrtc";
-    const videoTransceiver = usesWebRtcVideo
-      ? peer.addTransceiver("video", { direction: "recvonly" })
-      : null;
+    let disposed = false;
+    setPhase("connecting");
+    if (!usesWebRtcVideo) {
+      return () => {
+        disposed = true;
+      };
+    }
+    const peer = new RTCPeerConnection({
+      iceServers: session.ice_servers ?? [],
+    });
+    const videoTransceiver = peer.addTransceiver("video", { direction: "recvonly" });
     const inputChannel = peer.createDataChannel("labguard-input", {
       ordered: true,
     });
     inputChannelRef.current = inputChannel;
-    setPhase("connecting");
-    if (usesWebRtcVideo) {
-      const h264 =
-        RTCRtpSender.getCapabilities("video")?.codecs.filter(
-          (codec) => codec.mimeType.toLowerCase() === "video/h264",
-        ) ?? [];
-      if (!h264.length || videoTransceiver === null) {
-        setError("This browser does not support H.264 WebRTC video.");
-        void stopSession(
-          sessionId,
-          "Remote Desktop requires H.264 WebRTC video.",
-        );
-        return () => peer.close();
-      }
-      videoTransceiver.setCodecPreferences(h264);
+    const h264 =
+      RTCRtpSender.getCapabilities("video")?.codecs.filter(
+        (codec) => codec.mimeType.toLowerCase() === "video/h264",
+      ) ?? [];
+    if (!h264.length) {
+      setError("This browser does not support H.264 WebRTC video.");
+      void stopSession(
+        sessionId,
+        "Remote Desktop requires H.264 WebRTC video.",
+      );
+      return () => peer.close();
     }
+    videoTransceiver.setCodecPreferences(h264);
     peer.ontrack = (event) => {
       if (videoRef.current) {
         videoRef.current.srcObject =
@@ -399,9 +441,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
           return;
         }
         if (message.kind === "ack" && message.accepted === false) {
-          setInputError(
-            "Some input could not be sent. Please try again.",
-          );
+          setInputError("Some input could not be sent. Please try again.");
         }
       } catch {
         setInputError("The connection had a problem. Please try again.");
@@ -442,14 +482,68 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
     };
   }, [deviceId, enableClipboardSharing, session, stopSession]);
 
+  useEffect(() => {
+    if (!session || session.video_transport !== "mjpeg") return;
+    const sessionId = session.session_id;
+    let disposed = false;
+    const refreshState = async () => {
+      try {
+        const state = await devicesApi.remoteDesktopState(deviceId, sessionId);
+        if (disposed) return;
+        const cursor = state.cursor;
+        if (cursor.cursor && REMOTE_CURSOR_STYLES.has(cursor.cursor)) {
+          const hotspotX = cursor.hotspot_x;
+          const hotspotY = cursor.hotspot_y;
+          const imageIsValid =
+            typeof cursor.image_base64 === "string" &&
+            cursor.image_base64.length <= 32768 &&
+            /^[A-Za-z0-9+/]+={0,2}$/.test(cursor.image_base64) &&
+            typeof hotspotX === "number" &&
+            Number.isInteger(hotspotX) &&
+            typeof hotspotY === "number" &&
+            Number.isInteger(hotspotY) &&
+            hotspotX >= 0 &&
+            hotspotX < 256 &&
+            hotspotY >= 0 &&
+            hotspotY < 256;
+          setRemoteCursor(
+            imageIsValid
+              ? `url("data:image/png;base64,${cursor.image_base64}") ${hotspotX} ${hotspotY}, ${cursor.cursor}`
+              : cursor.cursor,
+          );
+        }
+        if (
+          clipboardEnabledRef.current &&
+          typeof state.clipboard_text_base64 === "string"
+        ) {
+          setClipboardPayload(state.clipboard_text_base64);
+          setClipboardStatus(
+            "Remote PC clipboard updated. Use Copy latest remote clipboard to copy it here.",
+          );
+        }
+        if (state.input_results.some((result) => result.accepted === false)) {
+          setInputError("Some input could not be sent. Please try again.");
+        }
+      } catch {
+        // The MJPEG image stream reports session failures; polling is best effort.
+      }
+    };
+    void refreshState();
+    const timer = window.setInterval(() => void refreshState(), 500);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+    };
+  }, [deviceId, session]);
+
   const start = async () => {
     if (
-      typeof RTCPeerConnection === "undefined" ||
       (videoTransport === "webrtc" &&
-        (typeof RTCRtpSender === "undefined" ||
+        (typeof RTCPeerConnection === "undefined" ||
+          typeof RTCRtpSender === "undefined" ||
           typeof RTCRtpSender.getCapabilities !== "function"))
     ) {
-      setError("This browser does not support WebRTC Remote Desktop.");
+      setError("This browser does not support WebRTC Remote Desktop video.");
       return;
     }
     if (
@@ -482,6 +576,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
           session_id: result.session_id,
           expires_at: result.expires_at,
           video_transport: result.video_transport,
+          ice_servers: result.ice_servers ?? [],
         });
       } else {
         stopMessageForDevice(deviceId, result.session_id);
@@ -497,6 +592,21 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
   };
 
   const sendInput = (payload: Record<string, unknown>) => {
+    if (session?.video_transport === "mjpeg") {
+      pendingServerInputRef.current.push({
+        ...payload,
+        event_id: createInputEventId(),
+      });
+      if (pendingServerInputRef.current.length >= 32) {
+        void flushServerInput(session.session_id);
+      } else if (serverInputTimerRef.current === null) {
+        serverInputTimerRef.current = window.setTimeout(() => {
+          serverInputTimerRef.current = null;
+          void flushServerInput(session.session_id);
+        }, 24);
+      }
+      return true;
+    }
     const channel = inputChannelRef.current;
     if (channel?.readyState !== "open") return false;
     channel.send(
@@ -954,7 +1064,8 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
       event.currentTarget.tagName !== "BUTTON" &&
       event.target instanceof Element &&
       event.target.closest("button")
-    ) return;
+    )
+      return;
     if (event.button !== 0) return;
     const stage = stageRef.current;
     const container = toolsContainerRef.current;
@@ -1016,9 +1127,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
     toolsDragRef.current = null;
   };
 
-  const onToolsPointerCancel = (
-    event: ReactPointerEvent<HTMLElement>,
-  ) => {
+  const onToolsPointerCancel = (event: ReactPointerEvent<HTMLElement>) => {
     event.stopPropagation();
     toolsDragRef.current = null;
   };
@@ -1083,98 +1192,128 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
   return (
     <Panel>
       <PanelTitle>Remote access</PanelTitle>
-      <p className="my-3 text-[13px] leading-relaxed text-[var(--color-muted)]">
-        Connect to and control this computer. Remote sessions are authorized and logged.
+      <p className="my-3 max-w-prose text-[13px] leading-relaxed text-[var(--color-muted)]">
+        Connect to and control this computer. Remote sessions are authorized and
+        logged.
       </p>
       {!allowed && (
-        <p className="mb-3 text-[12px] text-[var(--color-muted)]">
+        <p className="mb-3 w-fit rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-2 text-[12px] text-[var(--color-muted)]">
           An administrator account is required to start remote access.
         </p>
       )}
-      <div className="mb-3 flex flex-wrap items-center gap-2">
+      <div className="mb-3 flex flex-wrap items-center gap-2.5">
         {active ? (
           <>
-          <Button
-            disabled={phase === "stopping"}
-            onClick={() => void stopSession(session!.session_id)}
-          >
-            <Square size={13} />{" "}
-            {phase === "stopping" ? "Ending session…" : "End session"}
-          </Button>
-          <Button onClick={() => void toggleFullscreen()}>
-            <Maximize size={14} />{" "}
-            {isFullscreen ? "Exit full screen" : "Full screen"}
-          </Button>
-          <span className={`rounded-full px-3 py-1 text-[12px] font-medium ${phase === "active" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-700"}`} role="status">
-            {phase === "active" ? "Connected" : phase === "connecting" ? "Connecting…" : "Ending session…"}
-          </span>
+            <Button
+              disabled={phase === "stopping"}
+              onClick={() => void stopSession(session!.session_id)}
+            >
+              <Square size={13} />{" "}
+              {phase === "stopping" ? "Ending session…" : "End session"}
+            </Button>
+            <Button onClick={() => void toggleFullscreen()}>
+              <Maximize size={14} />{" "}
+              {isFullscreen ? "Exit full screen" : "Full screen"}
+            </Button>
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-medium shadow-sm ring-1 ring-inset ${phase === "active" ? "bg-emerald-50 text-emerald-800 ring-emerald-600/20 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-400/25" : "bg-slate-100 text-slate-700 ring-slate-500/15 dark:bg-white/10 dark:text-slate-200 dark:ring-white/15"}`}
+              role="status"
+            >
+              <span
+                aria-hidden="true"
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${phase === "active" ? "bg-emerald-500 shadow-[0_0_0_3px_rgba(16,185,129,0.18)]" : "bg-amber-500 motion-safe:animate-pulse"}`}
+              />
+              {phase === "active"
+                ? "Connected"
+                : phase === "connecting"
+                  ? "Connecting…"
+                  : "Ending session…"}
+            </span>
           </>
         ) : phase === "stopping" || stopRequestPending ? (
-          <span className="text-[12px] text-[var(--color-muted)]" role="status">
+          <span
+            className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-surface-subtle)] px-3 py-1 text-[12px] text-[var(--color-muted)] ring-1 ring-inset ring-[var(--color-border)]"
+            role="status"
+          >
+            <span
+              aria-hidden="true"
+              className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500 motion-safe:animate-pulse"
+            />
             Closing session…
           </span>
         ) : null}
       </div>
       {active && clipboardStatus && (
-        <p className="mb-3 text-[11px] text-[var(--color-muted)]" role="status">
-          {clipboardEnabled ? "Clipboard sharing is on. " : ""}{clipboardStatus}
+        <p
+          className="mb-3 w-fit rounded-full bg-[var(--color-surface-subtle)] px-3 py-1.5 text-[11px] text-[var(--color-muted)] ring-1 ring-inset ring-[var(--color-border)]"
+          role="status"
+        >
+          {clipboardEnabled ? "Clipboard sharing is on. " : ""}
+          {clipboardStatus}
         </p>
       )}
       {!active && phase === "stopped" && !stopRequestPending && (
-      <details className="mb-3 rounded-lg border border-[var(--color-border)] px-3 py-2">
-        <summary className="cursor-pointer text-[12px] font-medium">Connection settings</summary>
-      <div className="mt-3 flex flex-wrap items-end gap-5">
-        <label className="grid gap-1 text-[12px] font-medium">
-          Connection type
-          <select
-            className="min-h-9 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[12px]"
-            value={videoTransport}
-            onChange={(event) =>
-              setVideoTransport(
-                event.target.value === "mjpeg" ? "mjpeg" : "webrtc",
-              )
-            }
-          >
-            <option value="webrtc">Recommended</option>
-            <option value="mjpeg">Compatibility mode</option>
-          </select>
-        </label>
-        <label className="grid gap-1 text-[12px] font-medium">
-          Screen size
-          <select
-            className="min-h-9 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[12px]"
-            value={resolution}
-            onChange={(event) =>
-              setResolution(event.target.value === "1080p" ? "1080p" : "720p")
-            }
-          >
-            <option value="720p">Standard</option>
-            <option value="1080p">High</option>
-          </select>
-        </label>
-        <label className="grid min-w-48 gap-1 text-[12px] font-medium">
-          Image quality
-          <input
-            type="range"
-            min={20}
-            max={80}
-            step={5}
-            value={quality}
-            aria-label="Remote Desktop source image quality"
-            onChange={(event) => setQuality(Number(event.target.value))}
-          />
-          <span className="text-[11px] font-normal text-[var(--color-muted)]">Higher quality may use more data.</span>
-        </label>
-      </div>
-      </details>
+        <details className="group mb-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3.5 py-2.5 shadow-sm motion-safe:transition-colors hover:border-[var(--color-primary)]/40">
+          <summary className="cursor-pointer select-none rounded-md text-[12px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/50">
+            Connection settings
+          </summary>
+          <div className="mt-3 flex flex-wrap items-end gap-5">
+            <label className="grid gap-1 text-[12px] font-medium">
+              Connection type
+              <select
+                className="min-h-9 cursor-pointer rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 text-[12px] shadow-sm outline-none motion-safe:transition hover:border-[var(--color-primary)]/50 focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/50"
+                value={videoTransport}
+                onChange={(event) =>
+                  setVideoTransport(
+                    event.target.value === "mjpeg" ? "mjpeg" : "webrtc",
+                  )
+                }
+              >
+                <option value="webrtc">WebRTC (recommended)</option>
+                <option value="mjpeg">MJPEG (server relay)</option>
+              </select>
+            </label>
+            <label className="grid gap-1 text-[12px] font-medium">
+              Screen size
+              <select
+                className="min-h-9 cursor-pointer rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 text-[12px] shadow-sm outline-none motion-safe:transition hover:border-[var(--color-primary)]/50 focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/50"
+                value={resolution}
+                onChange={(event) =>
+                  setResolution(
+                    event.target.value === "1080p" ? "1080p" : "720p",
+                  )
+                }
+              >
+                <option value="720p">Standard</option>
+                <option value="1080p">High</option>
+              </select>
+            </label>
+            <label className="grid min-w-48 gap-1 text-[12px] font-medium">
+              Image quality
+              <input
+                type="range"
+                min={20}
+                max={80}
+                step={5}
+                value={quality}
+                className="w-full cursor-pointer accent-[var(--color-primary)]"
+                aria-label="Remote Desktop source image quality"
+                onChange={(event) => setQuality(Number(event.target.value))}
+              />
+              <span className="text-[11px] font-normal text-[var(--color-muted)]">
+                Higher quality may use more data.
+              </span>
+            </label>
+          </div>
+        </details>
       )}
       <div
         ref={stageRef}
-        className={`aspect-video overflow-hidden overscroll-contain rounded-lg border border-[var(--color-border)] bg-black ${isFullscreen ? "h-screen w-screen aspect-auto rounded-none" : ""}`}
+        className={`aspect-video overflow-hidden overscroll-contain rounded-2xl border border-black/30 bg-[radial-gradient(120%_120%_at_50%_0%,#1e293b_0%,#020617_55%,#000000_100%)] shadow-[0_24px_60px_-24px_rgba(2,6,23,0.55)] ring-1 ring-black/20 dark:border-white/10 dark:ring-white/10 ${isFullscreen ? "h-screen w-screen aspect-auto rounded-none border-0 shadow-none ring-0 dark:ring-0" : ""}`}
       >
         {active ? (
           <div
-            className="relative h-full w-full outline-none"
+            className="relative h-full w-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-400/70"
             style={{ cursor: remoteCursor, touchAction: "none" }}
             tabIndex={0}
             role="application"
@@ -1212,13 +1351,18 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
             {session?.video_transport === "mjpeg" ? (
               <img
                 ref={imageRef}
-                className="h-full w-full object-contain"
+                className="h-full w-full select-none object-contain"
                 src={devicesApi.remoteDesktopVideoUrl(
                   deviceId,
                   session.session_id,
                 )}
                 alt="Remote desktop video"
                 draggable={false}
+                onLoad={() => {
+                  if (sessionIdRef.current !== session.session_id) return;
+                  setPhase("active");
+                  void enableClipboardSharing();
+                }}
                 onError={() =>
                   void stopSession(
                     session.session_id,
@@ -1229,7 +1373,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
             ) : (
               <video
                 ref={videoRef}
-                className="h-full w-full object-contain"
+                className="h-full w-full select-none object-contain"
                 autoPlay
                 muted
                 playsInline
@@ -1258,7 +1402,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
                 (keyboardOpen ? (
                   <div
                     id="remote-desktop-tools-panel"
-                    className={`${mobileKeyboardCompact ? "w-auto max-w-[calc(100vw-1rem)]" : "w-[min(48rem,calc(100vw-1rem))]"} rounded-xl border border-white/20 bg-slate-950/95 p-2 text-white shadow-xl backdrop-blur`}
+                    className={`${mobileKeyboardCompact ? "w-auto max-w-[calc(100vw-1rem)]" : "w-[min(48rem,calc(100vw-1rem))]"} rounded-2xl border border-white/15 bg-slate-950/90 p-2.5 text-white shadow-2xl shadow-black/50 ring-1 ring-white/10 backdrop-blur-xl`}
                     onPointerDown={onToolsPointerDown}
                     onPointerMove={onToolsPointerMove}
                     onPointerUp={onToolsPointerUp}
@@ -1268,8 +1412,11 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
                       className="mb-2 flex touch-none select-none cursor-move items-center justify-between gap-2"
                       title="Drag the keyboard to move it"
                     >
-                      <span className="text-[12px] font-medium">
-                        <GripVertical className="mr-1 inline-block align-middle" size={14} />
+                      <span className="inline-flex items-center text-[12px] font-medium tracking-wide text-white/90">
+                        <GripVertical
+                          className="mr-1 inline-block align-middle text-white/45"
+                          size={14}
+                        />
                         {mobileKeyboardCompact
                           ? "Compact keyboard"
                           : "Remote keyboard"}
@@ -1277,7 +1424,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
                       <div className="flex gap-1">
                         <button
                           type="button"
-                          className="rounded-md px-2 py-1 text-[11px] hover:bg-white/10"
+                          className="rounded-lg bg-white/5 px-2.5 py-1 text-[11px] font-medium ring-1 ring-inset ring-white/10 outline-none motion-safe:transition hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-sky-300 active:scale-95"
                           onClick={() =>
                             setMobileKeyboardCompact((current) => !current)
                           }
@@ -1287,62 +1434,60 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
                       </div>
                     </div>
                     <div
-                        className={`${mobileKeyboardCompact ? "inline-flex max-w-[calc(100vw-1rem)] gap-y-1 flex-col items-center" : "w-full space-y-1 overflow-x-auto pb-1"}`}
-                        aria-label={
-                          mobileKeyboardCompact
-                            ? "Compact full keyboard"
-                            : "On-screen keyboard"
-                        }
-                      >
-                        {MOBILE_KEY_ROWS.map((row, rowIndex) => (
-                          <div
-                            key={rowIndex}
-                            className={`flex gap-1 ${mobileKeyboardCompact ? "w-full justify-center" : "min-w-[34rem]"}`}
-                          >
-                            {row.map((key) => (
-                              <button
-                                key={`${key.code}-${key.label}`}
-                                type="button"
-                                disabled={phase !== "active"}
-                                aria-pressed={mobileModifiers.includes(
-                                  key.code,
-                                )}
-                                className={`touch-manipulation rounded-md border border-white/10 font-medium disabled:opacity-40 ${mobileKeyboardCompact ? "min-h-7 w-7 flex-none px-0 text-[9px]" : "min-h-10 min-w-0 flex-1 px-1 text-[11px]"} ${mobileModifiers.includes(key.code) ? "bg-sky-600" : "bg-white/10 active:bg-sky-600"} ${heldMobileKeys.includes(key.code) ? "bg-sky-600" : ""}`}
-                                style={
-                                  key.wide
-                                    ? {
-                                        ...(mobileKeyboardCompact
-                                          ? {
-                                              width: `${key.code === "Space" ? 96 : Math.max(36, 28 * key.wide)}px`,
-                                              flex: "none",
-                                            }
-                                          : { flexGrow: key.wide }),
-                                      }
-                                    : undefined
+                      className={`${mobileKeyboardCompact ? "inline-flex max-w-[calc(100vw-1rem)] gap-y-1 flex-col items-center" : "w-full space-y-1 overflow-x-auto pb-1"}`}
+                      aria-label={
+                        mobileKeyboardCompact
+                          ? "Compact full keyboard"
+                          : "On-screen keyboard"
+                      }
+                    >
+                      {MOBILE_KEY_ROWS.map((row, rowIndex) => (
+                        <div
+                          key={rowIndex}
+                          className={`flex gap-1 ${mobileKeyboardCompact ? "w-full justify-center" : "min-w-[34rem]"}`}
+                        >
+                          {row.map((key) => (
+                            <button
+                              key={`${key.code}-${key.label}`}
+                              type="button"
+                              disabled={phase !== "active"}
+                              aria-pressed={mobileModifiers.includes(key.code)}
+                              className={`touch-manipulation select-none rounded-lg border border-white/10 font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_1px_2px_rgba(0,0,0,0.45)] outline-none motion-safe:transition disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-sky-300 active:scale-95 ${mobileKeyboardCompact ? "min-h-7 w-7 flex-none px-0 text-[9px]" : "min-h-10 min-w-0 flex-1 px-1 text-[11px]"} ${mobileModifiers.includes(key.code) ? "bg-sky-600 shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_0_12px_rgba(2,132,199,0.45)]" : "bg-white/10 hover:bg-white/20 active:bg-sky-600"} ${heldMobileKeys.includes(key.code) ? "bg-sky-500" : ""}`}
+                              style={
+                                key.wide
+                                  ? {
+                                      ...(mobileKeyboardCompact
+                                        ? {
+                                            width: `${key.code === "Space" ? 96 : Math.max(36, 28 * key.wide)}px`,
+                                            flex: "none",
+                                          }
+                                        : { flexGrow: key.wide }),
+                                    }
+                                  : undefined
+                              }
+                              onPointerDown={(event) =>
+                                startMobileKeyPress(event, key.code)
+                              }
+                              onPointerUp={endMobileKeyPress}
+                              onPointerCancel={endMobileKeyPress}
+                              onLostPointerCapture={endMobileKeyPress}
+                              onClick={() => {
+                                if (suppressMobileClickRef.current) {
+                                  suppressMobileClickRef.current = false;
+                                  return;
                                 }
-                                onPointerDown={(event) =>
-                                  startMobileKeyPress(event, key.code)
-                                }
-                                onPointerUp={endMobileKeyPress}
-                                onPointerCancel={endMobileKeyPress}
-                                onLostPointerCapture={endMobileKeyPress}
-                                onClick={() => {
-                                  if (suppressMobileClickRef.current) {
-                                    suppressMobileClickRef.current = false;
-                                    return;
-                                  }
-                                  pressMobileKey(key.code);
-                                }}
-                              >
-                                {key.label}
-                              </button>
-                            ))}
-                          </div>
-                        ))}
+                                pressMobileKey(key.code);
+                              }}
+                            >
+                              {key.label}
+                            </button>
+                          ))}
+                        </div>
+                      ))}
                     </div>
                     {keyboardStatus && (
                       <p
-                        className="mb-0 mt-2 text-[11px] text-white/75"
+                        className="mb-0 mt-2 px-1 text-[11px] text-white/70"
                         role="status"
                       >
                         {keyboardStatus}
@@ -1352,7 +1497,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
                 ) : (
                   <div
                     id="remote-desktop-tools-panel"
-                    className="flex items-center gap-1 rounded-xl border border-white/20 bg-slate-950/75 p-1 shadow-xl backdrop-blur"
+                    className="flex items-center gap-1 rounded-2xl border border-white/15 bg-slate-950/70 p-1.5 shadow-2xl shadow-black/50 ring-1 ring-white/10 backdrop-blur-xl"
                   >
                     <button
                       type="button"
@@ -1360,7 +1505,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
                       aria-expanded={keyboardOpen}
                       aria-controls="remote-desktop-tools-panel"
                       title="Open the on-screen keyboard"
-                      className="mobile-remote-keyboard-button flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium hover:bg-white/10"
+                      className="mobile-remote-keyboard-button flex min-h-9 items-center gap-1.5 rounded-xl px-2.5 text-[11px] font-medium outline-none motion-safe:transition hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-sky-300 active:scale-95"
                       onClick={toggleMobileKeyboard}
                     >
                       <Keyboard size={14} /> Keyboard
@@ -1369,7 +1514,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
                       type="button"
                       aria-label="Paste dashboard clipboard on remote PC"
                       title="Paste the dashboard clipboard on the remote PC"
-                      className="flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-45"
+                      className="flex min-h-9 items-center gap-1.5 rounded-xl px-2.5 text-[11px] font-medium outline-none motion-safe:transition hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-sky-300 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 disabled:active:scale-100"
                       disabled={
                         !clipboardEnabled ||
                         clipboardUpdating ||
@@ -1383,7 +1528,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
                       type="button"
                       aria-label="Copy latest remote clipboard"
                       title="Copy the latest remote PC clipboard here"
-                      className="flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-45"
+                      className="flex min-h-9 items-center gap-1.5 rounded-xl px-2.5 text-[11px] font-medium outline-none motion-safe:transition hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-sky-300 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 disabled:active:scale-100"
                       disabled={
                         !clipboardEnabled ||
                         clipboardUpdating ||
@@ -1398,7 +1543,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
                       type="button"
                       aria-label="Close remote tools"
                       title="Close remote tools"
-                      className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-base text-white/70 hover:bg-white/10 hover:text-white"
+                      className="grid h-8 w-8 shrink-0 place-items-center rounded-xl text-base text-white/70 outline-none motion-safe:transition hover:bg-white/15 hover:text-white focus-visible:ring-2 focus-visible:ring-sky-300 active:scale-90"
                       onClick={() => setToolsOpen(false)}
                     >
                       <X size={14} />
@@ -1411,29 +1556,60 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
                 aria-expanded={toolsOpen}
                 aria-controls="remote-desktop-tools-panel"
                 title="Drag to move; tap to open or close tools"
-                className="remote-tools-glass-orb relative grid h-10 w-10 touch-none cursor-move place-items-center rounded-full text-white transition focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
+                className={`remote-tools-glass-orb group relative grid h-11 w-11 shrink-0 touch-none select-none place-items-center overflow-hidden rounded-full border text-white outline-none backdrop-blur-xl [-webkit-tap-highlight-color:transparent] motion-safe:transition-[transform,box-shadow,background-color,border-color] motion-safe:duration-200 motion-safe:ease-out hover:shadow-[0_14px_34px_-10px_rgba(2,6,23,0.75)] focus-visible:ring-2 focus-visible:ring-sky-300 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 motion-safe:hover:scale-105 motion-safe:active:scale-95 ${
+                  toolsOpen
+                    ? "cursor-grab border-sky-300/50 bg-[radial-gradient(120%_120%_at_30%_20%,rgba(125,211,252,0.45),rgba(14,116,233,0.28)_45%,rgba(2,6,23,0.82)_100%)] shadow-[0_12px_30px_-10px_rgba(14,116,233,0.65)] active:cursor-grabbing"
+                    : "cursor-grab border-white/25 bg-[radial-gradient(120%_120%_at_30%_20%,rgba(255,255,255,0.28),rgba(100,116,139,0.32)_45%,rgba(2,6,23,0.78)_100%)] shadow-[0_12px_30px_-10px_rgba(2,6,23,0.8)] hover:border-white/45 active:cursor-grabbing"
+                }`}
                 onPointerDown={onToolsPointerDown}
                 onPointerMove={onToolsPointerMove}
                 onPointerUp={onToolsPointerUp}
                 onPointerCancel={onToolsPointerCancel}
                 onClick={onToolsClick}
               >
-                <MoreHorizontal size={19} />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-2 top-1 h-1/2 rounded-full bg-gradient-to-b from-white/35 to-transparent blur-[2px]"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 rounded-full shadow-[inset_0_1px_0_rgba(255,255,255,0.35),inset_0_-8px_16px_rgba(2,6,23,0.45)]"
+                />
+                <MoreHorizontal
+                  size={20}
+                  strokeWidth={2.4}
+                  aria-hidden="true"
+                  className={`relative drop-shadow-[0_1px_2px_rgba(2,6,23,0.8)] motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out ${
+                    toolsOpen ? "rotate-90" : "group-hover:scale-110"
+                  }`}
+                />
               </button>
             </div>
           </div>
         ) : (
-          <div className="grid h-full place-items-center bg-slate-950 px-4 text-white">
-            <div className="text-center">
-              <Monitor className="mx-auto mb-3 text-slate-400" size={42} />
-              <h3 className="mb-2 text-lg font-semibold">
-                {phase === "starting" ? "Starting remote access" : "Ready to connect"}
+          <div className="grid h-full place-items-center bg-[radial-gradient(90%_90%_at_50%_0%,#1e293b_0%,#020617_60%,#000000_100%)] px-4 py-8 text-white">
+            <div className="w-full max-w-sm rounded-3xl border border-white/10 bg-white/[0.04] px-8 py-10 text-center shadow-2xl shadow-black/40 ring-1 ring-white/5 backdrop-blur">
+              <Monitor
+                className={`mx-auto mb-4 text-sky-300/80 ${phase === "starting" ? "motion-safe:animate-pulse" : ""}`}
+                size={42}
+              />
+              <h3 className="mb-2 text-lg font-semibold tracking-tight">
+                {phase === "starting"
+                  ? "Starting remote access"
+                  : "Ready to connect"}
               </h3>
-              <p className="mb-5 text-[13px] text-slate-400">
-                {phase === "starting" ? "Waiting for the computer to respond." : "Start a session to access this computer."}
+              <p className="mb-6 text-[13px] leading-relaxed text-slate-400">
+                {phase === "starting"
+                  ? "Waiting for the computer to respond."
+                  : "Start a session to access this computer."}
               </p>
               <Button
-                disabled={!allowed || phase === "starting" || phase === "stopping" || stopRequestPending}
+                disabled={
+                  !allowed ||
+                  phase === "starting" ||
+                  phase === "stopping" ||
+                  stopRequestPending
+                }
                 onClick={() => void start()}
               >
                 <MousePointer2 size={14} />{" "}
@@ -1444,17 +1620,24 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
         )}
       </div>
       {session && (
-        <p className="mb-0 mt-2 text-[11px] text-[var(--color-muted)]">
-          Use the screen to interact. On touchscreens, use two fingers to scroll or tap with two fingers for right-click.
+        <p className="mb-0 mt-2.5 max-w-prose text-[11px] leading-relaxed text-[var(--color-muted)]">
+          Use the screen to interact. On touchscreens, use two fingers to scroll
+          or tap with two fingers for right-click.
         </p>
       )}
       {inputError && (
-        <p className="mb-0 mt-2 text-[12px] text-amber-700" role="status">
+        <p
+          className="mb-0 mt-2.5 w-fit rounded-lg bg-amber-50 px-3 py-2 text-[12px] text-amber-800 ring-1 ring-inset ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-400/25"
+          role="status"
+        >
           {inputError}
         </p>
       )}
       {error && (
-        <p className="mb-0 mt-2 text-[12px] text-red-600" role="alert">
+        <p
+          className="mb-0 mt-2.5 w-fit rounded-lg bg-red-50 px-3 py-2 text-[12px] text-red-700 ring-1 ring-inset ring-red-600/20 dark:bg-red-500/10 dark:text-red-300 dark:ring-red-400/25"
+          role="alert"
+        >
           {error}
         </p>
       )}

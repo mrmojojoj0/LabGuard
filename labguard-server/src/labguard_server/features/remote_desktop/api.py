@@ -19,10 +19,14 @@ from labguard_server.core.security import require_role
 from labguard_server.core.services import audit
 from labguard_server.features.remote_desktop.sessions import (
     RemoteDesktopSession,
+    _clipboard_rate_allowed,
+    _message_rate_allowed,
     accept_remote_desktop_viewer_offer,
     close_remote_desktop_connections,
     mark_remote_desktop_connections_closed,
+    validate_remote_input,
 )
+from labguard_server.features.remote_desktop.ice import create_ice_server_config
 from labguard_server.features.screenshots.streaming import (
     MAX_ACTIVE_SCREEN_STREAMS,
     SCREEN_STREAM_FPS,
@@ -59,6 +63,12 @@ class RemoteDesktopClipboardSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     enabled: bool = Field(strict=True)
+
+
+class RemoteDesktopInputBatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    events: list[dict] = Field(min_length=1, max_length=32)
 
 
 def _require_webrtc_runtime() -> None:
@@ -167,9 +177,20 @@ async def start_remote_desktop(
             "message": "The device must be online to start Remote Desktop.",
         })
 
-    _require_webrtc_runtime()
+    if settings.video_transport == "webrtc":
+        _require_webrtc_runtime()
     session_id = uuid4()
     width, height = (1280, 720) if settings.resolution == "720p" else (1920, 1080)
+    expires_at = now_utc() + REMOTE_DESKTOP_TTL
+    ice_servers = (
+        create_ice_server_config(
+            request.app.state.settings,
+            session_id,
+            expires_at,
+        )
+        if settings.video_transport == "webrtc"
+        else []
+    )
     media = ScreenStream(
         id=session_id,
         device_id=device_id,
@@ -180,8 +201,9 @@ async def start_remote_desktop(
         device_id=device_id,
         administrator_id=admin.id,
         media=media,
-        expires_at=now_utc() + REMOTE_DESKTOP_TTL,
+        expires_at=expires_at,
         video_transport=settings.video_transport,
+        ice_servers=ice_servers,
     )
     async with request.app.state.remote_desktop_session_lock:
         if device_id in sessions:
@@ -205,6 +227,8 @@ async def start_remote_desktop(
     }
     if settings.video_transport == "mjpeg":
         start_command["video_transport"] = "mjpeg"
+    if ice_servers:
+        start_command["ice_servers"] = ice_servers
     sent = await send_remote_desktop_command(
         request.app,
         device_id,
@@ -377,6 +401,7 @@ async def start_remote_desktop(
         "resolution": settings.resolution,
         "quality": settings.quality,
         "video_transport": settings.video_transport,
+        "ice_servers": session.ice_servers,
         "recorded": False,
     }
 
@@ -488,14 +513,19 @@ async def set_remote_desktop_clipboard_sharing(
     channel = session.device_input_channel
     viewer_channel = session.viewer_input_channel
     if settings.enabled and (
-        channel is None
-        or channel.readyState != "open"
-        or viewer_channel is None
-        or viewer_channel.readyState != "open"
+        session.video_transport == "mjpeg"
+        and request.app.state.active_devices.get(device_id) is None
+        or session.video_transport == "webrtc"
+        and (
+            channel is None
+            or channel.readyState != "open"
+            or viewer_channel is None
+            or viewer_channel.readyState != "open"
+        )
     ):
         raise HTTPException(status_code=409, detail={
             "code": "remote_desktop_channels_unavailable",
-            "message": "Both Remote Desktop input channels must be ready to enable clipboard sharing.",
+            "message": "The Remote Desktop input connection is not ready to enable clipboard sharing.",
         })
 
     previous_value = session.clipboard_enabled
@@ -505,7 +535,28 @@ async def set_remote_desktop_clipboard_sharing(
         "enabled": settings.enabled,
     }
     session.clipboard_enabled = settings.enabled
-    if channel is not None and channel.readyState == "open":
+    if session.video_transport == "mjpeg":
+        try:
+            sent = await send_remote_desktop_command(request.app, device_id, {
+                "operation": "clipboard",
+                "session_id": str(session.id),
+                "enabled": settings.enabled,
+            })
+            if not sent:
+                raise RuntimeError("remote_desktop_endpoint_unavailable")
+        except Exception as exc:
+            if settings.enabled:
+                session.clipboard_enabled = previous_value
+                logger.exception("Could not update Remote Desktop clipboard sharing")
+                raise HTTPException(status_code=503, detail={
+                    "code": "clipboard_sharing_unavailable",
+                    "message": "The endpoint could not update clipboard sharing.",
+                }) from exc
+            logger.warning(
+                "Could not notify the endpoint that clipboard sharing was disabled (%s)",
+                type(exc).__name__,
+            )
+    elif channel is not None and channel.readyState == "open":
         try:
             channel.send(json.dumps(channel_event, separators=(",", ":")))
         except Exception as exc:
@@ -535,11 +586,18 @@ async def set_remote_desktop_clipboard_sharing(
         db.rollback()
         session.clipboard_enabled = previous_value
         try:
-            channel.send(json.dumps({
-                "event_id": str(uuid4()),
-                "kind": "clipboard.enabled",
-                "enabled": previous_value,
-            }, separators=(",", ":")))
+            if session.video_transport == "mjpeg":
+                await send_remote_desktop_command(request.app, device_id, {
+                    "operation": "clipboard",
+                    "session_id": str(session.id),
+                    "enabled": previous_value,
+                })
+            elif channel is not None and channel.readyState == "open":
+                channel.send(json.dumps({
+                    "event_id": str(uuid4()),
+                    "kind": "clipboard.enabled",
+                    "enabled": previous_value,
+                }, separators=(",", ":")))
         except Exception:
             logger.exception(
                 "Could not restore Remote Desktop clipboard state after audit failure",
@@ -547,7 +605,118 @@ async def set_remote_desktop_clipboard_sharing(
         raise
 
     session.clipboard_enabled = settings.enabled
+    if not settings.enabled:
+        session.clipboard_payload = None
     return {"enabled": session.clipboard_enabled}
+
+
+@router.post("/devices/{device_id}/remote-desktop/{session_id}/input")
+async def send_remote_desktop_input(
+    device_id: UUID,
+    session_id: UUID,
+    batch: RemoteDesktopInputBatch,
+    request: Request,
+    admin=Depends(require_role("LAB_ADMIN", csrf=True)),
+):
+    session = request.app.state.remote_desktop_sessions.get(device_id)
+    if (
+        session is None
+        or session.id != session_id
+        or session.administrator_id != admin.id
+        or session.closed
+    ):
+        raise HTTPException(status_code=404, detail={
+            "code": "remote_desktop_not_found",
+            "message": "The interactive Remote Desktop session is no longer active.",
+        })
+    if session.video_transport != "mjpeg":
+        raise HTTPException(status_code=409, detail={
+            "code": "remote_desktop_input_transport_mismatch",
+            "message": "Server-relayed input is only available for MJPEG sessions.",
+        })
+    if request.app.state.active_devices.get(device_id) is None:
+        raise HTTPException(status_code=503, detail={
+            "code": "remote_desktop_input_unavailable",
+            "message": "The endpoint is not connected to the server.",
+        })
+
+    events = []
+    for raw_event in batch.events:
+        event = validate_remote_input(raw_event)
+        if event is None:
+            raise HTTPException(status_code=422, detail={
+                "code": "remote_input_invalid",
+                "message": "The Remote Desktop input event is invalid.",
+            })
+        if event["kind"] == "clipboard.write" and not session.clipboard_enabled:
+            raise HTTPException(status_code=409, detail={
+                "code": "clipboard_sharing_disabled",
+                "message": "Clipboard sharing is disabled for this session.",
+            })
+        events.append(event)
+
+    if len(json.dumps(events, separators=(",", ":")).encode("utf-8")) > 48 * 1024:
+        raise HTTPException(status_code=413, detail={
+            "code": "remote_desktop_input_batch_too_large",
+            "message": "The Remote Desktop input batch is too large.",
+        })
+
+    for event in events:
+        if not _message_rate_allowed(session):
+            raise HTTPException(status_code=429, detail={
+                "code": "remote_desktop_input_rate_limited",
+                "message": "Remote Desktop input is arriving too quickly.",
+            })
+        if event["kind"] == "clipboard.write" and not _clipboard_rate_allowed(session):
+            raise HTTPException(status_code=429, detail={
+                "code": "clipboard_rate_limited",
+                "message": "Clipboard input is arriving too quickly.",
+            })
+
+    try:
+        sent = await send_remote_desktop_command(request.app, device_id, {
+            "operation": "input",
+            "session_id": str(session.id),
+            "events": events,
+        })
+        if not sent:
+            raise RuntimeError("remote_desktop_endpoint_unavailable")
+    except Exception as exc:
+        logger.warning("Could not relay Remote Desktop input to device (%s)", type(exc).__name__)
+        raise HTTPException(status_code=503, detail={
+            "code": "remote_desktop_input_unavailable",
+            "message": "The endpoint input connection could not accept input.",
+        }) from exc
+    return {"accepted": len(events)}
+
+
+@router.get("/devices/{device_id}/remote-desktop/{session_id}/state")
+async def get_remote_desktop_state(
+    device_id: UUID,
+    session_id: UUID,
+    request: Request,
+    admin=Depends(require_role("LAB_ADMIN")),
+):
+    session = request.app.state.remote_desktop_sessions.get(device_id)
+    if (
+        session is None
+        or session.id != session_id
+        or session.administrator_id != admin.id
+        or session.closed
+    ):
+        raise HTTPException(status_code=404, detail={
+            "code": "remote_desktop_not_found",
+            "message": "The interactive Remote Desktop session is no longer active.",
+        })
+    clipboard_payload = session.clipboard_payload
+    session.clipboard_payload = None
+    input_results = list(session.input_results)
+    session.input_results.clear()
+    return {
+        "cursor": session.cursor_state,
+        "clipboard_text_base64": clipboard_payload,
+        "input_results": input_results,
+    }
 
 
 @router.post("/devices/{device_id}/remote-desktop/{session_id}/offer")

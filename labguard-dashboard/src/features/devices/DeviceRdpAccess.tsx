@@ -108,21 +108,21 @@ export function DeviceRdpAccess({ deviceId }: { deviceId: string }) {
   return (
     <Panel>
       <PanelTitle>Windows RDP alternative</PanelTitle>
-      <p className="my-3 text-[16px] leading-relaxed text-[var(--color-muted)]">
+      <p className="my-3 text-sm font-medium leading-relaxed text-[var(--color-foreground)]">
         To connect with the Windows Remote Desktop app, you’ll need:
       </p>
-      <ul className="mb-3 mt-0 list-disc space-y-1 pl-5 text-[12px] text-[var(--color-muted)]">
-        <li>Remote Desktop client installed on your device.</li>
-        <li>A connection to the same local network as this PC.</li>
+      <ul className="mb-4 mt-0 grid list-none gap-2 pl-0 text-[13px] text-[var(--color-muted)] sm:grid-cols-2">
+        <li className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3.5 py-2.5 leading-relaxed shadow-sm">Remote Desktop client installed on your device.</li>
+        <li className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3.5 py-2.5 leading-relaxed shadow-sm">A connection to the same local network as this PC.</li>
       </ul>
-      <p className="mb-3 text-[16px] leading-relaxed text-[var(--color-muted)]">
+      <p className="mb-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-4 py-3 text-[13px] leading-relaxed text-[var(--color-muted)]">
         <strong>On mobile?</strong> Download a Remote Desktop client for your
         device:
         <a
           href="https://play.google.com/store/apps/details?id=com.microsoft.rdc.androidx&hl=en"
           target="_blank"
           rel="noreferrer"
-          className="!text-blue-500 font-bold underline hover:!text-blue-400"
+          className="rounded font-semibold text-[var(--color-primary)] underline decoration-2 underline-offset-4 motion-safe:transition-colors hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
         >
           {" "}Android
         </a>
@@ -131,40 +131,41 @@ export function DeviceRdpAccess({ deviceId }: { deviceId: string }) {
           href="https://apps.apple.com/us/app/windows-app-mobile/id714464092"
           target="_blank"
           rel="noreferrer"
-          className="!text-blue-500 font-bold underline hover:!text-blue-400"
+          className="rounded font-semibold text-[var(--color-primary)] underline decoration-2 underline-offset-4 motion-safe:transition-colors hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
         >
           iOS
         </a>
         .
       </p>
-      <p className="mb-3 text-[12px] leading-relaxed text-[var(--color-muted)]">
+      <p className="mb-4 text-[13px] leading-relaxed text-[var(--color-muted)]">
         Access is available for up to 60 minutes. Windows will ask for this PC’s
         account and password; LabGuard never receives the password.
       </p>
       {request.isError && <QueryError error={request.error} />}
       {request.data?.status === "PENDING" && (
-        <div className="mb-3">
+        <div className="mb-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-4 py-3 shadow-sm">
           <Loading label="Preparing Remote Desktop on the PC…" />
         </div>
       )}
       {request.data?.status === "FAILED" && (
-        <p role="alert" className="mb-3 text-[12px] text-red-700">
+        <p role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13px] leading-relaxed text-red-700 shadow-sm dark:border-red-900 dark:bg-red-950 dark:text-red-300">
           {failureMessage[request.data.error_code ?? ""] ??
             `RDP preparation failed (${request.data.error_code ?? "unknown"}).`}
         </p>
       )}
       {request.data?.status === "EXPIRED" && (
-        <p className="mb-3 text-[12px] text-[var(--color-muted)]">
+        <p className="mb-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-4 py-3 text-[13px] leading-relaxed text-[var(--color-muted)]">
           The request expired before RDP became ready. Request access again.
         </p>
       )}
       {leaseActive && request.data && (
-        <div className="mb-3 rounded-lg bg-[var(--color-surface-subtle)] p-3 text-[12px] text-[var(--color-foreground)]">
-          <p>
-            Ready for <strong>{request.data.hostname}</strong> until{" "}
+        <div className="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-[13px] leading-relaxed text-[var(--color-foreground)] shadow-sm dark:border-emerald-900 dark:bg-emerald-950">
+          <p className="flex flex-wrap items-center gap-2">
+            <span className="relative flex h-2.5 w-2.5 shrink-0" aria-hidden="true"><span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-60 motion-safe:animate-ping" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" /></span>
+            Ready for <strong className="font-semibold">{request.data.hostname}</strong> until{" "}
             {new Date(request.data.access_expires_at).toLocaleTimeString()}.
           </p>
-          <p className="mt-1">
+          <p className="mt-2">
             {displayUsername ? (
               <>
                 Connect as <strong>{displayUsername}</strong>.
@@ -173,17 +174,17 @@ export function DeviceRdpAccess({ deviceId }: { deviceId: string }) {
               "No RDP account name was reported by this endpoint."
             )}
           </p>
-          <p className="mt-1 text-[var(--color-muted)]">
+          <p className="mt-1.5 text-[var(--color-muted)]">
             The endpoint reports its active Windows account automatically.
             Windows will still prompt for its password.
           </p>
-          <p className="mt-1 text-[var(--color-muted)]">
+          <p className="mt-1.5 text-[var(--color-muted)]">
             Open it from this PC’s Downloads to launch Windows Remote Desktop.
             Your browser cannot launch desktop apps directly.
           </p>
         </div>
       )}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2.5 pt-1">
         <Button
           disabled={create.isPending || request.data?.status === "PENDING"}
           onClick={() => create.mutate()}

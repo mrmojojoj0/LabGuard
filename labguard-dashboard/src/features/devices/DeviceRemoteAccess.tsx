@@ -57,12 +57,12 @@ export function DeviceRemoteAccess({
     if (!canUseTerminal && mode === "terminal") setMode("browser");
   }, [canUseTerminal, mode]);
 
-  return <div className="grid gap-3">
+  return <div className="grid gap-4">
     <Panel>
-      <p className="mb-3 mt-0 text-[12px] text-[var(--color-muted)]">
+      <p className="mb-4 mt-0 text-[13px] font-medium text-[var(--color-muted)]">
         Choose how you want to access this computer.
       </p>
-      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5" role="group" aria-label="Remote access mode">
+      <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-5" role="group" aria-label="Remote access mode">
         {availableModes.map((option) => {
           const Icon = modeIcons[option.id];
           const selected = mode === option.id;
@@ -70,23 +70,23 @@ export function DeviceRemoteAccess({
             key={option.id}
             type="button"
             aria-pressed={selected}
-            className={`flex min-h-[72px] items-center gap-3 rounded-lg border px-3 text-left transition-colors ${selected
-              ? "border-[var(--color-primary)] bg-[var(--color-primary-soft)] text-[var(--color-primary)]"
-              : "border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-muted)] hover:text-[var(--color-foreground)]"}`}
+            className={`flex min-h-[80px] items-center gap-3 rounded-2xl border px-4 py-3 text-left shadow-sm motion-safe:transition-all motion-safe:duration-200 motion-safe:hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] focus-visible:ring-offset-2 ${selected
+              ? "border-[var(--color-primary)] bg-[var(--color-primary-soft)] text-[var(--color-primary)] shadow-md ring-1 ring-[var(--color-primary)]"
+              : "border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-muted)] hover:border-[var(--color-primary)] hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-foreground)]"}`}
             onClick={() => setMode(option.id)}
           >
-            <Icon size={22} className="shrink-0" aria-hidden="true" />
+            <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl motion-safe:transition-colors ${selected ? "bg-[var(--color-surface)] text-[var(--color-primary)] shadow-sm" : "bg-[var(--color-surface-subtle)] text-[var(--color-muted)]"}`} aria-hidden="true"><Icon size={20} /></span>
             <span className="min-w-0 flex-1">
-              <span className="block text-[12px] font-semibold">{option.label}</span>
-              <span className="mt-0.5 block text-[11px] opacity-80">{option.subtitle}</span>
+              <span className="block text-[13px] font-semibold tracking-tight">{option.label}</span>
+              <span className="mt-0.5 block text-[11px] leading-snug opacity-80">{option.subtitle}</span>
             </span>
-            <span className={`grid h-4 w-4 shrink-0 place-items-center rounded-full border ${selected ? "border-[var(--color-primary)]" : "border-[var(--color-border)]"}`} aria-hidden="true">
-              {selected && <span className="h-2 w-2 rounded-full bg-[var(--color-primary)]" />}
+            <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full border-2 motion-safe:transition-colors ${selected ? "border-[var(--color-primary)] bg-[var(--color-surface)]" : "border-[var(--color-border)]"}`} aria-hidden="true">
+              {selected && <span className="h-2.5 w-2.5 rounded-full bg-[var(--color-primary)]" />}
             </span>
           </button>;
         })}
       </div>
-      <p className="mb-0 mt-3 text-[12px] leading-relaxed text-[var(--color-muted)]" role="status">
+      <p className="mb-0 mt-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3.5 py-2.5 text-[12px] leading-relaxed text-[var(--color-muted)]" role="status">
         {descriptions[mode]}
       </p>
     </Panel>
@@ -97,10 +97,10 @@ export function DeviceRemoteAccess({
       : mode === "browser"
         ? <DeviceRemoteDesktop key={"browser-" + deviceId} deviceId={deviceId} />
         : mode === "terminal" && canUseTerminal
-          ? <div className="grid gap-3">
+          ? <div className="grid gap-4">
               <Panel>
-                <p className="m-0 text-[12px] text-[var(--color-muted)]">
-                  Target: <strong className="text-[var(--color-foreground)]">{deviceLabel}</strong>. Each terminal session automatically closes after 60 minutes. You can close it sooner at any time.
+                <p className="m-0 text-[13px] leading-relaxed text-[var(--color-muted)]">
+                  Target: <strong className="font-semibold text-[var(--color-foreground)]">{deviceLabel}</strong>. Each terminal session automatically closes after 60 minutes. You can close it sooner at any time.
                 </p>
               </Panel>
               <DeviceTerminal key={"terminal-" + deviceId} deviceId={deviceId} isOnline={isOnline} />

@@ -17,6 +17,7 @@ from labguard_server.features.screenshots.streaming import (
     ScreenStream,
     close_screen_stream_connections,
 )
+from labguard_server.features.remote_desktop.ice import to_aiortc_ice_servers
 
 logger = logging.getLogger("labguard_server.remote_desktop")
 INPUT_LABEL = "labguard-input"
@@ -57,6 +58,7 @@ class RemoteDesktopSession:
     media: ScreenStream
     expires_at: datetime
     video_transport: str = "webrtc"
+    ice_servers: list[dict] = field(default_factory=list)
     device_input_channel: object | None = None
     viewer_input_channel: object | None = None
     viewer_negotiating: bool = False
@@ -68,6 +70,9 @@ class RemoteDesktopSession:
     recent_cursor_at: deque[float] = field(default_factory=deque)
     recent_clipboard_at: deque[float] = field(default_factory=deque)
     clipboard_enabled: bool = False
+    cursor_state: dict = field(default_factory=lambda: {"kind": "cursor", "cursor": "default"})
+    clipboard_payload: str | None = None
+    input_results: deque[dict] = field(default_factory=deque)
 
 
 def _is_number(value) -> bool:
@@ -332,7 +337,9 @@ async def accept_remote_desktop_device_offer(
 
     if "m=application " not in sdp:
         raise ValueError("remote_desktop_input_channel_required")
-    peer_connection = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+    peer_connection = RTCPeerConnection(
+        RTCConfiguration(iceServers=to_aiortc_ice_servers(session.ice_servers)),
+    )
     session.media.peer_connections.add(peer_connection)
     relay = MediaRelay()
 
@@ -355,11 +362,14 @@ async def accept_remote_desktop_device_offer(
                 return
             payload = _decode_message(message)
             if _valid_ack(payload):
-                pass
+                session.input_results.append(payload)
+                while len(session.input_results) > 256:
+                    session.input_results.popleft()
             elif _valid_cursor_update(payload):
                 if not _cursor_update_rate_allowed(session):
                     logger.warning("Rate-limited Remote Desktop cursor update from device")
                     return
+                session.cursor_state = payload
                 viewer = session.viewer_input_channel
                 if viewer is not None and viewer.readyState == "open":
                     viewer.send(json.dumps(payload, separators=(",", ":")))
@@ -370,6 +380,7 @@ async def accept_remote_desktop_device_offer(
                 if not _clipboard_rate_allowed(session):
                     logger.warning("Rate-limited Remote Desktop clipboard update from device")
                     return
+                session.clipboard_payload = payload["text_base64"]
             else:
                 logger.warning("Rejected malformed Remote Desktop device message")
                 return
@@ -446,7 +457,9 @@ async def accept_remote_desktop_viewer_offer(
         raise RuntimeError("remote_desktop_source_unavailable")
 
     try:
-        peer_connection = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+        peer_connection = RTCPeerConnection(
+            RTCConfiguration(iceServers=to_aiortc_ice_servers(session.ice_servers)),
+        )
     except Exception:
         session.viewer_negotiating = False
         raise

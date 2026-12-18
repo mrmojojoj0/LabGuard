@@ -18,6 +18,12 @@ import type {
   TerminalShell,
 } from "../../lib/types";
 
+export type RemoteDesktopIceServer = {
+  urls: string | string[];
+  username?: string;
+  credential?: string;
+};
+
 export type Session0TabProbeResult = {
   request_id: string;
   session_id: number;
@@ -122,6 +128,7 @@ export const devicesApi = {
     resolution: "720p" | "1080p";
     quality: number;
     video_transport: "webrtc" | "mjpeg";
+    ice_servers?: RemoteDesktopIceServer[];
     recorded: false;
   }>(`/devices/${deviceId}/remote-desktop`, {
     method: "POST",
@@ -137,6 +144,26 @@ export const devicesApi = {
   ),
   remoteDesktopVideoUrl: (deviceId: string, sessionId: string) =>
     `${apiBaseUrl}/api/v1/devices/${encodeURIComponent(deviceId)}/remote-desktop/${encodeURIComponent(sessionId)}/video`,
+  sendRemoteDesktopInput: (
+    deviceId: string,
+    sessionId: string,
+    events: Record<string, unknown>[],
+  ) => api<{ accepted: number }>(
+    `/devices/${deviceId}/remote-desktop/${encodeURIComponent(sessionId)}/input`,
+    { method: "POST", body: JSON.stringify({ events }) },
+  ),
+  remoteDesktopState: (deviceId: string, sessionId: string) =>
+    api<{
+      cursor: {
+        kind?: string;
+        cursor?: string;
+        image_base64?: string;
+        hotspot_x?: number;
+        hotspot_y?: number;
+      };
+      clipboard_text_base64: string | null;
+      input_results: { accepted?: boolean }[];
+    }>(`/devices/${deviceId}/remote-desktop/${encodeURIComponent(sessionId)}/state`),
   setRemoteDesktopClipboardSharing: (
     deviceId: string,
     sessionId: string,

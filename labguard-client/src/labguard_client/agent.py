@@ -725,9 +725,19 @@ class AgentClient:
                     "operation", "session_id", "target_fps", "width", "height", "quality",
                 }
                 if (operation == "start"
-                        and set(payload) in (start_fields, start_fields | {"video_transport"})):
+                        and set(payload) in (
+                            start_fields,
+                            start_fields | {"video_transport"},
+                            start_fields | {"ice_servers"},
+                            start_fields | {"video_transport", "ice_servers"},
+                        )):
                     try:
+                        from labguard_client.features.remote_desktop.ice import (
+                            normalize_ice_server_payload,
+                        )
+
                         UUID(payload["session_id"])
+                        normalize_ice_server_payload(payload.get("ice_servers"))
                         valid = (
                             payload["target_fps"] == 24
                             and (payload["width"], payload["height"]) in {
@@ -745,6 +755,31 @@ class AgentClient:
                     try:
                         UUID(payload["session_id"])
                         valid = True
+                    except (TypeError, ValueError):
+                        valid = False
+                elif operation == "input" and set(payload) == {
+                    "operation", "session_id", "events",
+                }:
+                    try:
+                        UUID(payload["session_id"])
+                        events = payload["events"]
+                        if not isinstance(events, list) or not 1 <= len(events) <= 32:
+                            raise ValueError("remote_input_invalid")
+                        if len(json.dumps(events, separators=(",", ":")).encode("utf-8")) > 48 * 1024:
+                            raise ValueError("remote_input_invalid")
+                        for event in events:
+                            validated = validate_remote_input(event)
+                            if validated["kind"] == "clipboard.enabled":
+                                raise ValueError("remote_input_invalid")
+                        valid = True
+                    except (TypeError, ValueError):
+                        valid = False
+                elif operation == "clipboard" and set(payload) == {
+                    "operation", "session_id", "enabled",
+                }:
+                    try:
+                        UUID(payload["session_id"])
+                        valid = type(payload["enabled"]) is bool
                     except (TypeError, ValueError):
                         valid = False
                 if not valid:
@@ -1328,12 +1363,16 @@ class AgentClient:
                     active_task.cancel()
                     await asyncio.gather(active_task, return_exceptions=True)
 
-        async def run_remote_desktop(payload: dict):
+        async def run_remote_desktop(
+            payload: dict,
+            input_queue: asyncio.Queue[list[dict]],
+        ):
             session_id = UUID(payload["session_id"])
             capture = None
             peer_connection = None
             desktop_state_task = None
             mjpeg_task = None
+            input_task = None
             capture_start_cancelled = threading.Event()
             capture_task = asyncio.create_task(
                 asyncio.to_thread(
@@ -1421,33 +1460,41 @@ class AgentClient:
                 video_transport = payload.get("video_transport", "webrtc")
                 if video_transport not in {"webrtc", "mjpeg"}:
                     raise ValueError("remote_desktop_video_transport_invalid")
-                from aiortc import (
-                    RTCConfiguration,
-                    RTCPeerConnection,
-                    RTCSessionDescription,
-                    RTCRtpSender,
-                )
-                from labguard_client.features.screenshots.webrtc import (
-                    ScreenCaptureVideoTrack,
-                    configure_h264_sender_bitrate,
-                )
-
-                peer_connection = RTCPeerConnection(
-                    RTCConfiguration(iceServers=[]),
-                )
-                sender = None
+                input_channel = None
+                connected = asyncio.Event()
+                connection_failed = asyncio.Event()
                 if video_transport == "webrtc":
+                    from aiortc import (
+                        RTCConfiguration,
+                        RTCPeerConnection,
+                        RTCSessionDescription,
+                        RTCRtpSender,
+                    )
+                    from labguard_client.features.screenshots.webrtc import (
+                        ScreenCaptureVideoTrack,
+                        configure_h264_sender_bitrate,
+                    )
+                    from labguard_client.features.remote_desktop.ice import (
+                        to_aiortc_ice_servers,
+                    )
+
+                    peer_connection = RTCPeerConnection(
+                        RTCConfiguration(
+                            iceServers=to_aiortc_ice_servers(
+                                payload.get("ice_servers"),
+                            ),
+                        ),
+                    )
                     track = ScreenCaptureVideoTrack(
                         capture,
                         fps=payload["target_fps"],
                     )
                     sender = peer_connection.addTrack(track)
                     configure_h264_sender_bitrate(sender)
-                input_channel = peer_connection.createDataChannel(
-                    "labguard-input",
-                    ordered=True,
-                )
-                if video_transport == "webrtc":
+                    input_channel = peer_connection.createDataChannel(
+                        "labguard-input",
+                        ordered=True,
+                    )
                     h264_codecs = [
                         codec
                         for codec in RTCRtpSender.getCapabilities("video").codecs
@@ -1459,63 +1506,93 @@ class AgentClient:
                         if transceiver.sender is sender:
                             transceiver.setCodecPreferences(h264_codecs)
 
-                connected = asyncio.Event()
-                connection_failed = asyncio.Event()
-
-                @input_channel.on("message")
-                def on_remote_input(message):
-                    try:
-                        if isinstance(message, bytes):
-                            message = message.decode("utf-8")
-                        if not isinstance(message, str) or len(message.encode("utf-8")) > 48 * 1024:
-                            raise ValueError("remote_input_invalid")
-                        event = validate_remote_input(json.loads(message))
-                        capture.send_input_event(event)
-                        response = {
-                            "kind": "ack",
-                            "event_id": event["event_id"],
-                            "accepted": True,
-                        }
-                    except (UnicodeDecodeError, ValueError, RuntimeError, OSError) as exc:
-                        logging.getLogger("labguard_client.remote_desktop").warning(
-                            "Remote input was rejected (%s)",
-                            str(exc)[:96],
-                        )
-                        event_id = None
+                    @input_channel.on("message")
+                    def on_remote_input(message):
                         try:
-                            decoded = json.loads(message) if isinstance(message, str) else {}
-                            event_id = decoded.get("event_id") if isinstance(decoded, dict) else None
-                            UUID(event_id)
-                        except (TypeError, ValueError):
-                            return
-                        response = {
-                            "kind": "ack",
-                            "event_id": event_id,
-                            "accepted": False,
-                            "code": str(exc)[:64],
-                        }
-                    if input_channel.readyState == "open":
-                        input_channel.send(json.dumps(response, separators=(",", ":")))
+                            if isinstance(message, bytes):
+                                message = message.decode("utf-8")
+                            if not isinstance(message, str) or len(message.encode("utf-8")) > 48 * 1024:
+                                raise ValueError("remote_input_invalid")
+                            event = validate_remote_input(json.loads(message))
+                            capture.send_input_event(event)
+                            response = {
+                                "kind": "ack",
+                                "event_id": event["event_id"],
+                                "accepted": True,
+                            }
+                        except (UnicodeDecodeError, ValueError, RuntimeError, OSError) as exc:
+                            logging.getLogger("labguard_client.remote_desktop").warning(
+                                "Remote input was rejected (%s)",
+                                str(exc)[:96],
+                            )
+                            event_id = None
+                            try:
+                                decoded = json.loads(message) if isinstance(message, str) else {}
+                                event_id = decoded.get("event_id") if isinstance(decoded, dict) else None
+                                UUID(event_id)
+                            except (TypeError, ValueError):
+                                return
+                            response = {
+                                "kind": "ack",
+                                "event_id": event_id,
+                                "accepted": False,
+                                "code": str(exc)[:64],
+                            }
+                        if input_channel.readyState == "open":
+                            input_channel.send(json.dumps(response, separators=(",", ":")))
 
                 async def send_desktop_state():
                     last_cursor_state = None
-                    while not stop.is_set() and input_channel.readyState != "closed":
-                        if input_channel.readyState == "open":
+                    while not stop.is_set():
+                        if video_transport == "mjpeg" or (
+                            input_channel is not None
+                            and input_channel.readyState == "open"
+                        ):
                             try:
                                 cursor_state = capture.cursor_state
                                 if cursor_state != last_cursor_state:
-                                    input_channel.send(json.dumps({
-                                        "kind": "cursor",
-                                        **cursor_state,
-                                    }, separators=(",", ":")))
-                                    last_cursor_state = cursor_state
+                                    if video_transport == "mjpeg":
+                                        acknowledgement = await self._send_session_event(
+                                            ws,
+                                            "client.remote_desktop.cursor",
+                                            {
+                                                "session_id": str(session_id),
+                                                "state": cursor_state,
+                                            },
+                                            pending,
+                                            send_lock,
+                                            timeout=10,
+                                        )
+                                        if acknowledgement.get("accepted"):
+                                            last_cursor_state = cursor_state
+                                    else:
+                                        input_channel.send(json.dumps({
+                                            "kind": "cursor",
+                                            **cursor_state,
+                                        }, separators=(",", ":")))
+                                        last_cursor_state = cursor_state
                                 clipboard_payload = capture.take_clipboard_payload()
                                 if clipboard_payload is not None:
                                     try:
-                                        input_channel.send(json.dumps({
-                                            "kind": "clipboard.changed",
-                                            "text_base64": clipboard_payload,
-                                        }, separators=(",", ":")))
+                                        if video_transport == "mjpeg":
+                                            acknowledgement = await self._send_session_event(
+                                                ws,
+                                                "client.remote_desktop.clipboard",
+                                                {
+                                                    "session_id": str(session_id),
+                                                    "text_base64": clipboard_payload,
+                                                },
+                                                pending,
+                                                send_lock,
+                                                timeout=10,
+                                            )
+                                            if not acknowledgement.get("accepted"):
+                                                capture.restore_clipboard_payload(clipboard_payload)
+                                        else:
+                                            input_channel.send(json.dumps({
+                                                "kind": "clipboard.changed",
+                                                "text_base64": clipboard_payload,
+                                            }, separators=(",", ":")))
                                     except Exception:
                                         capture.restore_clipboard_payload(clipboard_payload)
                                         raise
@@ -1525,6 +1602,44 @@ class AgentClient:
                                     type(exc).__name__,
                                 )
                         await asyncio.sleep(0.1)
+
+                async def process_server_input():
+                    while not stop.is_set():
+                        events = await input_queue.get()
+                        rejected_events = []
+                        for raw_event in events:
+                            try:
+                                capture.send_input_event(validate_remote_input(raw_event))
+                            except (TypeError, ValueError, RuntimeError, OSError) as exc:
+                                logging.getLogger("labguard_client.remote_desktop").warning(
+                                    "Server-relayed Remote Desktop input was rejected (%s)",
+                                    str(exc)[:96],
+                                )
+                                event_id = raw_event.get("event_id")
+                                if isinstance(event_id, str):
+                                    rejected_events.append({
+                                        "event_id": event_id,
+                                        "accepted": False,
+                                        "code": str(exc)[:64],
+                                    })
+                        if rejected_events:
+                            try:
+                                await self._send_session_event(
+                                    ws,
+                                    "client.remote_desktop.input.result",
+                                    {
+                                        "session_id": str(session_id),
+                                        "results": rejected_events,
+                                    },
+                                    pending,
+                                    send_lock,
+                                    timeout=10,
+                                )
+                            except Exception as exc:
+                                logging.getLogger("labguard_client.remote_desktop").warning(
+                                    "Could not report rejected Remote Desktop input (%s)",
+                                    type(exc).__name__,
+                                )
 
                 async def send_mjpeg_frames():
                     frame_number = 0
@@ -1550,66 +1665,83 @@ class AgentClient:
 
                 if video_transport == "mjpeg":
                     mjpeg_task = asyncio.create_task(send_mjpeg_frames())
-
-                @peer_connection.on("connectionstatechange")
-                async def on_connection_state_change():
-                    if peer_connection.connectionState == "connected":
-                        connected.set()
-                    elif peer_connection.connectionState == "failed":
-                        connection_failed.set()
-
-                offer = await peer_connection.createOffer()
-                await peer_connection.setLocalDescription(offer)
-                local_description = peer_connection.localDescription
-                if local_description is None:
-                    raise RuntimeError("remote_desktop_offer_unavailable")
-                acknowledgement = await self._send_session_event(
-                    ws,
-                    "client.remote_desktop.offer",
-                    {
-                        "session_id": str(session_id),
-                        "type": local_description.type,
-                        "sdp": local_description.sdp,
-                    },
-                    pending,
-                    send_lock,
-                    timeout=30,
-                )
-                answer = acknowledgement.get("answer")
-                if (
-                    not acknowledgement.get("accepted")
-                    or not isinstance(answer, dict)
-                    or answer.get("type") != "answer"
-                    or not isinstance(answer.get("sdp"), str)
-                ):
-                    raise RuntimeError(
-                        acknowledgement.get("reason", "remote_desktop_signaling_rejected"),
+                    input_task = asyncio.create_task(process_server_input())
+                    desktop_state_task = asyncio.create_task(send_desktop_state())
+                    acknowledgement = await self._send_session_event(
+                        ws,
+                        "client.remote_desktop.ready",
+                        {"session_id": str(session_id)},
+                        pending,
+                        send_lock,
+                        timeout=15,
                     )
-                await peer_connection.setRemoteDescription(
-                    RTCSessionDescription(sdp=answer["sdp"], type=answer["type"]),
-                )
-                desktop_state_task = asyncio.create_task(send_desktop_state())
-                connected_wait = asyncio.create_task(connected.wait())
-                connection_failed_wait = asyncio.create_task(connection_failed.wait())
-                try:
-                    connection_events, _pending = await asyncio.wait(
-                        {connected_wait, connection_failed_wait},
+                    if not acknowledgement.get("accepted"):
+                        raise RuntimeError(
+                            acknowledgement.get(
+                                "reason",
+                                "remote_desktop_server_channel_unavailable",
+                            ),
+                        )
+                else:
+                    @peer_connection.on("connectionstatechange")
+                    async def on_connection_state_change():
+                        if peer_connection.connectionState == "connected":
+                            connected.set()
+                        elif peer_connection.connectionState == "failed":
+                            connection_failed.set()
+
+                    offer = await peer_connection.createOffer()
+                    await peer_connection.setLocalDescription(offer)
+                    local_description = peer_connection.localDescription
+                    if local_description is None:
+                        raise RuntimeError("remote_desktop_offer_unavailable")
+                    acknowledgement = await self._send_session_event(
+                        ws,
+                        "client.remote_desktop.offer",
+                        {
+                            "session_id": str(session_id),
+                            "type": local_description.type,
+                            "sdp": local_description.sdp,
+                        },
+                        pending,
+                        send_lock,
                         timeout=30,
-                        return_when=asyncio.FIRST_COMPLETED,
                     )
-                    if not connection_events:
-                        raise RuntimeError("remote_desktop_connection_timeout")
-                    if connection_failed_wait in connection_events:
-                        raise RuntimeError("remote_desktop_connection_failed")
-                finally:
-                    for task in (connected_wait, connection_failed_wait):
-                        if not task.done():
-                            task.cancel()
-                    await asyncio.gather(
-                        connected_wait,
-                        connection_failed_wait,
-                        return_exceptions=True,
+                    answer = acknowledgement.get("answer")
+                    if (
+                        not acknowledgement.get("accepted")
+                        or not isinstance(answer, dict)
+                        or answer.get("type") != "answer"
+                        or not isinstance(answer.get("sdp"), str)
+                    ):
+                        raise RuntimeError(
+                            acknowledgement.get("reason", "remote_desktop_signaling_rejected"),
+                        )
+                    await peer_connection.setRemoteDescription(
+                        RTCSessionDescription(sdp=answer["sdp"], type=answer["type"]),
                     )
+                    desktop_state_task = asyncio.create_task(send_desktop_state())
+                    connected_wait = asyncio.create_task(connected.wait())
+                    connection_failed_wait = asyncio.create_task(connection_failed.wait())
+                    try:
+                        connection_events, _pending = await asyncio.wait(
+                            {connected_wait, connection_failed_wait},
+                            timeout=30,
+                            return_when=asyncio.FIRST_COMPLETED,
+                        )
+                        if not connection_events:
+                            raise RuntimeError("remote_desktop_connection_timeout")
+                        if connection_failed_wait in connection_events:
+                            raise RuntimeError("remote_desktop_connection_failed")
+                    finally:
+                        for task in (connected_wait, connection_failed_wait):
+                            if not task.done():
+                                task.cancel()
+                        await asyncio.gather(
+                            connected_wait,
+                            connection_failed_wait,
+                            return_exceptions=True,
+                        )
                 stop_wait = asyncio.create_task(stop.wait())
                 failed_wait = asyncio.create_task(connection_failed.wait())
                 try:
@@ -1638,6 +1770,9 @@ class AgentClient:
                 if desktop_state_task is not None:
                     desktop_state_task.cancel()
                     await asyncio.gather(desktop_state_task, return_exceptions=True)
+                if input_task is not None:
+                    input_task.cancel()
+                    await asyncio.gather(input_task, return_exceptions=True)
                 if peer_connection is not None:
                     try:
                         await peer_connection.close()
@@ -1658,11 +1793,41 @@ class AgentClient:
         async def remote_desktop_loop():
             active_session_id: str | None = None
             active_task: asyncio.Task | None = None
+            active_input_queue: asyncio.Queue[list[dict]] | None = None
             try:
                 while not stop.is_set():
                     command = await remote_desktop_requests.get()
                     operation = command["operation"]
                     session_id = command["session_id"]
+                    if operation in {"input", "clipboard"}:
+                        if (
+                            session_id != active_session_id
+                            or active_input_queue is None
+                            or active_task is None
+                            or active_task.done()
+                        ):
+                            logger.warning(
+                                "Ignored stale Remote Desktop %s command for session %s",
+                                operation,
+                                session_id,
+                            )
+                            continue
+                        events = (
+                            command["events"]
+                            if operation == "input"
+                            else [{
+                                "event_id": str(uuid4()),
+                                "kind": "clipboard.enabled",
+                                "enabled": command["enabled"],
+                            }]
+                        )
+                        try:
+                            active_input_queue.put_nowait(events)
+                        except asyncio.QueueFull:
+                            logger.warning(
+                                "Dropped Remote Desktop input because the endpoint queue is full",
+                            )
+                        continue
                     if operation == "stop":
                         logger.info(
                             "Remote Desktop stop received for session %s",
@@ -1673,6 +1838,7 @@ class AgentClient:
                             await asyncio.gather(active_task, return_exceptions=True)
                             active_task = None
                             active_session_id = None
+                            active_input_queue = None
                             logger.info(
                                 "Remote Desktop session %s stopped",
                                 session_id,
@@ -1692,7 +1858,10 @@ class AgentClient:
                         )
                         continue
                     active_session_id = session_id
-                    active_task = asyncio.create_task(run_remote_desktop(command))
+                    active_input_queue = asyncio.Queue(maxsize=128)
+                    active_task = asyncio.create_task(
+                        run_remote_desktop(command, active_input_queue),
+                    )
             finally:
                 if active_task is not None and not active_task.done():
                     active_task.cancel()

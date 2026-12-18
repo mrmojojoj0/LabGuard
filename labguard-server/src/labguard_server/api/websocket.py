@@ -53,6 +53,10 @@ from labguard_server.features.screenshots.streaming import (
 )
 from labguard_server.features.remote_desktop.sessions import (
     RemoteDesktopSession,
+    _clipboard_rate_allowed,
+    _cursor_update_rate_allowed,
+    _valid_clipboard_update,
+    _valid_cursor_update,
     accept_remote_desktop_device_offer,
     close_remote_desktop_connections,
     publish_remote_desktop_frame,
@@ -714,6 +718,10 @@ async def agent_session(websocket: WebSocket):
                                   "client.storage.folder_download.failed",
                                   "client.screen_stream.offer",
                                   "client.remote_desktop.offer",
+                                  "client.remote_desktop.ready",
+                                  "client.remote_desktop.cursor",
+                                  "client.remote_desktop.clipboard",
+                                  "client.remote_desktop.input.result",
                                   "client.remote_desktop.start.failed",
                                   "client.session0_tab_probe.result"}:
                 logging.getLogger("labguard_server.api.websocket").warning(
@@ -922,6 +930,167 @@ async def agent_session(websocket: WebSocket):
                     continue
                 session.device_offer_error = code
                 session.device_offer_ready.set()
+                await _send(websocket, device_id, "server.ack", {
+                    "event_id": str(event.event_id),
+                    "accepted": True,
+                })
+                continue
+            if event.type in {
+                "client.remote_desktop.ready",
+                "client.remote_desktop.cursor",
+                "client.remote_desktop.clipboard",
+            }:
+                payload = event.payload
+                session_id = payload.get("session_id")
+                expected_fields = {
+                    "client.remote_desktop.ready": {"session_id"},
+                    "client.remote_desktop.cursor": {"session_id", "state"},
+                    "client.remote_desktop.clipboard": {
+                        "session_id", "text_base64",
+                    },
+                }[event.type]
+                if set(payload) != expected_fields or not isinstance(session_id, str):
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id),
+                        "accepted": False,
+                        "reason": "invalid_remote_desktop_state",
+                    })
+                    continue
+                try:
+                    session_uuid = UUID(session_id)
+                except ValueError:
+                    session_uuid = None
+                session = websocket.app.state.remote_desktop_sessions.get(device_id)
+                if (
+                    session is None
+                    or session.id != session_uuid
+                    or session.video_transport != "mjpeg"
+                ):
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id),
+                        "accepted": False,
+                        "reason": "remote_desktop_not_active",
+                    })
+                    continue
+
+                cursor_update = None
+                if event.type == "client.remote_desktop.cursor":
+                    state = payload.get("state")
+                    cursor_update = (
+                        {"kind": "cursor", **state}
+                        if isinstance(state, dict)
+                        else None
+                    )
+                    if (
+                        cursor_update is None
+                        or not _valid_cursor_update(cursor_update)
+                        or not _cursor_update_rate_allowed(session)
+                    ):
+                        await _send(websocket, device_id, "server.ack", {
+                            "event_id": str(event.event_id),
+                            "accepted": False,
+                            "reason": "invalid_or_rate_limited_cursor_state",
+                        })
+                        continue
+                clipboard_update = None
+                if event.type == "client.remote_desktop.clipboard":
+                    clipboard_update = {
+                        "kind": "clipboard.changed",
+                        "text_base64": payload.get("text_base64"),
+                    }
+                    if (
+                        not session.clipboard_enabled
+                        or not _valid_clipboard_update(clipboard_update)
+                        or not _clipboard_rate_allowed(session)
+                    ):
+                        await _send(websocket, device_id, "server.ack", {
+                            "event_id": str(event.event_id),
+                            "accepted": False,
+                            "reason": "clipboard_state_unavailable",
+                        })
+                        continue
+                try:
+                    await asyncio.to_thread(
+                        _record, device_id, event.sequence, event.type, websocket,
+                    )
+                except HTTPException:
+                    await websocket.close(
+                        code=4401,
+                        reason="device_not_authorized_or_replayed",
+                    )
+                    return
+                if event.type == "client.remote_desktop.ready":
+                    session.device_offer_ready.set()
+                elif cursor_update is not None:
+                    session.cursor_state = cursor_update
+                elif clipboard_update is not None:
+                    session.clipboard_payload = clipboard_update["text_base64"]
+                await _send(websocket, device_id, "server.ack", {
+                    "event_id": str(event.event_id),
+                    "accepted": True,
+                })
+                continue
+            if event.type == "client.remote_desktop.input.result":
+                payload = event.payload
+                session_id = payload.get("session_id")
+                results = payload.get("results")
+                valid_results = isinstance(results, list) and 1 <= len(results) <= 32
+                if valid_results:
+                    for result in results:
+                        if (
+                            not isinstance(result, dict)
+                            or set(result) not in (
+                                {"event_id", "accepted"},
+                                {"event_id", "accepted", "code"},
+                            )
+                            or not isinstance(result.get("event_id"), str)
+                            or result.get("accepted") is not False
+                            or (
+                                "code" in result
+                                and (
+                                    not isinstance(result["code"], str)
+                                    or len(result["code"]) > 64
+                                )
+                            )
+                        ):
+                            valid_results = False
+                            break
+                        try:
+                            UUID(result["event_id"])
+                        except ValueError:
+                            valid_results = False
+                            break
+                try:
+                    session_uuid = UUID(session_id)
+                except (TypeError, ValueError):
+                    session_uuid = None
+                session = websocket.app.state.remote_desktop_sessions.get(device_id)
+                if (
+                    set(payload) != {"session_id", "results"}
+                    or not valid_results
+                    or session is None
+                    or session.id != session_uuid
+                    or session.video_transport != "mjpeg"
+                ):
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id),
+                        "accepted": False,
+                        "reason": "invalid_remote_desktop_input_result",
+                    })
+                    continue
+                try:
+                    await asyncio.to_thread(
+                        _record, device_id, event.sequence, event.type, websocket,
+                    )
+                except HTTPException:
+                    await websocket.close(
+                        code=4401,
+                        reason="device_not_authorized_or_replayed",
+                    )
+                    return
+                session.input_results.extend(results)
+                while len(session.input_results) > 256:
+                    session.input_results.popleft()
                 await _send(websocket, device_id, "server.ack", {
                     "event_id": str(event.event_id),
                     "accepted": True,

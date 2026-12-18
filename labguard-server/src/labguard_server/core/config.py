@@ -3,6 +3,10 @@ import os
 from pathlib import Path
 
 
+def _environment_urls(name: str) -> tuple[str, ...]:
+    return tuple(value.strip() for value in os.getenv(name, "").split(",") if value.strip())
+
+
 @dataclass(frozen=True)
 class Settings:
     database_url: str | None
@@ -32,6 +36,9 @@ class Settings:
     camera_evidence_dir: str = str(Path(__file__).resolve().parents[2] / "data" / "camera-evidence")
     camera_sample_interval_seconds: int = 10
     camera_event_retention_days: int = 30
+    webrtc_stun_urls: tuple[str, ...] = ()
+    webrtc_turn_urls: tuple[str, ...] = ()
+    webrtc_turn_shared_secret: str | None = None
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -65,6 +72,9 @@ class Settings:
                 str(Path(__file__).resolve().parents[2] / "data" / "camera-evidence")),
             camera_sample_interval_seconds=int(os.getenv("CAMERA_SAMPLE_INTERVAL_SECONDS", "10")),
             camera_event_retention_days=int(os.getenv("CAMERA_EVENT_RETENTION_DAYS", "30")),
+            webrtc_stun_urls=_environment_urls("LABGUARD_WEBRTC_STUN_URLS"),
+            webrtc_turn_urls=_environment_urls("LABGUARD_WEBRTC_TURN_URLS"),
+            webrtc_turn_shared_secret=os.getenv("LABGUARD_WEBRTC_TURN_SHARED_SECRET") or None,
         )
 
     def validate(self) -> None:
@@ -93,3 +103,33 @@ class Settings:
             raise RuntimeError("Camera sample interval must be between 2 and 300 seconds")
         if not 1 <= self.camera_event_retention_days <= 3650:
             raise RuntimeError("Camera detection retention must be between 1 and 3650 days")
+        if len(self.webrtc_stun_urls) > 1 or len(self.webrtc_turn_urls) > 1:
+            raise RuntimeError("Configure at most one WebRTC STUN URL and one TURN URL")
+        for url in self.webrtc_stun_urls:
+            if not _valid_ice_url(url, {"stun", "stuns"}):
+                raise RuntimeError("WebRTC STUN URLs must use stun: or stuns:")
+        for url in self.webrtc_turn_urls:
+            if not _valid_ice_url(url, {"turn", "turns"}):
+                raise RuntimeError("WebRTC TURN URLs must use turn: or turns:")
+        if self.webrtc_turn_urls and (
+            self.webrtc_turn_shared_secret is None
+            or len(self.webrtc_turn_shared_secret) < 32
+        ):
+            raise RuntimeError(
+                "WebRTC TURN requires a shared secret of at least 32 characters",
+            )
+        if self.webrtc_turn_shared_secret and not self.webrtc_turn_urls:
+            raise RuntimeError("A WebRTC TURN shared secret requires TURN URLs")
+
+
+def _valid_ice_url(url: str, schemes: set[str]) -> bool:
+    if not isinstance(url, str) or len(url) > 512 or any(ch.isspace() for ch in url):
+        return False
+    scheme, separator, address = url.partition(":")
+    return bool(
+        separator
+        and scheme.lower() in schemes
+        and address
+        and "@" not in address
+        and "," not in address
+    )
