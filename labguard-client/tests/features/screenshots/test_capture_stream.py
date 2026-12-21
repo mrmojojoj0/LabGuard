@@ -229,16 +229,18 @@ def test_elevation_worker_uses_venv_python_instead_of_pythonservice(monkeypatch,
     from pathlib import Path
     from types import SimpleNamespace
 
+    from labguard_client.core import python_runtime
     from labguard_client.features.remote_desktop import elevated_input
 
     interpreter = tmp_path / "Scripts" / "python.exe"
     expected_interpreter = Path(interpreter)
-    monkeypatch.setattr(elevated_input.os, "name", "nt")
+    monkeypatch.setattr(python_runtime.os, "name", "nt")
     monkeypatch.setattr(
-        elevated_input,
+        python_runtime,
         "sys",
         SimpleNamespace(
             prefix=str(tmp_path),
+            base_prefix=str(tmp_path / "base"),
             executable=str(tmp_path / "Scripts" / "pythonservice.exe"),
         ),
     )

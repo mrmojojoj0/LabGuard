@@ -21,6 +21,7 @@ from labguard_client.features.terminal import (
     _close_pty,
     _shell_command,
 )
+from labguard_client.core.python_runtime import get_python_executable
 
 
 _MAX_MESSAGE_BYTES = 512 * 1024
@@ -80,13 +81,10 @@ def _token_identity() -> tuple[str, bool, bool]:
 
 
 def _python_executable() -> Path:
-    candidate = Path(sys.prefix) / "Scripts" / "python.exe"
-    if candidate.is_file():
-        return candidate
-    executable = Path(sys.executable)
-    if executable.is_file() and executable.name.casefold() == "python.exe":
-        return executable
-    raise TerminalError("terminal_python_runtime_unavailable")
+    try:
+        return get_python_executable()
+    except FileNotFoundError as exc:
+        raise TerminalError("terminal_python_runtime_unavailable") from exc
 
 
 def _active_console_session_id() -> int:

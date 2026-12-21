@@ -164,15 +164,21 @@ def _stage_venv_service_host(venv_root: Path, host_source: Path, python_dll: Pat
 
 
 def _service_host_executable(win32service) -> Path | None:
-    """Return a Scripts-hosted runtime only when service installation runs in a venv."""
-    if Path(sys.prefix) == Path(sys.base_prefix):
-        return None
-    venv_root = Path(sys.prefix)
-    host_candidates = (venv_root / "pythonservice.exe",
-                       Path(win32service.__file__).resolve().parent / "pythonservice.exe")
+    """Resolve the pywin32 service host for a system Python or virtual environment."""
+    host_candidates = (Path(win32service.__file__).resolve().parent / "pythonservice.exe",)
+    if Path(sys.prefix) != Path(sys.base_prefix):
+        venv_root = Path(sys.prefix)
+        host_candidates = (
+            venv_root / "pythonservice.exe",
+            Path(win32service.__file__).resolve().parent / "pythonservice.exe",
+        )
+    else:
+        venv_root = None
     host_source = next((candidate for candidate in host_candidates if candidate.is_file()), None)
     if host_source is None:
-        raise FileNotFoundError("Could not locate pywin32 pythonservice.exe in the active virtual environment")
+        raise FileNotFoundError("Could not locate pywin32 pythonservice.exe in the active Python installation")
+    if venv_root is None:
+        return host_source
     import win32api
     python_dll = Path(win32api.GetModuleFileName(sys.dllhandle))
     pywin32_dll_dir = Path(win32service.__file__).resolve().parent.parent / "pywin32_system32"

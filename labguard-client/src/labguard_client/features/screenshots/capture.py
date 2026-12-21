@@ -14,6 +14,7 @@ import threading
 from pathlib import Path
 from uuid import UUID
 
+from labguard_client.core.python_runtime import get_python_executable
 from labguard_client.features.remote_desktop.input import (
     CURSOR_STYLES,
     MAX_CLIPBOARD_BYTES,
@@ -56,8 +57,7 @@ def encode_screen_stream_packet(
 
 
 def _python_executable() -> str:
-    candidate = Path(sys.prefix) / "Scripts" / "python.exe" if os.name == "nt" else Path(sys.executable)
-    return str(candidate if candidate.is_file() else Path(sys.executable))
+    return str(get_python_executable())
 
 
 def _capture_in_current_session(capture_id: UUID, timeout: int) -> bytes:

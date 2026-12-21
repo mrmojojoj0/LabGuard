@@ -12,6 +12,7 @@ import sys
 import time
 from pathlib import Path
 
+from labguard_client.core.python_runtime import get_python_executable
 from labguard_client.features.remote_desktop.input import (
     apply_remote_input,
     release_remote_input,
@@ -24,12 +25,7 @@ MAX_INPUT_LINE_BYTES = 48 * 1024
 
 
 def _python_executable() -> str:
-    candidate = (
-        Path(sys.prefix) / "Scripts" / "python.exe"
-        if os.name == "nt"
-        else Path(sys.executable)
-    )
-    return str(candidate if candidate.is_file() else Path(sys.executable))
+    return str(get_python_executable())
 
 
 class _SocketInputWriter:

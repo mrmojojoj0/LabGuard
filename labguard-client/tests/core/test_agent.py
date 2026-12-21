@@ -455,22 +455,77 @@ def test_service_cli_requires_and_forwards_explicit_development_flag(tmp_path, m
 
 def test_service_install_accepts_http_config_without_special_flag(tmp_path, monkeypatch):
     from types import SimpleNamespace
-    from labguard_client import windows_service
+    from labguard_client.platform.windows import service as windows_service
     from labguard_client.platform.windows.service_config import AgentConfig
 
     config = AgentConfig("http://127.0.0.1:8000", tmp_path)
     monkeypatch.setattr(windows_service, "CONFIG_PATH", tmp_path / "service.json")
     config.write(windows_service.CONFIG_PATH)
     (tmp_path / "identity.json").write_text("{}", encoding="utf-8")
-    util = SimpleNamespace(QueryServiceStatus=lambda _name: (_ for _ in ()).throw(OSError()),
+    def query_missing_service(_name):
+        raise OSError("service not found")
+
+    util = SimpleNamespace(QueryServiceStatus=query_missing_service,
         InstallService=lambda *_args, **_kwargs: install_calls.append((_args, _kwargs)))
     install_calls = []
     monkeypatch.setattr(windows_service, "_require_windows",
         lambda: (SimpleNamespace(SERVICE_AUTO_START=2), util))
+    monkeypatch.setattr(windows_service.subprocess, "run",
+        lambda *_args, **_kwargs: SimpleNamespace(returncode=0))
     staged_host = tmp_path / "venv" / "Scripts" / "pythonservice.exe"
     monkeypatch.setattr(windows_service, "_service_host_executable", lambda _service: staged_host)
     assert windows_service.service_command("install").startswith("Installed")
     assert install_calls[0][1]["exeName"] == str(staged_host)
+
+
+def test_system_python_service_host_is_not_staged_from_a_venv(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from labguard_client import windows_service
+    from labguard_client.platform.windows.service import _service_host_executable
+
+    host_dir = tmp_path / "pywin32"
+    host_dir.mkdir()
+    host = host_dir / "pythonservice.exe"
+    host.write_bytes(b"host")
+    monkeypatch.setattr(windows_service.sys, "prefix", str(tmp_path))
+    monkeypatch.setattr(windows_service.sys, "base_prefix", str(tmp_path))
+
+    result = _service_host_executable(SimpleNamespace(__file__=str(host_dir / "win32service.py")))
+
+    assert result == host
+
+
+def test_python_runtime_resolves_system_python_from_pythonservice_host(tmp_path, monkeypatch):
+    from labguard_client.core import python_runtime
+
+    interpreter = tmp_path / "python.exe"
+    interpreter.write_bytes(b"python")
+    service_host = tmp_path / "Lib" / "site-packages" / "win32" / "pythonservice.exe"
+    service_host.parent.mkdir(parents=True)
+    service_host.write_bytes(b"host")
+    monkeypatch.setattr(python_runtime, "sys", type("Runtime", (), {
+        "prefix": str(tmp_path),
+        "base_prefix": str(tmp_path),
+        "executable": str(service_host),
+    })())
+
+    assert python_runtime.get_python_executable() == interpreter
+
+
+def test_python_runtime_prefers_venv_interpreter(tmp_path, monkeypatch):
+    from labguard_client.core import python_runtime
+
+    venv = tmp_path / ".venv"
+    interpreter = venv / "Scripts" / "python.exe"
+    interpreter.parent.mkdir(parents=True)
+    interpreter.write_bytes(b"python")
+    monkeypatch.setattr(python_runtime, "sys", type("Runtime", (), {
+        "prefix": str(venv),
+        "base_prefix": str(tmp_path),
+        "executable": str(tmp_path / "python.exe"),
+    })())
+
+    assert python_runtime.get_python_executable() == interpreter
 
 
 def test_venv_service_host_is_staged_in_scripts_with_required_runtime_dlls(tmp_path):
@@ -495,7 +550,7 @@ def test_venv_service_host_is_staged_in_scripts_with_required_runtime_dlls(tmp_p
 
 
 def test_service_registers_and_retains_base_python_dll_directory(tmp_path, monkeypatch):
-    from labguard_client import windows_service
+    from labguard_client.platform.windows import service as windows_service
 
     (tmp_path / "python3.dll").write_bytes(b"runtime marker")
     handle = object()
@@ -557,7 +612,7 @@ def test_service_selector_loop_starts_and_stops_in_worker_thread():
 
 def test_service_install_updates_stopped_service_host_without_changing_identity(tmp_path, monkeypatch):
     from types import SimpleNamespace
-    from labguard_client import windows_service
+    from labguard_client.platform.windows import service as windows_service
     from labguard_client.platform.windows.service_config import AgentConfig
 
     config = AgentConfig("https://labguard.example.test", tmp_path)
@@ -567,13 +622,18 @@ def test_service_install_updates_stopped_service_host_without_changing_identity(
     staged_host = tmp_path / "venv" / "Scripts" / "pythonservice.exe"
     monkeypatch.setattr(windows_service, "_service_host_executable", lambda _service: staged_host)
     updates = []
+    def query_stopped_service(_name):
+        return (0, 1)
+
     util = SimpleNamespace(
-        QueryServiceStatus=lambda _name: (0, 1),
+        QueryServiceStatus=query_stopped_service,
         ChangeServiceConfig=lambda *args, **kwargs: updates.append((args, kwargs)),
         InstallService=lambda *_args, **_kwargs: pytest.fail("existing service should be updated"),
     )
     service_api = SimpleNamespace(SERVICE_AUTO_START=2, SERVICE_STOPPED=1)
     monkeypatch.setattr(windows_service, "_require_windows", lambda: (service_api, util))
+    monkeypatch.setattr(windows_service.subprocess, "run",
+        lambda *_args, **_kwargs: SimpleNamespace(returncode=0))
 
     result = windows_service.service_command("install")
     assert "Updated" in result
@@ -639,7 +699,7 @@ def test_secure_state_directory_assigns_full_file_rights_only_to_allowed_sids(tm
 
 def test_pywin_service_reports_running_before_config_and_logs_startup_exception(tmp_path, monkeypatch):
     import os
-    from labguard_client import windows_service
+    from labguard_client.platform.windows import service as windows_service
 
     if os.name != "nt" or not hasattr(windows_service, "LabGuardWindowsService"):
         pytest.skip("pywin32 ServiceFramework lifecycle is Windows-only")

@@ -3,8 +3,7 @@ setlocal EnableExtensions EnableDelayedExpansion
 
 set "ROOT=%~dp0"
 set "CLIENT_ROOT=%ROOT%labguard-client"
-set "VENV=%CLIENT_ROOT%\.venv"
-set "PYTHON=%VENV%\Scripts\python.exe"
+set "PYTHON="
 set "SERVICE=LabGuardAgent"
 set "STATE_DIR=%ProgramData%\LabGuard"
 set "IDENTITY=%STATE_DIR%\identity.json"
@@ -31,17 +30,23 @@ if not exist "%CLIENT_ROOT%\pyproject.toml" (
     goto fail
 )
 
-if not exist "%PYTHON%" (
-    echo Python environment not found. Creating it with Python 3.12...
-    py -3.12 -m venv "%VENV%"
-    if errorlevel 1 (
-        echo ERROR: Could not create the environment. Install Python 3.12 and enable the py launcher.
-        goto fail
-    )
+for /f "usebackq delims=" %%P in (`py -3.12 -c "import sys; print(sys.executable)" 2^>nul`) do set "PYTHON=%%P"
+
+if not defined PYTHON (
+    echo Python 3.12 was not found through the Windows Python launcher.
+    echo Install Python 3.12 for All Users, then rerun this script.
+    goto fail
+)
+
+"%PYTHON%" -c "import sys; raise SystemExit(0 if sys.prefix == sys.base_prefix else 1)"
+if errorlevel 1 (
+    echo ERROR: Python 3.12 resolved to a virtual environment.
+    echo Install and use a system-wide Python 3.12 installation instead.
+    goto fail
 )
 
 if not exist "%PYTHON%" (
-    echo ERROR: Python environment was not created:
+    echo ERROR: Python executable was not found:
     echo %PYTHON%
     goto fail
 )
@@ -52,7 +57,7 @@ echo.
 echo === Installing client requirements ===
 "%PYTHON%" -m pip install --upgrade pip
 if errorlevel 1 goto fail_popd
-"%PYTHON%" -m pip install -e ".[windows]"
+"%PYTHON%" -m pip install --upgrade ".[windows]"
 if errorlevel 1 goto fail_popd
 
 if exist "%SERVICE_CONFIG%" (

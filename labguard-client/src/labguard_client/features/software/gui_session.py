@@ -17,6 +17,7 @@ import sys
 import threading
 from typing import Any
 
+from labguard_client.core.python_runtime import get_python_executable
 from labguard_client.features.software.gui_automation import (
     ActivitySample,
     CapturedUI,
@@ -653,9 +654,10 @@ class GuiAutomationSession:
                 except (OSError, ValueError) as exc:
                     raise GuiAutomationError("installer_user_session_mismatch") from exc
 
-            python_executable = Path(sys.prefix) / "Scripts" / "python.exe"
-            if not python_executable.is_file():
-                raise GuiAutomationError("gui_python_runtime_unavailable")
+            try:
+                python_executable = get_python_executable()
+            except FileNotFoundError as exc:
+                raise GuiAutomationError("gui_python_runtime_unavailable") from exc
             encoded_identity = base64.urlsafe_b64encode(
                 json.dumps(self._installer_identity, separators=(",", ":")).encode("utf-8")
             ).decode("ascii")

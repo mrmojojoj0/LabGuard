@@ -19,12 +19,11 @@ Interactive Remote Desktop is a separate, explicitly authorized 60-minute sessio
 
 ## Install
 
-Use the institution-approved Python 3.12+ runtime. On Windows, install the Windows extra for DPAPI-backed private key storage:
+Use an institution-approved system-wide Python 3.12 runtime, installed for all users and readable by LocalSystem. Do not install the client into a virtual environment. Install the Windows extra for DPAPI-backed private key storage:
 
 ~~~powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -e ".[windows]"
+py -3.12 -m pip install --upgrade pip
+py -3.12 -m pip install --upgrade ".[windows]"
 ~~~
 
 The identity file is stored under `%PROGRAMDATA%\LabGuard\identity.json` by default. Foreground enrollment protects its Ed25519 private key with current-user DPAPI. Service preparation migrates that same key to machine-scope DPAPI so LocalSystem can decrypt it after reboot without an interactive logon. The service preparation command must run as the Windows account that enrolled the device; it never creates a missing identity. The state directory and its files are given a protected ACL for that account, LocalSystem, and Administrators. Do not copy identity state to another PC.
@@ -71,16 +70,20 @@ py -3.12 -m labguard_client.cli service install
 
 Manage it with `py -3.12 -m labguard_client.cli service start|stop|restart|status|uninstall`. Uninstall retains the identity and configuration. Installation is idempotent. Service management requires an elevated prompt. Do not run the foreground agent while the service is active.
 
-Windows Service runtime behavior, actual DPAPI machine-scope migration, ACL enforcement, and automatic startup require verification on Windows. On startup the pywin32 framework reports `SERVICE_RUNNING` before calling LabGuard's `SvcDoRun`; heavyweight agent imports and network initialization happen after that report. For venv installs, service installation stages the host in `.venv\Scripts` with the matching runtime DLLs so the venv's `pyvenv.cfg` and `Lib\site-packages` resolve correctly under LocalSystem. Existing stopped venv services are updated to the staged host without changing their account or startup mode. The service initializes `%PROGRAMDATA%\LabGuard\labguard-agent.log` before reading configuration or decrypting identity and records Python executable/DLL/import paths plus startup exceptions.
+Windows Service runtime behavior, actual DPAPI machine-scope migration, ACL enforcement, and automatic startup require verification on Windows. On startup the pywin32 framework reports `SERVICE_RUNNING` before calling LabGuard's `SvcDoRun`; heavyweight agent imports and network initialization happen after that report. For system-wide installs, service installation uses the installed base Python runtime and matching pywin32 host without staging a virtual-environment prefix. Existing stopped services are updated without changing their account or startup mode. The service initializes `%PROGRAMDATA%\LabGuard\labguard-agent.log` before reading configuration or decrypting identity and records Python executable/DLL/import paths plus startup exceptions.
 
 On Krypton, rebuild and update the service from elevated PowerShell. This uses the existing configuration and identity; HTTP installations still require the persisted development opt-in and the explicit install flag:
 
 ~~~powershell
-$ClientRoot = 'C:\Users\sakin\Downloads\LabGuard\labguard-client'
-$AgentPython = Join-Path $ClientRoot '.venv\Scripts\python.exe'
+$ClientRoot = (Resolve-Path .\labguard-client).Path
+$AgentPython = py -3.12 -c "import sys; print(sys.executable)"
+if ((& $AgentPython -c "import sys; print(sys.prefix == sys.base_prefix)").Trim() -ne 'True') {
+    throw 'LabGuard requires system-wide Python 3.12, not a virtual environment'
+}
 sc.exe stop LabGuardAgent
 Start-Sleep -Seconds 3
 Push-Location $ClientRoot
+& $AgentPython -m pip install --upgrade ".[windows]"
 & $AgentPython -m pip wheel --no-deps --no-build-isolation --wheel-dir .\dist .
 $Wheel = Get-ChildItem -LiteralPath (Join-Path $ClientRoot 'dist') -Filter 'labguard_client-*.whl' |
     Sort-Object LastWriteTime -Descending | Select-Object -First 1
@@ -91,16 +94,15 @@ sc.exe qc LabGuardAgent
 sc.exe queryex LabGuardAgent
 reg.exe query HKLM\SYSTEM\CurrentControlSet\Services\LabGuardAgent /v ImagePath
 reg.exe query HKLM\SYSTEM\CurrentControlSet\Services\LabGuardAgent\PythonClass
-Get-ChildItem (Join-Path $ClientRoot '.venv\Scripts') -Filter '*.dll'
 sc.exe start LabGuardAgent
 Start-Sleep -Seconds 5
 sc.exe queryex LabGuardAgent
 Get-Content C:\ProgramData\LabGuard\labguard-agent.log -Tail 100
 ~~~
 
-The service now registers the active base Python runtime directory with `os.add_dll_directory()` before importing `DeviceIdentity` and cryptography. The directory handle is retained for the process lifetime. This supplies `python3.dll`, which `_rust.pyd` imports, when LocalSystem does not have the interactive user's Python directory on PATH. The service also creates and installs an `asyncio.SelectorEventLoop` in the pywin32 service thread; the foreground client keeps its existing event-loop behavior. This avoids the default Windows Proactor loop's main-thread-only signal wakeup setup. Service stop/shutdown signal the loop thread-safely, after which pending tasks are cancelled and the loop is closed. Startup exceptions continue to include full tracebacks in the protected log. The direct `pythonservice.exe -debug LabGuardAgent` invocation is not an SCM startup test and must not be used as proof of the root cause. Verify that `ImagePath` now ends in `.venv\Scripts\pythonservice.exe`, confirm `sc.exe queryex` reports RUNNING and a nonzero PID, and inspect the log for `Registered Python native runtime DLL directory`, runtime paths, and an authenticated connection. Review server job state before starting the service because it resumes the existing authenticated agent and may receive already-authorized pending jobs. Then verify stop/restart behavior and inspect the protected state ACL. Do not perform migration tests on a production identity without a backup and controlled recovery plan.
+The service now registers the active base Python runtime directory with `os.add_dll_directory()` before importing `DeviceIdentity` and cryptography. The directory handle is retained for the process lifetime. This supplies `python3.dll`, which `_rust.pyd` imports, when LocalSystem does not have the interactive user's Python directory on PATH. The service also creates and installs an `asyncio.SelectorEventLoop` in the pywin32 service thread; the foreground client keeps its existing event-loop behavior. This avoids the default Windows Proactor loop's main-thread-only signal wakeup setup. Service stop/shutdown signal the loop thread-safely, after which pending tasks are cancelled and the loop is closed. Startup exceptions continue to include full tracebacks in the protected log. The direct `pythonservice.exe -debug LabGuardAgent` invocation is not an SCM startup test and must not be used as proof of the root cause. Verify that `ImagePath` points to the system Python pywin32 service host, confirm `sc.exe queryex` reports RUNNING and a nonzero PID, and inspect the log for `Registered Python native runtime DLL directory`, runtime paths, and an authenticated connection. Review server job state before starting the service because it resumes the existing authenticated agent and may receive already-authorized pending jobs. Then verify stop/restart behavior and inspect the protected state ACL. Do not perform migration tests on a production identity without a backup and controlled recovery plan.
 
-The client tests are in `tests/`; install them with `python -m pip install -e ".[test]"` and run `python -m pytest -q` from this project.
+The client tests are in `tests/`; install them with `py -3.12 -m pip install --upgrade ".[test]"` and run `py -3.12 -m pytest -q` from this project.
 
 ## Software inventory
 

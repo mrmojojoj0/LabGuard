@@ -1,8 +1,9 @@
 @echo off
 setlocal
 
-set "CLIENT_ROOT=C:\Users\sakin\Downloads\LabGuard\labguard-client"
-set "PYTHON=%CLIENT_ROOT%\.venv\Scripts\python.exe"
+set "ROOT=%~dp0"
+set "CLIENT_ROOT=%ROOT%labguard-client"
+set "PYTHON="
 set "SERVICE=LabGuardAgent"
 set "LOG=C:\ProgramData\LabGuard\labguard-agent.log"
 
@@ -16,9 +17,18 @@ if not "%errorlevel%"=="0" (
     exit /b
 )
 
-if not exist "%PYTHON%" (
-    echo ERROR: Python environment not found:
-    echo %PYTHON%
+for /f "usebackq delims=" %%P in (`py -3.12 -c "import sys; print(sys.executable)" 2^>nul`) do set "PYTHON=%%P"
+
+if not defined PYTHON (
+    echo ERROR: Python 3.12 was not found through the Windows Python launcher.
+    pause
+    exit /b 1
+)
+
+"%PYTHON%" -c "import sys; raise SystemExit(0 if sys.prefix == sys.base_prefix else 1)"
+if errorlevel 1 (
+    echo ERROR: Python 3.12 resolved to a virtual environment.
+    echo Install and use a system-wide Python 3.12 installation instead.
     pause
     exit /b 1
 )
