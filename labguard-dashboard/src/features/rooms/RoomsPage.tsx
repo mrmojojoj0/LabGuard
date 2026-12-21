@@ -1,6 +1,7 @@
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
   type CSSProperties,
   type FormEvent,
@@ -15,15 +16,17 @@ import {
 import {
   ArrowDown,
   Check,
-  ChevronDown,
   Computer,
+  Copy,
   GripVertical,
   LayoutGrid,
+  Loader2,
   Monitor,
   Pencil,
   Plus,
   Presentation,
   Save,
+  Search,
   X,
 } from "lucide-react";
 import { roomsApi } from "./api";
@@ -48,29 +51,66 @@ type DeviceWithStatus = { device: Device; status: DeviceStatus | null };
 type DeviceCardProps = DeviceWithStatus & {
   editable: boolean;
   compact?: boolean;
-
+  coordinate?: string;
   onInspect: (device: Device) => void;
 };
 
-function LabStatus({ value }: { value: string }) {
-  const label = value.replaceAll("_", " ").toLowerCase();
-  const tone =
-    value === "ONLINE"
-      ? "bg-[var(--color-success-soft)] text-[var(--color-success)]"
-      : value === "DELAYED"
-        ? "bg-[var(--color-warning-soft)] text-[var(--color-warning)]"
-        : value === "OFFLINE"
-          ? "bg-[var(--color-danger-soft)] text-[var(--color-danger)]"
-          : value === "QUARANTINED"
-            ? "bg-[var(--color-danger)] text-white"
-            : "bg-[var(--color-surface-subtle)] text-[var(--color-muted)]";
+function statusMeta(value: string) {
+  switch (value) {
+    case "ONLINE":
+      return { label: "Online", dot: "bg-emerald-500" };
+    case "DELAYED":
+      return { label: "Delayed", dot: "bg-amber-500" };
+    case "OFFLINE":
+      return { label: "Offline", dot: "bg-slate-400" };
+    case "QUARANTINED":
+      return { label: "Quarantined", dot: "bg-red-900" };
+    case "PENDING":
+      return { label: "Pending approval", dot: "bg-slate-400" };
+    case "NEVER_CONNECTED":
+      return {
+        label: "Never connected",
+        dot: "border-2 border-slate-400 bg-transparent",
+      };
+    default:
+      return {
+        label: "Unknown",
+        dot: "border-2 border-slate-300 bg-transparent dark:border-slate-600",
+      };
+  }
+}
+
+function deviceState(device: Device, status: DeviceStatus | null) {
+  return device.enrollment_state === "PENDING"
+    ? "PENDING"
+    : (status?.agent_state ?? "NEVER_CONNECTED");
+}
+
+function relativeTime(value: string | null | undefined) {
+  if (!value) return "Never";
+  const time = new Date(value).getTime();
+  if (!Number.isFinite(time)) return "Unknown";
+  const seconds = Math.max(0, Math.floor((Date.now() - time) / 1000));
+  if (seconds < 60) return "Just now";
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} hr ago`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? "Yesterday" : `${days} days ago`;
+}
+
+function StatusDot({ value, className = "h-2.5 w-2.5" }: { value: string; className?: string }) {
+  const meta = statusMeta(value);
   return (
-    <span
-      className={`inline-flex max-w-[93px] items-center gap-1 whitespace-nowrap rounded-full px-1.5 py-1 text-[7px] font-bold capitalize ${tone}`}
-    >
-      <i className="h-1 w-1 rounded-full bg-current" />
-      {label}
-    </span>
+    <>
+      <span
+        aria-hidden="true"
+        title={meta.label}
+        className={`block shrink-0 rounded-full ring-2 ring-[var(--color-surface)] ${meta.dot} ${className}`}
+      />
+      <span className="sr-only">{meta.label}</span>
+    </>
   );
 }
 
@@ -79,61 +119,73 @@ function DeviceCard({
   status,
   editable,
   compact = false,
+  coordinate,
   onInspect,
 }: DeviceCardProps) {
   const canDrag =
     editable && device.enabled && device.enrollment_state === "APPROVED";
   const drag = useDraggable({ id: `device:${device.id}`, disabled: !canDrag });
-  const state =
-    device.enrollment_state === "PENDING"
-      ? "PENDING"
-      : (status?.agent_state ?? "NEVER_CONNECTED");
+  const state = deviceState(device, status);
   const displayName = device.assigned_name || device.hostname;
+  const showHostname = Boolean(device.assigned_name) && device.assigned_name !== device.hostname;
+  const disabledReason = !editable
+    ? "You need lab-admin access to move computers"
+    : !device.enabled
+      ? "This device is disabled"
+      : device.enrollment_state !== "APPROVED"
+        ? "Waiting for approval"
+        : undefined;
   return (
     <article
       ref={drag.ref}
+      title={disabledReason}
       className={
         compact
-          ? `relative flex  min-w-0  items-center rounded-md border-0 bg-transparent p-0 shadow-none transition ${drag.isDragging ? "opacity-40" : ""}`
-          : `relative flex  min-w-0 items-center rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-2 shadow-sm transition hover:border-[var(--color-border-strong)] hover:shadow-md ${drag.isDragging ? "opacity-40" : ""} ${canDrag ? "" : "bg-[var(--color-surface-subtle)]"}`
+          ? `group relative flex min-w-0 items-center rounded-md bg-transparent p-0 transition motion-safe:duration-150 ${drag.isDragging ? "opacity-40 motion-safe:scale-[0.98]" : ""}`
+          : `group relative flex min-w-0 items-center rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-1.5 shadow-sm transition hover:border-[var(--color-border-strong)] hover:shadow-md motion-safe:hover:-translate-y-px ${drag.isDragging ? "opacity-40 motion-safe:scale-[0.98]" : ""} ${canDrag ? "" : "bg-[var(--color-surface-subtle)]"}`
       }
     >
       <button
         type="button"
-        className={`flex min-w-0 flex-1 items-center border-0 bg-transparent p-0.5 text-left ${compact ? "flex-row gap-1" : "flex-col gap-2"}`}
+        className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md border-0 bg-transparent p-0.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
         onClick={() => onInspect(device)}
-        aria-label={`View ${displayName} details`}
+        aria-label={`View ${displayName} details, ${statusMeta(state).label}`}
       >
-        <div className="flex items-center gap-2">
-          <span
-            className={`grid shrink-0 place-items-center rounded-lg bg-[var(--color-primary-soft)] text-[var(--color-primary)] ${compact ? "h-9 w-9" : "h-[30px] w-[30px]"}`}
-          >
-            <Monitor size={compact ? 20 : 19} />
+        <span className="relative grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[var(--color-primary-soft)] text-[var(--color-primary)] sm:h-9 sm:w-9">
+          <Monitor size={18} aria-hidden="true" />
+          <span className="absolute -right-0.5 -top-0.5">
+            <StatusDot value={state} />
           </span>
-          <span
-            className={`flex min-w-0 flex-1 flex-col ${compact ? "gap-0.5" : "gap-1"}`}
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <strong
+            className="line-clamp-2 text-[12px] font-bold leading-tight text-[var(--color-foreground)] [overflow-wrap:anywhere]"
+            title={displayName}
           >
-            <strong
-              className="truncate text-[12px] font-bold text-[var(--color-foreground)]"
-              title={displayName + "\n" + device.hostname}
-            >
-              {displayName}
-            </strong>
-            {compact && <LabStatus value={state} />}
-          </span>
-        </div>
-        {!compact && <LabStatus value={state} />}
+            {displayName}
+          </strong>
+          {coordinate ? (
+            <span className="block font-mono text-[9px] font-medium uppercase tracking-wide leading-tight text-[var(--color-muted)]/80">
+              {coordinate}
+            </span>
+          ) : (
+            showHostname && (
+              <span className="block truncate font-mono text-[9px] leading-tight text-[var(--color-muted)]" title={device.hostname}>
+                {device.hostname}
+              </span>
+            )
+          )}
+        </span>
       </button>
-
       {canDrag && (
         <button
           ref={drag.handleRef}
           type="button"
-          className="grid h-7 w-5 shrink-0 cursor-grab touch-none place-items-center rounded-md border-0 bg-transparent text-[var(--color-muted)] hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-primary)] active:cursor-grabbing"
+          className="grid h-11 w-7 shrink-0 cursor-grab touch-none place-items-center rounded-md border-0 bg-transparent text-[var(--color-muted)] opacity-40 outline-none transition hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-primary)] focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] active:cursor-grabbing [@media(hover:hover)]:opacity-0 group-hover:opacity-100"
           aria-label={`Drag ${displayName}`}
           title="Drag to move"
         >
-          <GripVertical size={17} />
+          <GripVertical size={17} aria-hidden="true" />
         </button>
       )}
     </article>
@@ -159,27 +211,41 @@ function FloorCell({
     id: `cell:${row}:${column}`,
     disabled: !editable,
   });
+  const coordinate = `R${row + 1} · C${column + 1}`;
   return (
     <div
       ref={droppable.ref}
-      className={`relative flex min-h-[30px] min-w-0 flex-col justify-center rounded-lg border p-1.5 pt-5 transition ${droppable.isDropTarget ? "border-[var(--color-primary)] bg-[var(--color-primary-soft)] shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_18%,transparent)]" : device ? "border-[var(--color-border)] bg-[var(--color-surface)]" : "border-dashed border-[var(--color-border)] bg-[var(--color-surface-subtle)]"}`}
+      className={`group relative flex min-h-[68px] min-w-0 snap-start flex-col justify-center rounded-xl border p-1.5 transition motion-safe:duration-150 ${droppable.isDropTarget ? "border-[var(--color-primary)] bg-[var(--color-primary-soft)] shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_18%,transparent)] motion-safe:scale-[1.02]" : device ? "border-[var(--color-border)] bg-[var(--color-surface)] shadow-sm hover:border-[var(--color-border-strong)] hover:shadow-md motion-safe:hover:-translate-y-px" : "border-dashed border-[var(--color-border)] bg-[var(--color-surface-subtle)]/60"}`}
     >
-      <span className="absolute left-1.5 top-1.5 rounded  px-1 font-mono text-[12px] font-semibold text-[var(--color-muted)]">
-        R{row + 1} · C{column + 1}
-      </span>
       {device ? (
         <DeviceCard
           device={device}
           status={status}
           editable={editable}
           compact
+          coordinate={coordinate}
           onInspect={onInspect}
         />
       ) : (
-        <div className="flex min-h-[32px] flex-col items-center justify-center gap-1 text-[var(--color-muted)]">
-          <Plus size={14} />
-          <span className="text-[12px]">
-            {editable ? "Drop computer here" : "Empty workstation"}
+        <div className="flex min-h-11 items-center gap-2 px-1 text-[var(--color-muted)]">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-dashed border-[var(--color-border)] sm:h-9 sm:w-9">
+            {editable ? (
+              <Plus
+                size={14}
+                aria-hidden="true"
+                className={`transition ${droppable.isDropTarget ? "opacity-100 text-[var(--color-primary)]" : "opacity-40 group-hover:opacity-70"}`}
+              />
+            ) : (
+              <Monitor size={16} aria-hidden="true" className="opacity-40" />
+            )}
+          </span>
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <span className="text-[11px] font-medium">
+              {editable && droppable.isDropTarget ? "Drop here" : "Empty seat"}
+            </span>
+            <span className="font-mono text-[9px] font-medium uppercase tracking-wide text-[var(--color-muted)]/80">
+              {coordinate}
+            </span>
           </span>
         </div>
       )}
@@ -201,54 +267,97 @@ function UnassignedRail({
   onInspect: (device: Device) => void;
 }) {
   const drop = useDroppable({ id: "unassigned", disabled: !editable });
+  const [search, setSearch] = useState("");
+  const filtered = devices.filter(({ device }) => {
+    const text = `${device.assigned_name ?? ""} ${device.hostname}`.toLowerCase();
+    return text.includes(search.trim().toLowerCase());
+  });
+  const stateClass =
+    "flex w-full shrink-0 flex-col items-center gap-2 p-6 text-center sm:col-span-full min-[1121px]:col-auto";
   return (
     <aside
       ref={drop.ref}
-      className={`sticky top-[82px] flex max-h-[calc(100vh-105px)] min-h-[280px] flex-col overflow-hidden rounded-xl border bg-[var(--color-surface)] transition max-[1120px]:static max-[1120px]:max-h-[370px] ${drop.isDropTarget ? "border-[var(--color-primary)] bg-[var(--color-primary-soft)] shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_18%,transparent)]" : "border-[var(--color-border)]"}`}
+      className={`flex min-h-0 flex-col overflow-hidden rounded-xl border bg-[var(--color-surface)] transition min-[1121px]:sticky min-[1121px]:top-[82px] min-[1121px]:max-h-[calc(100dvh-105px)] min-[1121px]:min-h-[280px] ${drop.isDropTarget ? "border-[var(--color-primary)] bg-[var(--color-primary-soft)] shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_18%,transparent)]" : "border-[var(--color-border)]"}`}
     >
-      <div className="flex items-start justify-between gap-2 border-b border-[var(--color-border)] p-4">
-        <div>
-          <h3 className="mb-1 text-xs font-bold text-[var(--color-foreground)]">
-            Unassigned
-          </h3>
-          <p className="m-0 text-[12px] leading-relaxed text-[var(--color-muted)]">
-            Drag a computer into an open workstation.
-          </p>
+      <div className="border-b border-[var(--color-border)] p-3.5 sm:p-4">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h3 className="mb-1 text-xs font-bold text-[var(--color-foreground)]">
+              Unassigned
+            </h3>
+            <p className="m-0 text-[12px] leading-relaxed text-[var(--color-muted)]">
+              {editable ? "Drag a computer into an open seat." : "Computers not placed in a room yet."}
+            </p>
+          </div>
+          <span className="grid h-6 min-w-6 shrink-0 place-items-center rounded-full bg-[var(--color-primary-soft)] px-1.5 text-[12px] font-bold text-[var(--color-primary)]">
+            {devices.length}
+          </span>
         </div>
-        <span className="grid h-6 min-w-6 place-items-center rounded-full bg-[var(--color-primary-soft)] px-1.5 text-[12px] font-bold text-[var(--color-primary)]">
-          {devices.length}
-        </span>
+        {devices.length > 6 && (
+          <label className="mt-3 flex h-11 items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-2.5 text-[var(--color-muted)] focus-within:ring-2 focus-within:ring-[var(--color-primary)] sm:h-9">
+            <Search size={15} aria-hidden="true" />
+            <input
+              className="w-full min-w-0 border-0 bg-transparent text-base text-[var(--color-foreground)] outline-none placeholder:text-[var(--color-muted)] sm:text-[12px]"
+              placeholder="Search unassigned…"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              aria-label="Search unassigned computers"
+            />
+            {search && (
+              <button
+                type="button"
+                className="grid h-8 w-8 shrink-0 place-items-center border-0 bg-transparent text-inherit"
+                onClick={() => setSearch("")}
+                aria-label="Clear search"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </label>
+        )}
       </div>
-      <div className="flex flex-col gap-2 overflow-auto p-2.5 max-[1120px]:grid max-[1120px]:grid-cols-[repeat(auto-fit,minmax(220px,1fr))] max-[680px]:grid-cols-1">
+      {/* Phone: sideways card tray. Tablet: 2–3 column grid. Desktop: side rail list. */}
+      <div className="flex snap-x snap-proximity flex-row gap-2 overflow-x-auto overflow-y-hidden overscroll-x-contain p-2.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:grid sm:max-h-[380px] sm:snap-none sm:grid-cols-2 sm:overflow-x-hidden sm:overflow-y-auto lg:grid-cols-3 min-[1121px]:flex min-[1121px]:max-h-none min-[1121px]:flex-1 min-[1121px]:flex-col min-[1121px]:overflow-y-auto">
         {loadingAssignments ? (
-          <div className="p-6 text-center text-[12px] text-[var(--color-muted)]">
+          <div className={`${stateClass} text-[12px] text-[var(--color-muted)]`}>
+            <Loader2 size={18} className="animate-spin text-[var(--color-primary)]" aria-hidden="true" />
             Checking assignments in other labs…
           </div>
         ) : !assignmentsAvailable ? (
-          <div className="p-6 text-center text-[12px] text-amber-700">
+          <div className={`${stateClass} text-[12px] text-amber-700 dark:text-amber-300`}>
+            <Monitor size={18} aria-hidden="true" />
             Could not confirm other lab assignments. Refresh the page before
             assigning devices.
           </div>
-        ) : devices.length ? (
-          devices.map(({ device, status }) => (
-            <div className="flex justify-center " key={device.id}>
-              <div
-                className="w-fullmin-w-0 rounded-lg border border-[var(--color-border)] "
-              >
-                <DeviceCard
-                  key={device.id}
-                  device={device}
-                  status={status}
-                  editable={editable}
-                  compact={true}
-                  onInspect={onInspect}
-                />
-              </div>
+        ) : filtered.length ? (
+          filtered.map(({ device, status }) => (
+            <div
+              className="w-[240px] min-w-0 shrink-0 snap-start sm:w-auto"
+              key={device.id}
+            >
+              <DeviceCard
+                device={device}
+                status={status}
+                editable={editable}
+                onInspect={onInspect}
+              />
             </div>
           ))
+        ) : devices.length ? (
+          <div className={`${stateClass} text-[var(--color-muted)]`}>
+            <Search size={18} aria-hidden="true" />
+            <span className="text-[12px]">No computers match “{search}”.</span>
+            <button
+              type="button"
+              className="min-h-9 border-0 bg-transparent px-2 text-[12px] font-semibold text-[var(--color-primary)]"
+              onClick={() => setSearch("")}
+            >
+              Clear search
+            </button>
+          </div>
         ) : (
-          <div className="flex flex-col items-center gap-2 p-6 text-center text-[var(--color-muted)]">
-            <Check size={19} className="text-[var(--color-success)]" />
+          <div className={`${stateClass} text-[var(--color-muted)]`}>
+            <Check size={19} className="text-[var(--color-success)]" aria-hidden="true" />
             <strong className="text-[12px] text-[var(--color-foreground)]">
               All approved devices are placed
             </strong>
@@ -259,8 +368,8 @@ function UnassignedRail({
         )}
       </div>
       {editable && (
-        <div className="mt-auto flex items-center justify-center gap-1.5 border-t border-[var(--color-border)] px-2 py-3 text-[12px] text-[var(--color-muted)]">
-          <ArrowDown size={14} />
+        <div className="mt-auto flex items-center justify-center gap-1.5 border-t border-[var(--color-border)] px-3 py-3 text-center text-[12px] text-[var(--color-muted)]">
+          <ArrowDown size={14} className="shrink-0" aria-hidden="true" />
           Drop an assigned computer here to unassign it
         </div>
       )}
@@ -279,30 +388,69 @@ function DeviceInspector({
   coordinate?: string;
   onClose: () => void;
 }) {
-  const state =
-    item.enrollment_state === "PENDING"
-      ? "PENDING"
-      : (status?.agent_state ?? "NEVER_CONNECTED");
+  const state = deviceState(item, status);
+  const meta = statusMeta(state);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    closeRef.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const rows: Array<[string, React.ReactNode]> = [
+    ["Assigned name", item.assigned_name || "Not assigned"],
+    [
+      "Approval",
+      item.enrollment_state === "APPROVED"
+        ? "Approved"
+        : item.enrollment_state === "PENDING"
+          ? "Pending approval"
+          : item.enrollment_state.replaceAll("_", " ").toLowerCase(),
+    ],
+    ["Version", item.agent_version || "Unavailable"],
+    [
+      "Last seen",
+      status?.last_seen_at ? (
+        <span title={new Date(status.last_seen_at).toLocaleString()}>
+          {relativeTime(status.last_seen_at)}
+        </span>
+      ) : (
+        "Never"
+      ),
+    ],
+    ["Seat", coordinate || "Unassigned"],
+  ];
   return (
     <div
-      className="fixed inset-0 z-[100] flex justify-end bg-slate-950/25"
+      className="fixed inset-0 z-[100] flex items-end justify-end bg-slate-950/25 backdrop-blur-[2px] sm:items-stretch"
       role="presentation"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
     >
       <aside
-        className="h-full w-full max-w-[390px] overflow-auto bg-[var(--color-surface)] p-6 shadow-[-12px_0_35px_rgb(13_32_53/.16)]"
+        className="max-h-[92dvh] w-full overflow-auto rounded-t-2xl bg-[var(--color-surface)] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-[-12px_0_35px_rgb(13_32_53/.16)] sm:h-full sm:max-h-none sm:max-w-[390px] sm:rounded-none sm:p-6"
         role="dialog"
         aria-modal="true"
         aria-label={`${item.assigned_name || item.hostname} details`}
       >
+        <div
+          aria-hidden="true"
+          className="mx-auto mb-4 h-1 w-10 rounded-full bg-[var(--color-border-strong)] sm:hidden"
+        />
         <div className="mb-5 flex items-center justify-between">
-          <span className="grid h-10 w-10 place-items-center rounded-xl bg-[var(--color-primary-soft)] text-[var(--color-primary)]">
-            <Computer size={21} />
+          <span className="relative grid h-10 w-10 place-items-center rounded-xl bg-[var(--color-primary-soft)] text-[var(--color-primary)]">
+            <Computer size={21} aria-hidden="true" />
+            <span className="absolute -right-0.5 -top-0.5">
+              <StatusDot value={state} />
+            </span>
           </span>
           <button
-            className="grid h-8 w-8 place-items-center rounded-md border-0 bg-transparent text-[var(--color-muted)] hover:bg-[var(--color-surface-subtle)]"
+            ref={closeRef}
+            className="grid h-10 w-10 place-items-center rounded-md border-0 bg-transparent text-[var(--color-muted)] outline-none hover:bg-[var(--color-surface-subtle)] focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
             onClick={onClose}
             aria-label="Close device details"
           >
@@ -310,89 +458,66 @@ function DeviceInspector({
           </button>
         </div>
         <p className="eyebrow mb-1.5">DEVICE DETAILS</p>
-        <h2 className="mb-1 text-xl font-bold text-[var(--color-foreground)]">
+        <h2 className="mb-1 break-words text-xl font-bold text-[var(--color-foreground)]">
           {item.assigned_name || item.hostname}
         </h2>
-        <p className="mb-3 text-[12px] text-[var(--color-muted)]">
+        <p className="mb-3 break-all font-mono text-[12px] text-[var(--color-muted)]">
           {item.hostname}
         </p>
-        <LabStatus value={state} />
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-surface-subtle)] px-2.5 py-1 text-[11px] font-semibold text-[var(--color-foreground)]">
+            <StatusDot value={state} className="h-2 w-2" />
+            {meta.label}
+          </span>
+          {coordinate && (
+            <span className="inline-flex items-center rounded-full bg-[var(--color-primary-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--color-primary)]">
+              {coordinate}
+            </span>
+          )}
+        </div>
         <dl className="mt-5 grid">
-          <div className="flex justify-between gap-3 border-b border-[var(--color-border)] py-2.5">
-            <dt className="text-[12px] text-[var(--color-muted)]">
-              Assigned name
-            </dt>
-            <dd className="max-w-[65%] text-right text-[12px] text-[var(--color-foreground)]">
-              {item.assigned_name || "Not assigned"}
-            </dd>
-          </div>
-          <div className="flex justify-between gap-3 border-b border-[var(--color-border)] py-2.5">
-            <dt className="text-[12px] text-[var(--color-muted)]">Device ID</dt>
-            <dd className="max-w-[65%] break-all text-right font-mono text-[12px] text-[var(--color-foreground)]">
-              {item.id}
-            </dd>
-          </div>
-          <div className="flex justify-between gap-3 border-b border-[var(--color-border)] py-2.5">
-            <dt className="text-[12px] text-[var(--color-muted)]">
-              Enrollment
-            </dt>
-            <dd className="text-right text-[12px] text-[var(--color-foreground)]">
-              {item.enrollment_state}
-            </dd>
-          </div>
-          <div className="flex justify-between gap-3 border-b border-[var(--color-border)] py-2.5">
-            <dt className="text-[12px] text-[var(--color-muted)]">
-              Agent version
-            </dt>
-            <dd className="text-right text-[12px] text-[var(--color-foreground)]">
-              {item.agent_version || "Unavailable"}
-            </dd>
-          </div>
-          <div className="flex justify-between gap-3 border-b border-[var(--color-border)] py-2.5">
-            <dt className="text-[12px] text-[var(--color-muted)]">
-              Connection
-            </dt>
-            <dd className="text-right text-[12px] text-[var(--color-foreground)]">
-              {status
-                ? status.connected
-                  ? "Connected"
-                  : "Disconnected"
-                : "Not connected"}
-            </dd>
-          </div>
-          <div className="flex justify-between gap-3 border-b border-[var(--color-border)] py-2.5">
-            <dt className="text-[12px] text-[var(--color-muted)]">Network</dt>
-            <dd className="text-right text-[12px] text-[var(--color-foreground)]">
-              {status?.network_state || "Unknown"}
-            </dd>
-          </div>
-          <div className="flex justify-between gap-3 border-b border-[var(--color-border)] py-2.5">
-            <dt className="text-[12px] text-[var(--color-muted)]">
-              Last heartbeat
-            </dt>
-            <dd className="max-w-[65%] text-right text-[12px] text-[var(--color-foreground)]">
-              {status?.last_heartbeat_at
-                ? new Date(status.last_heartbeat_at).toLocaleString()
-                : "None recorded"}
-            </dd>
-          </div>
-          <div className="flex justify-between gap-3 border-b border-[var(--color-border)] py-2.5">
-            <dt className="text-[12px] text-[var(--color-muted)]">
-              Workstation
-            </dt>
-            <dd className="text-right text-[12px] text-[var(--color-foreground)]">
-              {coordinate || "Unassigned"}
+          {rows.map(([label, value]) => (
+            <div
+              className="flex justify-between gap-3 border-b border-[var(--color-border)] py-2.5"
+              key={label}
+            >
+              <dt className="shrink-0 text-[12px] text-[var(--color-muted)]">{label}</dt>
+              <dd className="max-w-[65%] break-words text-right text-[12px] capitalize text-[var(--color-foreground)]">
+                {value}
+              </dd>
+            </div>
+          ))}
+          <div className="flex items-center justify-between gap-3 border-b border-[var(--color-border)] py-2.5">
+            <dt className="shrink-0 text-[12px] text-[var(--color-muted)]">Device ID</dt>
+            <dd className="flex max-w-[65%] items-center gap-1.5">
+              <span className="truncate font-mono text-[11px] text-[var(--color-foreground)]" title={item.id}>
+                {item.id}
+              </span>
+              <button
+                type="button"
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-md border-0 bg-transparent text-[var(--color-muted)] outline-none hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-primary)] focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+                aria-label="Copy device ID"
+                title="Copy device ID"
+                onClick={() => {
+                  void navigator.clipboard
+                    ?.writeText(item.id)
+                    .then(() => {
+                      setCopied(true);
+                      window.setTimeout(() => setCopied(false), 1500);
+                    })
+                    .catch(() => undefined);
+                }}
+              >
+                {copied ? <Check size={14} className="text-[var(--color-success)]" /> : <Copy size={14} />}
+              </button>
             </dd>
           </div>
         </dl>
-        <p className="mt-4 rounded-lg bg-[var(--color-surface-subtle)] p-2.5 text-[12px] leading-relaxed text-[var(--color-muted)]">
-          Status is based on authenticated heartbeats received by the server.
-        </p>
         <a
           href={`/devices/${item.id}`}
           target="_blank"
           rel="noopener noreferrer"
-          className="mt-3 inline-flex rounded-lg bg-slate-800 px-4 py-2 text-[12px] font-semibold text-slate-300 hover:bg-slate-700"
+          className="mt-5 inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-[var(--color-primary)] px-4 py-2.5 text-[12px] font-semibold text-white outline-none transition hover:brightness-110 focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
         >
           View full device details
         </a>
@@ -470,6 +595,7 @@ export function RoomsPage() {
   const [editingRoom, setEditingRoom] = useState<Room | null>(null);
   const [creatingRoom, setCreatingRoom] = useState(false);
   const [notice, setNotice] = useState("");
+  const [pendingRoomSwitch, setPendingRoomSwitch] = useState<string | null>(null);
   const layout = useQuery({
     queryKey: ["room-layout", selectedRoomId],
     queryFn: () => roomsApi.layout(selectedRoomId),
@@ -485,6 +611,20 @@ export function RoomsPage() {
           .map((item) => [item.device_id, item]),
       ),
     [statuses.data],
+  );
+  const deviceById = useMemo(
+    () => new Map((devices.data ?? []).map((device) => [device.id, device])),
+    [devices.data],
+  );
+  const assignmentByCell = useMemo(
+    () =>
+      new Map(
+        (draft?.assignments ?? EMPTY_ASSIGNMENTS).map((item) => [
+          `${item.row}:${item.column}`,
+          item,
+        ]),
+      ),
+    [draft?.assignments],
   );
 
   useEffect(() => {
@@ -508,6 +648,15 @@ export function RoomsPage() {
     return () =>
       window.removeEventListener("labguard:device-deleted", onDeviceDeleted);
   }, [qc]);
+
+  useEffect(() => {
+    if (!pendingRoomSwitch) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setPendingRoomSwitch(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pendingRoomSwitch]);
 
   useEffect(() => {
     if (!selectedRoomId && rooms.data?.length)
@@ -575,6 +724,23 @@ export function RoomsPage() {
     (draft.room.grid_rows !== savedLayout.room.grid_rows ||
       draft.room.grid_columns !== savedLayout.room.grid_columns ||
       !assignmentsEqual(draft.assignments, savedLayout.assignments));
+  const changedCount = useMemo(() => {
+    if (!draft || !savedLayout) return 0;
+    const before = new Map(savedLayout.assignments.map((item) => [item.device_id, item]));
+    const after = new Map(draft.assignments.map((item) => [item.device_id, item]));
+    let count = 0;
+    for (const [id, item] of after) {
+      const old = before.get(id);
+      if (!old || old.row !== item.row || old.column !== item.column) count += 1;
+    }
+    for (const id of before.keys()) if (!after.has(id)) count += 1;
+    if (
+      draft.room.grid_rows !== savedLayout.room.grid_rows ||
+      draft.room.grid_columns !== savedLayout.room.grid_columns
+    )
+      count += 1;
+    return count;
+  }, [draft, savedLayout]);
   const assignedIds = new Set(
     draft?.assignments.map((item) => item.device_id) ??
       EMPTY_ASSIGNMENTS.map((item) => item.device_id),
@@ -603,9 +769,7 @@ export function RoomsPage() {
   const assignedDevices = (draft?.assignments ?? EMPTY_ASSIGNMENTS)
     .map((assignment) => ({
       assignment,
-      device: devices.data?.find(
-        (device) => device.id === assignment.device_id,
-      ),
+      device: deviceById.get(assignment.device_id),
     }))
     .filter(
       (
@@ -629,31 +793,40 @@ export function RoomsPage() {
       ),
     ).length,
   };
+  const hasQuarantined = assignedDevices.some(
+    (item) => statusById.get(item.device.id)?.agent_state === "QUARANTINED",
+  );
+  const totalSeats = draft ? draft.room.grid_rows * draft.room.grid_columns : 0;
   const inspectorStatus = selectedDevice
     ? (statusById.get(selectedDevice.id) ?? null)
     : null;
   const inspectorAssignment = selectedDevice
     ? draft?.assignments.find((item) => item.device_id === selectedDevice.id)
     : undefined;
+  // Seat width shrinks on smaller screens so more of the room is visible
+  // before sideways scrolling starts: ~128px phone, ~154px tablet, 160px desktop.
   const gridStyle: CSSProperties | undefined = draft
     ? {
-        gridTemplateColumns: `repeat(${draft.room.grid_columns}, minmax(164px, 1fr))`,
-        minWidth: `max(100%, ${draft.room.grid_columns * 164}px)`,
+        gridTemplateColumns: `repeat(${draft.room.grid_columns}, minmax(clamp(128px, 20vw, 160px), 1fr))`,
+        minWidth: `max(100%, calc(${draft.room.grid_columns} * clamp(128px, 20vw, 160px) + ${Math.max(0, draft.room.grid_columns - 1) * 8}px))`,
       }
     : undefined;
 
-  const setRoom = (roomId: string) => {
-    if (roomId === selectedRoomId) return;
-    if (
-      isDirty &&
-      !window.confirm("Discard unsaved floor plan changes and switch rooms?")
-    )
-      return;
+  const switchRoom = (roomId: string) => {
     setSelectedRoomId(roomId);
     setLoadedRoomId("");
     setDraft(null);
     setSelectedDevice(null);
     setNotice("");
+    setPendingRoomSwitch(null);
+  };
+  const setRoom = (roomId: string) => {
+    if (roomId === selectedRoomId) return;
+    if (isDirty) {
+      setPendingRoomSwitch(roomId);
+      return;
+    }
+    switchRoom(roomId);
   };
   const handleDrop = (
     event: Parameters<
@@ -740,6 +913,8 @@ export function RoomsPage() {
     setEditingRoom(null);
     setCreatingRoom(false);
   };
+  const roomInputClass =
+    "h-11 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-2.5 text-base text-[var(--color-foreground)] outline-none focus:ring-2 focus:ring-[var(--color-primary)] sm:h-[34px] sm:px-2 sm:text-[12px]";
 
   return (
     <>
@@ -748,52 +923,62 @@ export function RoomsPage() {
         title="Rooms & labs"
         description="Arrange lab computers on an interactive floor plan."
         action={
-          <div className="flex flex-wrap items-center gap-2 max-[680px]:w-full">
-            {rooms.data?.length ? (
-              <label className="relative flex h-9 items-center gap-2 rounded-lg border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-3 text-[12px] text-[var(--color-muted)] max-[680px]:flex-1">
-                <span>Room</span>
-                <select
-                  className="max-w-[190px] appearance-none border-0 bg-transparent pr-5 text-[11px] font-semibold text-[var(--color-foreground)] outline-none max-[680px]:max-w-none max-[680px]:flex-1"
-                  value={selectedRoomId}
-                  onChange={(event) => setRoom(event.target.value)}
-                  aria-label="Select room"
-                >
-                  {rooms.data.map((room) => (
-                    <option key={room.id} value={room.id}>
-                      {room.name}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown
-                  className="pointer-events-none absolute right-2.5 text-[var(--color-muted)]"
-                  size={15}
-                />
-              </label>
-            ) : null}
-            {editable && (
-              <Button
-                className="bg-[var(--color-primary)] text-white hover:brightness-110"
-                onClick={() => {
-                  setEditingRoom(blankRoom());
-                  setCreatingRoom(true);
-                }}
-              >
-                <Plus size={16} /> Add room
-              </Button>
-            )}
-          </div>
+          editable ? (
+            <Button
+              className="min-h-11 w-full bg-[var(--color-primary)] text-white hover:brightness-110 sm:min-h-0 sm:w-auto"
+              onClick={() => {
+                setEditingRoom(blankRoom());
+                setCreatingRoom(true);
+              }}
+            >
+              <Plus size={16} /> Add room
+            </Button>
+          ) : undefined
         }
       />
+
+      {rooms.data?.length ? (
+        <div className="mb-4 rounded-2xl bg-[var(--color-surface-subtle)]/90 p-1 ring-1 ring-[var(--color-border)]">
+          <div
+            className="flex snap-x snap-proximity gap-1 overflow-x-auto overscroll-x-contain p-1 scroll-px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            role="tablist"
+            aria-label="Rooms"
+          >
+            {rooms.data.map((room) => {
+              const active = room.id === selectedRoomId;
+              return (
+                <button
+                  key={room.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setRoom(room.id)}
+                  className={`flex min-h-11 shrink-0 snap-start items-center gap-2 whitespace-nowrap rounded-xl px-3 text-[12px] outline-none transition motion-safe:duration-150 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)] sm:min-h-10 sm:px-3.5 ${active ? "bg-[var(--color-surface)] font-semibold text-[var(--color-foreground)] shadow-sm ring-1 ring-[var(--color-border)]" : "text-[var(--color-muted)] hover:bg-[var(--color-surface)] hover:text-[var(--color-foreground)]"}`}
+                >
+                  {room.name}
+                  {active && isDirty && (
+                    <span
+                      className="h-2 w-2 rounded-full bg-amber-500"
+                      title="Unsaved changes"
+                      aria-label="Unsaved changes"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
 
       {rooms.isError && <QueryError error={rooms.error} />}
       {notice && (
         <div
-          className="my-2 flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-[12px] text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300"
+          className="my-2 flex items-start justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-[12px] text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300"
           role="status"
         >
-          {notice}
+          <span className="min-w-0 break-words">{notice}</span>
           <button
-            className="grid place-items-center border-0 bg-transparent text-inherit"
+            className="grid h-8 w-8 shrink-0 place-items-center border-0 bg-transparent text-inherit"
             onClick={() => setNotice("")}
             aria-label="Dismiss notice"
           >
@@ -803,23 +988,24 @@ export function RoomsPage() {
       )}
 
       {(editingRoom || creatingRoom) && (
-        <Panel className="mb-3.5 p-4">
+        <Panel className="mb-3.5 p-3.5 sm:p-4">
           <PanelTitle>
             {creatingRoom ? "Create room" : "Edit room details"}
           </PanelTitle>
           <form
-            className="grid items-end gap-2.5 pt-3 max-[1120px]:grid-cols-2 max-[680px]:grid-cols-1"
+            className={`grid grid-cols-1 items-end gap-2.5 pt-3 sm:grid-cols-2 ${creatingRoom ? "lg:grid-cols-4" : "lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"}`}
             onSubmit={(event: FormEvent) => {
               event.preventDefault();
               if (editingRoom) saveRoom.mutate(editingRoom);
             }}
           >
-            <label className="flex flex-col gap-1.5 text-[12px] font-semibold text-[var(--color-muted)]">
+            <label className="flex min-w-0 flex-col gap-1.5 text-[12px] font-semibold text-[var(--color-muted)]">
               Room name
               <input
-                className="h-[34px] rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-2 text-[12px] text-[var(--color-foreground)] outline-none"
+                className={roomInputClass}
                 required
                 maxLength={100}
+                placeholder="e.g. Computer Lab 1"
                 value={editingRoom?.name ?? ""}
                 onChange={(event) =>
                   editingRoom &&
@@ -827,11 +1013,12 @@ export function RoomsPage() {
                 }
               />
             </label>
-            <label className="flex flex-col gap-1.5 text-[12px] font-semibold text-[var(--color-muted)]">
+            <label className="flex min-w-0 flex-col gap-1.5 text-[12px] font-semibold text-[var(--color-muted)]">
               Description
               <input
-                className="h-[34px] rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-2 text-[12px] text-[var(--color-foreground)] outline-none"
+                className={roomInputClass}
                 maxLength={500}
+                placeholder="Optional"
                 value={editingRoom?.description ?? ""}
                 onChange={(event) =>
                   editingRoom &&
@@ -844,11 +1031,12 @@ export function RoomsPage() {
             </label>
             {creatingRoom && (
               <>
-                <label className="flex flex-col gap-1.5 text-[12px] font-semibold text-[var(--color-muted)]">
+                <label className="flex min-w-0 flex-col gap-1.5 text-[12px] font-semibold text-[var(--color-muted)]">
                   Rows
                   <input
-                    className="h-[34px] rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-2 text-[12px] text-[var(--color-foreground)] outline-none"
+                    className={roomInputClass}
                     type="number"
+                    inputMode="numeric"
                     min={1}
                     max={100}
                     value={editingRoom?.grid_rows ?? 5}
@@ -861,11 +1049,12 @@ export function RoomsPage() {
                     }
                   />
                 </label>
-                <label className="flex flex-col gap-1.5 text-[12px] font-semibold text-[var(--color-muted)]">
+                <label className="flex min-w-0 flex-col gap-1.5 text-[12px] font-semibold text-[var(--color-muted)]">
                   Columns
                   <input
-                    className="h-[34px] rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-2 text-[12px] text-[var(--color-foreground)] outline-none"
+                    className={roomInputClass}
                     type="number"
+                    inputMode="numeric"
                     min={1}
                     max={100}
                     value={editingRoom?.grid_columns ?? 8}
@@ -878,18 +1067,32 @@ export function RoomsPage() {
                     }
                   />
                 </label>
+                <p className="m-0 self-center text-[12px] text-[var(--color-muted)] sm:col-span-2">
+                  {(editingRoom?.grid_rows ?? 5)} × {(editingRoom?.grid_columns ?? 8)} ={" "}
+                  {(editingRoom?.grid_rows ?? 5) * (editingRoom?.grid_columns ?? 8)} seats
+                </p>
               </>
             )}
-            <div className="flex gap-1.5 max-[1120px]:col-span-full max-[680px]:col-auto">
-              <Button type="button" onClick={closeRoomForm}>
+            <div
+              className={`flex gap-1.5 sm:col-span-2 lg:justify-end ${creatingRoom ? "lg:col-span-2" : "lg:col-span-1"}`}
+            >
+              <Button
+                type="button"
+                className="min-h-11 flex-1 sm:min-h-0 sm:flex-none"
+                onClick={closeRoomForm}
+              >
                 Cancel
               </Button>
               <Button
-                className="bg-[var(--color-primary)] text-white hover:brightness-110"
+                className="min-h-11 flex-1 bg-[var(--color-primary)] text-white hover:brightness-110 sm:min-h-0 sm:flex-none"
                 type="submit"
                 disabled={saveRoom.isPending || !editingRoom?.name.trim()}
               >
-                <Save size={15} />
+                {saveRoom.isPending ? (
+                  <Loader2 size={15} className="animate-spin" />
+                ) : (
+                  <Save size={15} />
+                )}
                 {saveRoom.isPending
                   ? "Saving…"
                   : creatingRoom
@@ -916,21 +1119,22 @@ export function RoomsPage() {
         selectedRoom && (
           <>
             {editingRoom === null && (
-              <div className="mb-4 flex items-center justify-between gap-4 max-[680px]:items-start">
-                <div>
+              <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                <div className="min-w-0">
                   <span className="text-[12px] font-bold tracking-[1.3px] text-[var(--color-muted)]">
                     FLOOR PLAN
                   </span>
-                  <h2 className="my-1 text-[19px] font-bold tracking-tight text-[var(--color-foreground)]">
+                  <h2 className="my-1 break-words text-[19px] font-bold tracking-tight text-[var(--color-foreground)]">
                     {selectedRoom.name}
                   </h2>
-                  <p className="m-0 text-[12px] text-[var(--color-muted)]">
+                  <p className="m-0 break-words text-[12px] text-[var(--color-muted)]">
                     {selectedRoom.description ||
                       "Computer workstations and room status"}
                   </p>
                 </div>
                 {editable && (
                   <Button
+                    className="min-h-11 w-full shrink-0 sm:min-h-0 sm:w-auto"
                     onClick={() => {
                       setEditingRoom({ ...selectedRoom });
                       setCreatingRoom(false);
@@ -949,7 +1153,10 @@ export function RoomsPage() {
             {layout.isError && (
               <Panel>
                 <QueryError error={layout.error} />
-                <Button onClick={() => void layout.refetch()}>
+                <Button
+                  className="min-h-11 sm:min-h-0"
+                  onClick={() => void layout.refetch()}
+                >
                   Retry floor plan
                 </Button>
               </Panel>
@@ -959,13 +1166,13 @@ export function RoomsPage() {
                 <div className="grid items-start gap-3.5 min-[1121px]:grid-cols-[minmax(0,1fr)_285px]">
                   <div className="min-w-0">
                     <Panel className="overflow-hidden p-0">
-                      <div className="flex items-center justify-between gap-4 border-b border-[var(--color-border)] p-4 max-[680px]:items-start max-[680px]:flex-col">
+                      <div className="flex flex-col gap-3 border-b border-[var(--color-border)] p-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:p-4">
                         <div className="flex min-w-0 items-center gap-2.5">
                           <span className="grid h-[34px] w-[34px] shrink-0 place-items-center rounded-lg bg-[var(--color-primary-soft)] text-[var(--color-primary)]">
-                            <LayoutGrid size={18} />
+                            <LayoutGrid size={18} aria-hidden="true" />
                           </span>
-                          <div className="flex flex-col gap-1">
-                            <strong className="text-[12px] text-[var(--color-foreground)]">
+                          <div className="flex min-w-0 flex-col gap-1">
+                            <strong className="truncate text-[12px] text-[var(--color-foreground)]">
                               {selectedRoom.name} floor plan
                             </strong>
                             <span className="text-[12px] text-[var(--color-muted)]">
@@ -975,13 +1182,14 @@ export function RoomsPage() {
                           </div>
                         </div>
                         {editable && (
-                          <div className="flex gap-2 max-[680px]:w-full max-[680px]:justify-end">
-                            <label className="flex items-center gap-1.5 text-[12px] text-[var(--color-muted)]">
+                          <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0">
+                            <label className="flex items-center justify-between gap-1.5 rounded-lg bg-[var(--color-surface-subtle)] px-2.5 py-1.5 text-[12px] text-[var(--color-muted)] sm:justify-start sm:bg-transparent sm:p-0">
                               Rows
                               <input
-                                className="h-7 w-12 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-1 text-[12px] text-[var(--color-foreground)]"
+                                className="h-9 w-16 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-1 text-center text-base text-[var(--color-foreground)] outline-none focus:ring-2 focus:ring-[var(--color-primary)] sm:h-7 sm:w-12 sm:text-[12px]"
                                 aria-label="Grid rows"
                                 type="number"
+                                inputMode="numeric"
                                 min={1}
                                 max={100}
                                 value={draft.room.grid_rows}
@@ -996,12 +1204,13 @@ export function RoomsPage() {
                                 }
                               />
                             </label>
-                            <label className="flex items-center gap-1.5 text-[12px] text-[var(--color-muted)]">
+                            <label className="flex items-center justify-between gap-1.5 rounded-lg bg-[var(--color-surface-subtle)] px-2.5 py-1.5 text-[12px] text-[var(--color-muted)] sm:justify-start sm:bg-transparent sm:p-0">
                               Columns
                               <input
-                                className="h-7 w-12 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-1 text-[12px] text-[var(--color-foreground)]"
+                                className="h-9 w-16 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-1 text-center text-base text-[var(--color-foreground)] outline-none focus:ring-2 focus:ring-[var(--color-primary)] sm:h-7 sm:w-12 sm:text-[12px]"
                                 aria-label="Grid columns"
                                 type="number"
+                                inputMode="numeric"
                                 min={1}
                                 max={100}
                                 value={draft.room.grid_columns}
@@ -1019,67 +1228,87 @@ export function RoomsPage() {
                           </div>
                         )}
                       </div>
-                      <div className="grid grid-cols-5 gap-px border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-2.5 max-[680px]:grid-cols-3">
-                        {[
-                          [
-                            "Assigned",
-                            stats.assigned,
-                            "text-[var(--color-foreground)]",
-                          ],
-                          [
-                            "Online",
-                            stats.online,
-                            "text-[var(--color-success)]",
-                          ],
-                          [
-                            "Delayed",
-                            stats.delayed,
-                            "text-[var(--color-warning)]",
-                          ],
-                          [
-                            "Offline",
-                            stats.offline,
-                            "text-[var(--color-danger)]",
-                          ],
-                          [
-                            "Unassigned",
-                            unassigned.length,
-                            "text-[var(--color-primary)]",
-                          ],
-                        ].map(([label, value, tone]) => (
-                          <div
-                            className="flex flex-col gap-1 border-r border-[var(--color-border)] px-2 py-1 last:border-0"
-                            key={label as string}
-                          >
-                            <span className="text-[12px] uppercase tracking-[.55px] text-[var(--color-muted)]">
-                              {label}
-                            </span>
-                            <strong
-                              className={`text-base font-bold ${tone as string}`}
-                            >
-                              {value}
-                            </strong>
-                          </div>
-                        ))}
+                      <div className="border-b border-[var(--color-border)] px-3.5 py-3 sm:px-4">
+                        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-4">
+                          <p className="m-0 text-[12px] text-[var(--color-muted)]">
+                            <strong className="text-base font-bold text-[var(--color-foreground)]">
+                              {stats.assigned}
+                            </strong>{" "}
+                            of {totalSeats} seats filled
+                            {unassigned.length > 0 && (
+                              <> · {unassigned.length} unassigned</>
+                            )}
+                          </p>
+                          <ul className="m-0 flex list-none flex-wrap gap-x-3 gap-y-1.5 p-0 text-[12px] text-[var(--color-muted)] sm:gap-x-4">
+                            <li className="flex items-center gap-1.5">
+                              <StatusDot value="ONLINE" className="h-2 w-2" /> Online{" "}
+                              <strong className="text-[var(--color-foreground)]">{stats.online}</strong>
+                            </li>
+                            <li className="flex items-center gap-1.5">
+                              <StatusDot value="DELAYED" className="h-2 w-2" /> Delayed{" "}
+                              <strong className="text-[var(--color-foreground)]">{stats.delayed}</strong>
+                            </li>
+                            <li className="flex items-center gap-1.5">
+                              <StatusDot value="OFFLINE" className="h-2 w-2" /> Offline{" "}
+                              <strong className="text-[var(--color-foreground)]">{stats.offline}</strong>
+                            </li>
+                            {pending.length > 0 && (
+                              <li className="flex items-center gap-1.5">
+                                <StatusDot value="PENDING" className="h-2 w-2" /> Pending approval{" "}
+                                <strong className="text-[var(--color-foreground)]">{pending.length}</strong>
+                              </li>
+                            )}
+                            {hasQuarantined && (
+                              <li className="flex items-center gap-1.5">
+                                <StatusDot value="QUARANTINED" className="h-2 w-2" /> Quarantined
+                              </li>
+                            )}
+                          </ul>
+                        </div>
+                        <div
+                          className="mt-2.5 flex h-2 w-full overflow-hidden rounded-full bg-[var(--color-surface-subtle)]"
+                          role="img"
+                          aria-label={`${stats.assigned} of ${totalSeats} seats filled: ${stats.online} online, ${stats.delayed} delayed, ${stats.offline} offline`}
+                        >
+                          {totalSeats > 0 && (
+                            <>
+                              <span
+                                className="h-full bg-emerald-500 motion-safe:transition-all"
+                                style={{ width: `${(stats.online / totalSeats) * 100}%` }}
+                              />
+                              <span
+                                className="h-full bg-amber-500 motion-safe:transition-all"
+                                style={{ width: `${(stats.delayed / totalSeats) * 100}%` }}
+                              />
+                              <span
+                                className="h-full bg-slate-400 motion-safe:transition-all"
+                                style={{ width: `${(stats.offline / totalSeats) * 100}%` }}
+                              />
+                            </>
+                          )}
+                        </div>
+                        {draft.room.grid_columns > 3 && (
+                          <p className="mb-0 mt-2 text-[11px] text-[var(--color-muted)] sm:hidden">
+                            Swipe sideways to see all seats.
+                          </p>
+                        )}
                       </div>
                       <div
-                        className="max-w-full overflow-auto overscroll-x-contain bg-[var(--color-surface-subtle)] p-4"
+                        className="max-w-full snap-x snap-proximity overflow-auto overscroll-x-contain bg-[var(--color-surface-subtle)] p-2.5 scroll-px-2.5 sm:p-3 sm:scroll-px-3 lg:p-4 lg:scroll-px-4"
                         aria-label="Scrollable laboratory floor plan"
                       >
                         <div
                           className="grid items-stretch gap-2"
                           style={gridStyle}
                         >
-                          <div className="col-span-full mb-1 grid min-h-[82px] grid-cols-[30px_1fr_30px] grid-rows-[auto_auto] items-center rounded-lg border border-[var(--color-border)] bg-[var(--color-primary-soft)] px-3 py-2 text-[var(--color-muted)]">
-                            <span className="row-start-1 flex items-center">
-                              <ArrowDown size={16} />
-                            </span>
-                            <span className="col-start-2 row-start-1 text-center text-[12px] font-bold tracking-[1.35px]">
+                          <div className="col-span-full mb-1 flex flex-col items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-primary-soft)]/60 px-2 py-2.5 text-[var(--color-muted)] sm:px-3">
+                            <span className="flex items-center gap-1.5 text-[10px] font-bold tracking-[1.35px]">
+                              <ArrowDown size={13} aria-hidden="true" />
                               FRONT OF ROOM
                             </span>
-                            <div className="col-span-3 row-start-2 flex min-w-[170px] justify-self-center items-center justify-center gap-2 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-4 py-2 text-[var(--color-primary)] shadow-sm">
-                              <Presentation size={17} />
-                              <strong className="text-[12px]">
+                            <div className="flex w-full min-w-0 max-w-[220px] items-center justify-center gap-2 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-3 py-2 text-[var(--color-primary)] shadow-sm sm:px-4">
+                              <Presentation size={17} className="shrink-0" aria-hidden="true" />
+                              <strong className="truncate text-[12px]">
                                 Instructor desk
                               </strong>
                             </div>
@@ -1094,14 +1323,11 @@ export function RoomsPage() {
                                 index / draft.room.grid_columns,
                               );
                               const column = index % draft.room.grid_columns;
-                              const assignment = draft.assignments.find(
-                                (item) =>
-                                  item.row === row && item.column === column,
+                              const assignment = assignmentByCell.get(
+                                `${row}:${column}`,
                               );
                               const device = assignment
-                                ? devices.data?.find(
-                                    (item) => item.id === assignment.device_id,
-                                  )
+                                ? deviceById.get(assignment.device_id)
                                 : undefined;
                               return (
                                 <FloorCell
@@ -1122,41 +1348,20 @@ export function RoomsPage() {
                           )}
                         </div>
                       </div>
-                      <div className="flex flex-wrap gap-4 px-4 py-3 text-[12px] font-semibold text-[var(--color-muted)]">
-                        <span className="flex items-center gap-1.5">
-                          <i className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
-                          Online
-                        </span>
-                        <span className="flex items-center gap-1.5">
-                          <i className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                          Delayed
-                        </span>
-                        <span className="flex items-center gap-1.5">
-                          <i className="h-1.5 w-1.5 rounded-full bg-red-500" />
-                          Offline
-                        </span>
-                        <span className="flex items-center gap-1.5">
-                          <i className="h-1.5 w-1.5 rounded-full bg-red-900" />
-                          Quarantined
-                        </span>
-                        <span className="flex items-center gap-1.5">
-                          <i className="h-1.5 w-1.5 rounded-full bg-slate-400" />
-                          Pending
-                        </span>
-                      </div>
                     </Panel>
                     {editable && isDirty && (
-                      <div className="sticky bottom-3 z-[5] mt-3 flex items-center justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50 p-3 shadow-lg dark:border-blue-900 dark:bg-blue-950/40 max-[680px]:items-start max-[680px]:flex-col">
+                      <div className="sticky bottom-2 z-[5] mt-3 flex flex-col gap-3 rounded-xl border border-blue-200 bg-blue-50 p-3 shadow-lg dark:border-blue-900 dark:bg-blue-950/60 sm:bottom-3 sm:flex-row sm:items-center sm:justify-between">
                         <span className="flex flex-col gap-1">
                           <strong className="text-[12px] text-blue-900 dark:text-blue-200">
-                            Unsaved floor plan changes
+                            {changedCount} unsaved change{changedCount === 1 ? "" : "s"}
                           </strong>
                           <small className="text-[12px] text-blue-700 dark:text-blue-300">
                             Changes stay local until you save.
                           </small>
                         </span>
-                        <div className="flex gap-2 max-[680px]:w-full max-[680px]:justify-end">
+                        <div className="grid grid-cols-2 gap-2 sm:flex">
                           <Button
+                            className="min-h-11 sm:min-h-0"
                             disabled={saveLayout.isPending}
                             onClick={() => {
                               setDraft(structuredClone(savedLayout));
@@ -1166,11 +1371,15 @@ export function RoomsPage() {
                             Discard
                           </Button>
                           <Button
-                            className="bg-[var(--color-primary)] text-white hover:brightness-110"
+                            className="min-h-11 bg-[var(--color-primary)] text-white hover:brightness-110 sm:min-h-0"
                             disabled={saveLayout.isPending || !layoutIsValid}
                             onClick={() => saveLayout.mutate(draft)}
                           >
-                            <Save size={15} />
+                            {saveLayout.isPending ? (
+                              <Loader2 size={15} className="animate-spin" />
+                            ) : (
+                              <Save size={15} />
+                            )}
                             {saveLayout.isPending
                               ? "Saving…"
                               : "Save floor plan"}
@@ -1183,9 +1392,9 @@ export function RoomsPage() {
                         className="my-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] leading-relaxed text-amber-700 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300"
                         role="alert"
                       >
-                        Grid dimensions must be whole numbers from 1 to 100.
-                        Each device and cell can only be assigned once, and
-                        placements must fit inside the grid.
+                        Rows and columns must be whole numbers from 1 to 100,
+                        and every computer must fit inside the grid. Move or
+                        remove computers that fall outside before saving.
                       </div>
                     )}
                     {saveLayout.isError && (
@@ -1207,11 +1416,13 @@ export function RoomsPage() {
                   />
                 </div>
                 {pending.length > 0 && (
-                  <div className="mt-2.5 flex items-center gap-2 text-[12px] text-[var(--color-muted)]">
-                    <LabStatus value="PENDING" />
+                  <div className="mt-2.5 flex items-start gap-2 text-[12px] text-[var(--color-muted)]">
+                    <span className="mt-1 shrink-0">
+                      <StatusDot value="PENDING" className="h-2 w-2" />
+                    </span>
                     <span>
                       {pending.length} device{pending.length === 1 ? "" : "s"}{" "}
-                      awaiting enrollment approval cannot be placed yet.
+                      waiting for approval cannot be placed yet.
                     </span>
                   </div>
                 )}
@@ -1231,6 +1442,53 @@ export function RoomsPage() {
             )}
           </>
         )
+      )}
+
+      {pendingRoomSwitch && (
+        <div
+          className="fixed inset-0 z-[110] grid place-items-end bg-slate-950/40 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-[2px] sm:place-items-center sm:p-4"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setPendingRoomSwitch(null);
+          }}
+        >
+          <section
+            className="w-full max-w-[440px] rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-2xl ring-1 ring-[var(--color-border)] sm:p-6"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="discard-room-title"
+            aria-describedby="discard-room-description"
+          >
+            <h2
+              id="discard-room-title"
+              className="text-base font-bold text-[var(--color-foreground)]"
+            >
+              Discard unsaved changes?
+            </h2>
+            <p
+              id="discard-room-description"
+              className="my-3 text-[13px] leading-relaxed text-[var(--color-muted)]"
+            >
+              You have {changedCount} unsaved floor plan change
+              {changedCount === 1 ? "" : "s"}. Switching rooms will discard
+              them.
+            </p>
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <Button
+                className="min-h-11 w-full sm:min-h-0 sm:w-auto"
+                onClick={() => setPendingRoomSwitch(null)}
+              >
+                Keep editing
+              </Button>
+              <Button
+                className="min-h-11 w-full bg-[var(--color-danger)] text-white hover:brightness-110 sm:min-h-0 sm:w-auto"
+                onClick={() => switchRoom(pendingRoomSwitch)}
+              >
+                Discard and switch
+              </Button>
+            </div>
+          </section>
+        </div>
       )}
     </>
   );

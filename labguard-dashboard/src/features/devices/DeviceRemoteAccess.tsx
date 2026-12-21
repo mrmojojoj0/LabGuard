@@ -62,7 +62,7 @@ export function DeviceRemoteAccess({
       <p className="mb-4 mt-0 text-[13px] font-medium text-[var(--color-muted)]">
         Choose how you want to access this computer.
       </p>
-      <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-5" role="group" aria-label="Remote access mode">
+      <div className="grid gap-2.5 grid-cols-2 sm:grid-cols-3 xl:grid-cols-5" role="group" aria-label="Remote access mode">
         {availableModes.map((option) => {
           const Icon = modeIcons[option.id];
           const selected = mode === option.id;

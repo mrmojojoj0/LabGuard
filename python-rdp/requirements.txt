@@ -1,0 +1,4 @@
+mss
+Pillow
+pynput
+pywin32; sys_platform == "win32"

@@ -94,7 +94,7 @@ describe("device detail navigation", () => {
     expect(screen.getByRole("tab", { name: "Processes" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Storage" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Remote Access" })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "Diagnostics" })).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: "Diagnostics" })).toBeNull();
     expect(screen.getByTestId("telemetry-summary")).toBeTruthy();
     await user.click(overviewTab);
     await user.keyboard("{ArrowRight}");

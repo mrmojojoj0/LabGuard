@@ -4,12 +4,6 @@
 
 LabGuard exposes a time-limited Windows Remote Desktop preparation lease, PID-bound process inspection/termination, and a SUPER_ADMIN-only interactive terminal for manual repair. RDP and process operations use durable records; terminal sessions are bounded in-memory sessions over the authenticated endpoint WebSocket. The browser communicates only with same-origin REST endpoints.
 
-## Device diagnostics
-
-The device detail Diagnostics tab provides fixed, read-only checks for system summary, reported disk usage, live network interfaces and process listing. System and storage details are sourced from the latest telemetry snapshot and show its receipt time and stale state. Network and process checks reuse the existing authenticated typed APIs; process diagnostics issue LIST only and expose no termination controls.
-
-The available read-only checks remain a dashboard allowlist. SUPER_ADMIN also sees a separate Remote terminal option for unrestricted CMD or PowerShell when typed diagnostics are insufficient. It requires a reason, confirmation, and CSRF-protected REST mutations. Physical enablement is deferred and is not checked in the current flow. Elevated mode verifies the existing agent token and does not invoke UAC or switch accounts. Sessions expire within 20 minutes, show the actual process-token identity, and keep bounded output in memory without storing a transcript. Terminal input never uses software jobs or other generic job APIs.
-
 ## Storage explorer
 
 The device detail Storage tab scans fixed volumes for directory sizes and displays a proportional folder chart with a path-and-size list. Each listed directory can be rescanned to show its bounded subfolders and files. Scans are read-only, skip reparse points, and are bounded by a 30-second deadline and depth 10. Full-volume scans report up to 1,500 directories; folder scans report up to 1,500 files and directories. Inaccessible or omitted content is reported as partial/truncated.

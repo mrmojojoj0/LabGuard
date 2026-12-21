@@ -43,7 +43,6 @@ from labguard_client.features.software.inventory import (
 from labguard_client.features.software.management import (PackageManagerUnavailable, SoftwareJobOffer,
                                                  UnsupportedExecutionContext, execute_package_job,
                                                  running_in_service_session)
-from labguard_client.features.session0_tab_probe import run_session0_tab_probe
 from labguard_client.features.software.gui_automation import (
     CLICK_ACTION_DELAY, INITIAL_LAUNCH_DELAY, INTERACTION_ACTION_DELAY,
     PROCESS_MONITOR_INTERVAL,
@@ -482,8 +481,7 @@ class AgentClient:
                                  storage_requests: asyncio.Queue | None = None,
                                  terminal_requests: asyncio.Queue | None = None,
                                  screen_stream_requests: asyncio.Queue | None = None,
-                                 remote_desktop_requests: asyncio.Queue | None = None,
-                                 session0_tab_probe_requests: asyncio.Queue | None = None):
+                                 remote_desktop_requests: asyncio.Queue | None = None):
         while True:
             message = json.loads(await ws.recv())
             if message.get("type") == "server.software_job.offer":
@@ -799,25 +797,6 @@ class AgentClient:
                         logging.getLogger("labguard_client").warning(
                             "Remote desktop command queue is full")
                 continue
-            if message.get("type") == "server.session0_tab_probe":
-                payload = message.get("payload")
-                if (message.get("protocol") != "labguard.agent"
-                        or message.get("schema_version") != 1
-                        or message.get("device_id") != self.identity.device_id
-                        or session0_tab_probe_requests is None
-                        or not isinstance(payload, dict)
-                        or set(payload) != {"operation", "request_id"}
-                        or payload.get("operation") != "tab"):
-                    logging.getLogger("labguard_client").warning(
-                        "Rejected Session 0 Tab probe command envelope")
-                    continue
-                try:
-                    UUID(payload["request_id"])
-                    session0_tab_probe_requests.put_nowait(payload)
-                except (AttributeError, TypeError, ValueError, asyncio.QueueFull):
-                    logging.getLogger("labguard_client").warning(
-                        "Rejected or dropped Session 0 Tab probe request")
-                continue
             if message.get("type") == "server.exam.browser_scan":
                 if (message.get("protocol") != "labguard.agent"
                         or message.get("schema_version") != 1
@@ -928,7 +907,6 @@ class AgentClient:
         screenshot_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=8)
         screen_stream_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=4)
         remote_desktop_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=4)
-        session0_tab_probe_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=1)
         exam_browser_scans: asyncio.Queue[dict] = asyncio.Queue(maxsize=1)
 
         async def send_terminal_event(payload: dict) -> dict:
@@ -1867,58 +1845,6 @@ class AgentClient:
                     active_task.cancel()
                     await asyncio.gather(active_task, return_exceptions=True)
 
-        async def session0_tab_probe_loop():
-            while not stop.is_set():
-                command = await session0_tab_probe_requests.get()
-                request_id = str(UUID(command["request_id"]))
-                try:
-                    result = await asyncio.to_thread(run_session0_tab_probe)
-                except asyncio.CancelledError:
-                    raise
-                except Exception as exc:
-                    logger.warning("Session 0 Tab probe failed (%s)", type(exc).__name__)
-                    result = {
-                        "session_id": -1,
-                        "status": "FAILED",
-                        "send_input_count": 0,
-                        "error_code": "probe_error",
-                    }
-                try:
-                    ack = await self._send_session_event(
-                        ws,
-                        "client.session0_tab_probe.result",
-                        {"request_id": request_id, **result},
-                        pending,
-                        send_lock,
-                        timeout=15,
-                    )
-                except asyncio.CancelledError:
-                    raise
-                except Exception as exc:
-                    logger.warning(
-                        "Could not report Session 0 Tab probe result request_id=%s session_id=%s (%s)",
-                        request_id,
-                        result.get("session_id", -1),
-                        type(exc).__name__,
-                    )
-                    continue
-                logger.info(
-                    "Sent Session 0 Tab probe result event request_id=%s session_id=%s "
-                    "status=%s send_input_count=%s accepted=%s",
-                    request_id,
-                    result.get("session_id", -1),
-                    result.get("status", "FAILED"),
-                    result.get("send_input_count", 0),
-                    bool(ack.get("accepted")),
-                )
-                if not ack.get("accepted"):
-                    logger.warning(
-                        "Session 0 Tab probe result event rejected request_id=%s session_id=%s (%s)",
-                        request_id,
-                        result.get("session_id", -1),
-                        ack.get("reason", "unknown"),
-                    )
-
         async def exam_browser_scan_loop():
             while not stop.is_set():
                 payload = await exam_browser_scans.get()
@@ -1977,7 +1903,7 @@ class AgentClient:
                 if await self._wait_or_stop(stop, 5):
                     break
 
-        tasks = [asyncio.create_task(self._read_session_acks(ws, pending, inventory_requests, job_offers, rdp_requests, process_requests, screenshot_requests, exam_browser_scans, network_interface_requests, shutdown_requests, restart_requests, file_deliveries, gui_actions, software_job_cancellations, storage_requests, terminal_requests, screen_stream_requests, remote_desktop_requests, session0_tab_probe_requests)),
+        tasks = [asyncio.create_task(self._read_session_acks(ws, pending, inventory_requests, job_offers, rdp_requests, process_requests, screenshot_requests, exam_browser_scans, network_interface_requests, shutdown_requests, restart_requests, file_deliveries, gui_actions, software_job_cancellations, storage_requests, terminal_requests, screen_stream_requests, remote_desktop_requests)),
                  asyncio.create_task(heartbeat_loop()), asyncio.create_task(telemetry_loop()),
                  asyncio.create_task(software_inventory_loop()),
                  asyncio.create_task(software_job_loop()), asyncio.create_task(software_job_cancel_loop()),
@@ -1990,7 +1916,6 @@ class AgentClient:
         tasks.append(asyncio.create_task(screenshot_request_loop()))
         tasks.append(asyncio.create_task(screen_stream_loop()))
         tasks.append(asyncio.create_task(remote_desktop_loop()))
-        tasks.append(asyncio.create_task(session0_tab_probe_loop()))
         tasks.append(asyncio.create_task(exam_browser_scan_loop()))
         tasks.append(asyncio.create_task(storage_request_loop()))
         tasks.append(asyncio.create_task(terminal_command_loop()))

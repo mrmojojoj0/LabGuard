@@ -80,7 +80,6 @@ from labguard_server.features.terminal.sessions import (
     mark_device_sessions_disconnected,
     record_agent_event as record_terminal_agent_event,
 )
-from labguard_server.features.session0_tab_probe.schemas import Session0TabProbeResult
 
 router = APIRouter(prefix="/api/v1")
 gui_interaction_logger = logging.getLogger("labguard_server.gui_interactions")
@@ -553,20 +552,6 @@ async def send_remote_desktop_command(application, device_id: UUID, payload: dic
         return False
 
 
-async def send_session0_tab_probe(application, device_id: UUID, request_id: UUID) -> bool:
-    websocket = application.state.active_devices.get(device_id)
-    if websocket is None:
-        return False
-    try:
-        await _send(websocket, device_id, "server.session0_tab_probe", {
-            "operation": "tab",
-            "request_id": str(request_id),
-        })
-        return True
-    except (RuntimeError, WebSocketDisconnect):
-        return False
-
-
 async def send_terminal_command(application, device_id: UUID, payload: dict) -> bool:
     websocket = application.state.active_devices.get(device_id)
     if websocket is None:
@@ -722,8 +707,7 @@ async def agent_session(websocket: WebSocket):
                                   "client.remote_desktop.cursor",
                                   "client.remote_desktop.clipboard",
                                   "client.remote_desktop.input.result",
-                                  "client.remote_desktop.start.failed",
-                                  "client.session0_tab_probe.result"}:
+                                  "client.remote_desktop.start.failed"}:
                 logging.getLogger("labguard_server.api.websocket").warning(
                     "Rejected unsupported device event type=%s device_id=%s",
                     event.type, device_id,
@@ -1091,60 +1075,6 @@ async def agent_session(websocket: WebSocket):
                 session.input_results.extend(results)
                 while len(session.input_results) > 256:
                     session.input_results.popleft()
-                await _send(websocket, device_id, "server.ack", {
-                    "event_id": str(event.event_id),
-                    "accepted": True,
-                })
-                continue
-            if event.type == "client.session0_tab_probe.result":
-                try:
-                    result = Session0TabProbeResult.model_validate(event.payload)
-                except ValidationError:
-                    try:
-                        await asyncio.to_thread(
-                            _consume_invalid_telemetry,
-                            websocket.app.state.session_factory,
-                            device_id,
-                            event.sequence,
-                        )
-                    except HTTPException:
-                        await websocket.close(
-                            code=4401,
-                            reason="device_not_authorized_or_replayed",
-                        )
-                        return
-                    await _send(websocket, device_id, "server.ack", {
-                        "event_id": str(event.event_id),
-                        "accepted": False,
-                        "reason": "invalid_session0_tab_probe_result",
-                    })
-                    continue
-                try:
-                    await asyncio.to_thread(
-                        _record,
-                        device_id,
-                        event.sequence,
-                        event.type,
-                        websocket,
-                    )
-                except HTTPException:
-                    await websocket.close(
-                        code=4401,
-                        reason="device_not_authorized_or_replayed",
-                    )
-                    return
-                pending_probe = websocket.app.state.session0_tab_probe_requests.get(
-                    str(result.request_id))
-                if (pending_probe is None
-                        or pending_probe["device_id"] != device_id
-                        or pending_probe["future"].done()):
-                    await _send(websocket, device_id, "server.ack", {
-                        "event_id": str(event.event_id),
-                        "accepted": False,
-                        "reason": "unknown_session0_tab_probe",
-                    })
-                    continue
-                pending_probe["future"].set_result(result.model_dump(mode="json"))
                 await _send(websocket, device_id, "server.ack", {
                     "event_id": str(event.event_id),
                     "accepted": True,

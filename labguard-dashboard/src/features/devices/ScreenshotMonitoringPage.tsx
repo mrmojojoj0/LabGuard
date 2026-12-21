@@ -113,7 +113,7 @@ export function DeviceScreenshotPanel({ deviceId, view = "live" }: { deviceId: s
   const { admin } = useAuth();
   const queryClient = useQueryClient();
   const allowed = admin?.role === "LAB_ADMIN" || admin?.role === "SUPER_ADMIN";
-  const [transport, setTransport] = useState<"mjpeg" | "webrtc">("mjpeg");
+  const [transport, setTransport] = useState<"mjpeg" | "webrtc">("webrtc");
   const [activeTransport, setActiveTransport] = useState<"mjpeg" | "webrtc">("mjpeg");
   const [streamId, setStreamId] = useState<string | null>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
@@ -276,9 +276,9 @@ export function DeviceScreenshotPanel({ deviceId, view = "live" }: { deviceId: s
         <div className="mt-3 flex flex-wrap items-end gap-5">
           <label className="grid gap-1.5 text-[12px] font-semibold text-[var(--color-foreground)]">
             Connection type
-            <select className="min-h-10 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[13px] font-normal shadow-sm motion-safe:transition-colors hover:border-[var(--color-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]" value={transport} disabled={startStream.isPending} onChange={(event) => setTransport(event.target.value === "webrtc" ? "webrtc" : "mjpeg")}>
-              <option value="mjpeg">Recommended</option>
-              <option value="webrtc">Lower data use</option>
+            <select className="min-h-10 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[13px] font-normal shadow-sm motion-safe:transition-colors hover:border-[var(--color-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]" value={transport} disabled={startStream.isPending} onChange={(event) => setTransport(event.target.value === "mjpeg" ? "mjpeg" : "webrtc")}>
+              <option value="webrtc">WebRTC (recommended)</option>
+              <option value="mjpeg">MJPEG (server relay)</option>
             </select>
           </label>
           <label className="grid gap-1.5 text-[12px] font-semibold text-[var(--color-foreground)]">

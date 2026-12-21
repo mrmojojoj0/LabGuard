@@ -24,14 +24,6 @@ export type RemoteDesktopIceServer = {
   credential?: string;
 };
 
-export type Session0TabProbeResult = {
-  request_id: string;
-  session_id: number;
-  status: "SUCCEEDED" | "FAILED";
-  send_input_count: number;
-  error_code: string | null;
-};
-
 export const devicesApi = {
   list: () => api<Device[]>("/devices"),
   rename: (id: string, assigned_name: string) =>
@@ -77,11 +69,6 @@ export const devicesApi = {
   ),
   requestScreenshot: (deviceId: string) =>
     api<ScreenshotCapture>(`/devices/${deviceId}/screenshots`, { method: "POST", body: "{}" }),
-  session0TabProbe: (deviceId: string) =>
-    api<Session0TabProbeResult>(
-      `/devices/${deviceId}/diagnostics/session0-tab-probe`,
-      { method: "POST", body: "{}" },
-    ),
   screenshotImage: (captureId: string) =>
     apiBlob(`/screenshots/${captureId}/image`),
   deleteScreenshot: (captureId: string) =>
