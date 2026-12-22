@@ -440,6 +440,9 @@ async def view_remote_desktop_mjpeg(
             session.media.frames.get(),
             timeout=REMOTE_DESKTOP_FIRST_FRAME_TIMEOUT_SECONDS,
         )
+    except asyncio.CancelledError:
+        session.mjpeg_viewer_connected = False
+        raise
     except asyncio.TimeoutError as exc:
         await stop_remote_desktop(
             request.app,
@@ -474,12 +477,7 @@ async def view_remote_desktop_mjpeg(
                 except asyncio.TimeoutError:
                     break
         finally:
-            await stop_remote_desktop(
-                request.app,
-                device_id,
-                session_id,
-                "mjpeg_viewer_disconnected",
-            )
+            session.mjpeg_viewer_connected = False
 
     return StreamingResponse(
         body(),
@@ -739,7 +737,7 @@ async def negotiate_remote_desktop_viewer(
             "message": "The interactive Remote Desktop session is no longer active.",
         })
     try:
-        peer_connection, answer = await accept_remote_desktop_viewer_offer(
+        _peer_connection, answer = await accept_remote_desktop_viewer_offer(
             session,
             offer.sdp,
             offer.type,
@@ -767,19 +765,6 @@ async def negotiate_remote_desktop_viewer(
             "code": "remote_desktop_offer_invalid",
             "message": "The browser Remote Desktop offer could not be negotiated.",
         }) from exc
-
-    @peer_connection.on("connectionstatechange")
-    async def on_connection_state_change():
-        if peer_connection.connectionState == "failed":
-            try:
-                await stop_remote_desktop(
-                    request.app,
-                    device_id,
-                    session_id,
-                    "viewer_connection_failed",
-                )
-            except Exception:
-                logger.exception("Could not stop a failed Remote Desktop session")
 
     return answer
 

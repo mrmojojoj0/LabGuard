@@ -61,6 +61,7 @@ class RemoteDesktopSession:
     ice_servers: list[dict] = field(default_factory=list)
     device_input_channel: object | None = None
     viewer_input_channel: object | None = None
+    viewer_peer_connection: object | None = None
     viewer_negotiating: bool = False
     mjpeg_viewer_connected: bool = False
     closed: bool = False
@@ -306,6 +307,9 @@ def _send_ack(session: RemoteDesktopSession, event_id: str, accepted: bool,
 def mark_remote_desktop_connections_closed(session: RemoteDesktopSession) -> None:
     session.closed = True
     session.clipboard_enabled = False
+    session.viewer_peer_connection = None
+    session.viewer_negotiating = False
+    session.mjpeg_viewer_connected = False
     if not session.device_offer_ready.is_set():
         session.device_offer_error = "remote_desktop_session_closed"
         session.device_offer_ready.set()
@@ -464,6 +468,7 @@ async def accept_remote_desktop_viewer_offer(
         session.viewer_negotiating = False
         raise
     session.media.peer_connections.add(peer_connection)
+    session.viewer_peer_connection = peer_connection
     try:
         @peer_connection.on("datachannel")
         def on_data_channel(channel):
@@ -512,9 +517,24 @@ async def accept_remote_desktop_viewer_offer(
                 device.send(json.dumps(event, separators=(",", ":")))
 
             @channel.on("close")
-            def on_viewer_channel_close():
+            async def on_viewer_channel_close():
                 if session.viewer_input_channel is channel:
                     session.viewer_input_channel = None
+                if session.viewer_peer_connection is peer_connection:
+                    session.viewer_peer_connection = None
+                    session.media.peer_connections.discard(peer_connection)
+                    await peer_connection.close()
+
+        @peer_connection.on("connectionstatechange")
+        async def on_viewer_connection_state_change():
+            if peer_connection.connectionState not in {"failed", "closed"}:
+                return
+            if session.viewer_peer_connection is peer_connection:
+                session.viewer_peer_connection = None
+                session.viewer_input_channel = None
+            session.media.peer_connections.discard(peer_connection)
+            if peer_connection.connectionState == "failed":
+                await peer_connection.close()
 
         await peer_connection.setRemoteDescription(
             RTCSessionDescription(sdp=sdp, type=description_type),
@@ -551,6 +571,9 @@ async def accept_remote_desktop_viewer_offer(
         }
     except BaseException:
         session.viewer_negotiating = False
+        if session.viewer_peer_connection is peer_connection:
+            session.viewer_peer_connection = None
+            session.viewer_input_channel = None
         session.media.peer_connections.discard(peer_connection)
         await peer_connection.close()
         raise

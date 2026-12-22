@@ -1378,7 +1378,7 @@ class AgentClient:
                 except Exception as capture_error:
                     failure_code = str(capture_error)
                     logging.getLogger("labguard_client.remote_desktop").warning(
-                        "Remote Desktop elevated startup failed (%s)",
+                        "Remote Desktop startup failed (%s)",
                         failure_code,
                     )
                     reportable_failure_codes = {

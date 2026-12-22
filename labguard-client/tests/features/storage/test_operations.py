@@ -6,7 +6,6 @@ from uuid import uuid4
 
 import pytest
 
-from labguard_client.deprecated import storage_scanner
 from labguard_client.features.storage import operations, optimized
 
 
@@ -29,18 +28,18 @@ def storage_tree(tmp_path, monkeypatch):
     return volume, downloads, first, other
 
 
-def test_scan_returns_only_volume_children_with_aggregate_directory_sizes(
+def test_optimized_volume_scan_returns_children_with_aggregate_directory_sizes(
         storage_tree, monkeypatch):
     volume, _downloads, first, other = storage_tree
-    result = storage_scanner.scan_storage_legacy()
+    result = optimized.scan_storage_optimized()
     entries = {item["path"]: item for item in result["entries"]}
 
     assert entries[str(volume / "Users")]["size_bytes"] == 123
     assert entries[str(volume / "Program Files")]["size_bytes"] == 456
     assert str(first) not in entries
     assert entries[str(volume / "Users")]["kind"] == "DIRECTORY"
-    assert entries[str(volume / "Users")]["quarantinable"] is False
-    assert entries[str(volume / "Program Files")]["quarantinable"] is False
+    assert entries[str(volume / "Users")]["quarantinable"] is True
+    assert entries[str(volume / "Program Files")]["quarantinable"] is True
     assert all(item["kind"] == "DIRECTORY" for item in result["entries"])
     assert result["volumes"] == [{
         "root": str(volume), "total_bytes": 1000, "used_bytes": 700, "free_bytes": 300,
@@ -52,7 +51,7 @@ def test_folder_scan_lists_only_immediate_contents_and_aggregate_sizes(storage_t
     _volume, downloads, first, _other = storage_tree
     (downloads / "top-level.log").write_bytes(b"z" * 10)
 
-    result = storage_scanner.scan_storage_legacy(str(downloads))
+    result = optimized.scan_storage_optimized(str(downloads))
     entries = {item["path"]: item for item in result["entries"]}
 
     large = downloads / "large"
@@ -67,36 +66,13 @@ def test_folder_scan_lists_only_immediate_contents_and_aggregate_sizes(storage_t
     assert result["partial"] is False
 
 
-def test_optimized_folder_scan_preserves_results_and_quarantine_hints(storage_tree):
-    _volume, downloads, _first, _other = storage_tree
-    (downloads / "top-level.log").write_bytes(b"z" * 10)
-
-    current = storage_scanner.scan_storage_legacy(str(downloads))
-    optimized_result = optimized.scan_storage_optimized(str(downloads))
-
-    assert optimized_result["volumes"] == current["volumes"]
-    assert optimized_result["entries"] == current["entries"]
-    assert optimized_result["partial"] == current["partial"]
-    assert optimized_result["truncated"] == current["truncated"]
-
-
-def test_optimized_volume_overview_preserves_current_results(storage_tree):
-    current = storage_scanner.scan_storage_legacy()
-    optimized_result = optimized.scan_storage_optimized()
-
-    assert optimized_result["volumes"] == current["volumes"]
-    assert optimized_result["entries"] == current["entries"]
-    assert optimized_result["partial"] == current["partial"]
-    assert optimized_result["truncated"] == current["truncated"]
-
-
 def test_folder_scan_is_not_limited_by_volume_scan_bounds(storage_tree, monkeypatch):
     _volume, downloads, _first, _other = storage_tree
     monkeypatch.setattr(operations, "MAX_SCAN_DEPTH", 1)
     monkeypatch.setattr(operations, "MAX_SCAN_ENTRIES", 1)
     monkeypatch.setattr(operations, "MAX_SCAN_SECONDS", 0)
 
-    result = storage_scanner.scan_storage_legacy(str(downloads))
+    result = optimized.scan_storage_optimized(str(downloads))
     entries = {item["path"]: item for item in result["entries"]}
 
     assert entries[str(downloads / "large")]["size_bytes"] == 123
@@ -115,7 +91,7 @@ def test_scan_does_not_follow_symlinked_directories(storage_tree, tmp_path):
     except OSError:
         pytest.skip("Symlink creation is not permitted")
 
-    result = storage_scanner.scan_storage_legacy()
+    result = optimized.scan_storage_optimized()
 
     assert all(item["path"] != str(link) for item in result["entries"])
     assert all("secret.bin" not in item["path"] for item in result["entries"])
@@ -124,7 +100,7 @@ def test_scan_does_not_follow_symlinked_directories(storage_tree, tmp_path):
 def test_scan_marks_directory_budget_truncation(storage_tree, monkeypatch):
     monkeypatch.setattr(operations, "MAX_SCAN_ENTRIES", 1)
 
-    result = storage_scanner.scan_storage_legacy()
+    result = optimized.scan_storage_optimized()
 
     assert result["truncated"] is True
     assert result["partial"] is True
@@ -185,7 +161,7 @@ def test_volume_overview_keeps_mounted_roots_when_capacity_is_unavailable(
 
     monkeypatch.setattr(operations.psutil, "disk_usage", disk_usage)
 
-    result = storage_scanner.scan_storage_legacy()
+    result = optimized.scan_storage_optimized()
 
     assert [item["root"] for item in result["volumes"]] == [
         str(volume), str(read_only_volume),

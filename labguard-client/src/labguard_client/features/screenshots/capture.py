@@ -33,6 +33,14 @@ HELPER_STOP_TIMEOUT_SECONDS = 1
 logger = logging.getLogger("labguard_client.remote_desktop")
 
 
+def _is_closed_pipe_error(exc: Exception) -> bool:
+    return (
+        isinstance(exc, BrokenPipeError)
+        or getattr(exc, "winerror", None) in {109, 232, 233}
+        or getattr(exc, "errno", None) == errno.EPIPE
+    )
+
+
 def encode_screen_stream_packet(
     stream_id: UUID,
     frame_number: int,
@@ -155,6 +163,24 @@ class ScreenStreamCapture:
                 )
 
     def _handle_helper_line(self, line: bytes) -> None:
+        if line.startswith(b"LG_DESKTOP:"):
+            try:
+                state = json.loads(
+                    line[len(b"LG_DESKTOP:"):].decode("ascii"),
+                )
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                logger.warning("Remote desktop helper emitted invalid desktop state")
+                return
+            name = state.get("name") if isinstance(state, dict) else None
+            if isinstance(name, str) and name:
+                logger.info("Remote Desktop input desktop changed to %s", name)
+            else:
+                logger.warning("Remote desktop helper emitted invalid desktop state")
+            return
+        if line.startswith(b"LG_DESKTOP_ERROR:"):
+            operation = line[len(b"LG_DESKTOP_ERROR:"):].decode("ascii", "replace")
+            logger.warning("Remote Desktop could not follow the input desktop (%s)", operation)
+            return
         if line.startswith(b"LG_CURSOR:"):
             raw_state = line[len(b"LG_CURSOR:"):].decode("ascii", "ignore")
             try:
@@ -268,11 +294,10 @@ class ScreenStreamCapture:
                 "keyboard.key",
                 "keyboard.text",
             }
-            writer = (
-                self.elevated_input_writer
-                if event["kind"] in elevated_kinds
-                else self.input_writer
-            )
+            writer = self.input_writer
+            if (event["kind"] in elevated_kinds
+                    and self.elevated_input_writer is not None):
+                writer = self.elevated_input_writer
             if self.stopped or writer is None:
                 raise RuntimeError("remote_desktop_input_unavailable")
             try:
@@ -299,9 +324,7 @@ class ScreenStreamCapture:
                     getattr(exc, "winerror", None),
                     getattr(exc, "errno", None),
                 )
-                if (isinstance(exc, BrokenPipeError)
-                        or getattr(exc, "winerror", None) in {109, 232}
-                        or getattr(exc, "errno", None) == errno.EPIPE):
+                if _is_closed_pipe_error(exc):
                     raise RuntimeError("remote_desktop_input_pipe_closed") from exc
                 raise RuntimeError("remote_desktop_input_write_failed") from exc
 
@@ -311,11 +334,18 @@ class ScreenStreamCapture:
             reader = self.reader
             if reader is None:
                 raise RuntimeError("screen_stream_helper_stopped")
-            if self.win32_handles:
-                import win32file
-                _result, chunk = win32file.ReadFile(reader, size - len(content))
-            else:
-                chunk = reader.read(size - len(content))
+            try:
+                if self.win32_handles:
+                    import win32file
+                    _result, chunk = win32file.ReadFile(
+                        reader, size - len(content),
+                    )
+                else:
+                    chunk = reader.read(size - len(content))
+            except Exception as exc:
+                if _is_closed_pipe_error(exc):
+                    raise RuntimeError("screen_stream_helper_stopped") from exc
+                raise
             if not chunk:
                 raise RuntimeError("screen_stream_helper_stopped")
             content.extend(chunk)
@@ -365,10 +395,11 @@ class ScreenStreamCapture:
                         writer.flush()
                         writer.close()
                 except Exception as exc:
-                    logger.warning(
-                        "Could not request graceful remote desktop shutdown (%s)",
-                        type(exc).__name__,
-                    )
+                    if not _is_closed_pipe_error(exc):
+                        logger.warning(
+                            "Could not request graceful remote desktop shutdown (%s)",
+                            type(exc).__name__,
+                        )
         if self.win32_handles:
             import win32event
             import win32process
@@ -480,6 +511,11 @@ def start_screen_stream_capture(width: int, height: int, quality: int,
     except ImportError as exc:
         raise RuntimeError("windows_capture_dependencies_missing") from exc
 
+    from labguard_client.features.software.management import (
+        running_as_local_system,
+    )
+
+    system_desktop_mode = interactive and running_as_local_system()
     python_executable = _python_executable()
     command = [
         python_executable,
@@ -492,6 +528,8 @@ def start_screen_stream_capture(width: int, height: int, quality: int,
     ]
     if interactive:
         command.append("--interactive")
+    if system_desktop_mode:
+        command.append("--follow-input-desktop")
     command.extend(["--max-frame-bytes", str(max_frame_bytes)])
     if _current_process_session_id() != 0:
         try:
@@ -514,7 +552,9 @@ def start_screen_stream_capture(width: int, height: int, quality: int,
             input_writer=process.stdin if interactive else None,
             error_reader=process.stderr if interactive else None,
         )
-        return _attach_elevated_input_bridge(capture, cancel_event) if interactive else capture
+        if interactive and not system_desktop_mode:
+            return _attach_elevated_input_bridge(capture, cancel_event)
+        return capture
 
     get_console_session = ctypes.windll.kernel32.WTSGetActiveConsoleSessionId
     get_console_session.restype = ctypes.c_ulong
@@ -522,18 +562,33 @@ def start_screen_stream_capture(width: int, height: int, quality: int,
     if session_id in (0, 0xFFFFFFFF):
         raise RuntimeError("no_active_session")
 
-    user_token = primary_token = environment = None
+    user_token = system_token = primary_token = environment = None
     process_handle = thread_handle = read_pipe = write_pipe = None
     input_read_pipe = input_write_pipe = error_read_pipe = error_write_pipe = None
     try:
-        user_token = win32ts.WTSQueryUserToken(session_id)
-        primary_token = win32security.DuplicateTokenEx(
-            user_token,
-            win32security.SecurityImpersonation,
-            win32con.MAXIMUM_ALLOWED,
-            win32security.TokenPrimary,
-            None,
-        )
+        if system_desktop_mode:
+            system_token = win32security.OpenProcessToken(
+                win32api.GetCurrentProcess(), win32security.TOKEN_ALL_ACCESS,
+            )
+            primary_token = win32security.DuplicateTokenEx(
+                system_token,
+                win32security.SecurityImpersonation,
+                win32con.MAXIMUM_ALLOWED,
+                win32security.TokenPrimary,
+                None,
+            )
+            win32security.SetTokenInformation(
+                primary_token, win32security.TokenSessionId, session_id,
+            )
+        else:
+            user_token = win32ts.WTSQueryUserToken(session_id)
+            primary_token = win32security.DuplicateTokenEx(
+                user_token,
+                win32security.SecurityImpersonation,
+                win32con.MAXIMUM_ALLOWED,
+                win32security.TokenPrimary,
+                None,
+            )
         environment = win32profile.CreateEnvironmentBlock(primary_token, False)
         attributes = pywintypes.SECURITY_ATTRIBUTES()
         attributes.bInheritHandle = True
@@ -599,6 +654,7 @@ def start_screen_stream_capture(width: int, height: int, quality: int,
         for handle in (
             write_pipe, input_read_pipe, input_write_pipe, error_read_pipe,
             error_write_pipe, thread_handle, primary_token, user_token,
+            system_token,
         ):
             if handle is not None:
                 try:
@@ -612,7 +668,9 @@ def start_screen_stream_capture(width: int, height: int, quality: int,
                 pass
         if process_handle is None and read_pipe is not None:
             read_pipe.Close()
-    return _attach_elevated_input_bridge(capture, cancel_event) if interactive else capture
+    if interactive and not system_desktop_mode:
+        return _attach_elevated_input_bridge(capture, cancel_event)
+    return capture
 
 
 def _attach_elevated_input_bridge(capture, cancel_event):

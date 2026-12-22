@@ -18,6 +18,7 @@ STREAM_FALLBACK_QUALITY_REDUCTION = 10
 
 def _stream_frames(width: int, height: int, quality: int,
                    interactive: bool = False,
+                   follow_input_desktop: bool = False,
                    max_frame_bytes: int = MAX_STREAM_FRAME_BYTES) -> int:
     if ((width, height) not in {(1280, 720), (1920, 1080)}
             or not 20 <= quality <= 80
@@ -34,6 +35,8 @@ def _stream_frames(width: int, height: int, quality: int,
     input_thread = None
     desktop_monitor_thread = None
     stream_quality = quality
+    capture_retry_delay = 0.1
+    last_capture_retry_log = 0.0
     try:
         try:
             from PIL import Image, ImageGrab
@@ -41,38 +44,69 @@ def _stream_frames(width: int, height: int, quality: int,
             return 10
 
         if interactive:
+            from labguard_client.features.remote_desktop.desktop import (
+                InputDesktopSwitcher,
+            )
+
             input_thread = threading.Thread(
                 target=_read_remote_input,
-                args=(stop_event, pressed_keys, pressed_buttons, clipboard_enabled),
+                args=(stop_event, pressed_keys, pressed_buttons, clipboard_enabled,
+                      follow_input_desktop),
                 name="LabGuardRemoteDesktopInput",
                 daemon=True,
             )
             input_thread.start()
             desktop_monitor_thread = threading.Thread(
                 target=_monitor_desktop_state,
-                args=(stop_event, clipboard_enabled),
+                args=(stop_event, clipboard_enabled, follow_input_desktop),
                 name="LabGuardRemoteDesktopState",
                 daemon=True,
             )
             desktop_monitor_thread.start()
+            capture_desktop = (
+                InputDesktopSwitcher() if follow_input_desktop else None
+            )
+        else:
+            capture_desktop = None
 
         interval = 1 / STREAM_FPS
         next_frame_at = time.perf_counter()
         while not stop_event.is_set():
-            image = ImageGrab.grab(all_screens=True)
-            image.thumbnail((width, height), Image.Resampling.LANCZOS)
-            while True:
-                output = io.BytesIO()
-                image.convert("RGB").save(output, "JPEG", quality=stream_quality)
-                content = output.getvalue()
-                if len(content) <= max_frame_bytes:
-                    break
-                if stream_quality <= 10:
-                    return 14
-                stream_quality = max(
-                    10,
-                    stream_quality - STREAM_FALLBACK_QUALITY_REDUCTION,
-                )
+            try:
+                if capture_desktop is not None:
+                    capture_desktop.follow_input_desktop()
+                image = ImageGrab.grab(all_screens=True)
+                image.thumbnail((width, height), Image.Resampling.LANCZOS)
+                while True:
+                    output = io.BytesIO()
+                    image.convert("RGB").save(
+                        output, "JPEG", quality=stream_quality,
+                    )
+                    content = output.getvalue()
+                    if len(content) <= max_frame_bytes:
+                        break
+                    if stream_quality <= 10:
+                        return 14
+                    stream_quality = max(
+                        10,
+                        stream_quality - STREAM_FALLBACK_QUALITY_REDUCTION,
+                    )
+            except Exception as exc:
+                if not interactive:
+                    raise
+                now = time.monotonic()
+                if now - last_capture_retry_log >= 5:
+                    print(
+                        f"screen_capture_retry:{type(exc).__name__}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                    last_capture_retry_log = now
+                stop_event.wait(capture_retry_delay)
+                capture_retry_delay = min(capture_retry_delay * 2, 2.0)
+                next_frame_at = time.perf_counter()
+                continue
+            capture_retry_delay = 0.1
             if len(content) > MAX_STREAM_FRAME_BYTES:
                 return 14
             sys.stdout.buffer.write(struct.pack(">I", len(content)))
@@ -84,8 +118,19 @@ def _stream_frames(width: int, height: int, quality: int,
                 time.sleep(delay)
             else:
                 next_frame_at = time.perf_counter()
-    except BrokenPipeError:
-        return 0
+    except OSError as exc:
+        if (
+            isinstance(exc, BrokenPipeError)
+            or getattr(exc, "winerror", None) in {109, 232, 233}
+        ):
+            return 0
+        if interactive:
+            print(
+                f"screen_capture_error:{type(exc).__name__}",
+                file=sys.stderr,
+                flush=True,
+            )
+        return 11
     except Exception as exc:
         if interactive:
             print(
@@ -117,11 +162,19 @@ def _stream_frames(width: int, height: int, quality: int,
 def _read_remote_input(stop_event: threading.Event,
                        pressed_keys: set[str],
                        pressed_buttons: set[str],
-                       clipboard_enabled: threading.Event) -> None:
+                       clipboard_enabled: threading.Event,
+                       follow_input_desktop: bool = False) -> None:
     from labguard_client.features.remote_desktop.input import (
         apply_remote_input,
         validate_remote_input,
     )
+    switcher = None
+    if follow_input_desktop:
+        from labguard_client.features.remote_desktop.desktop import (
+            InputDesktopSwitcher,
+        )
+
+        switcher = InputDesktopSwitcher()
 
     while not stop_event.is_set():
         line = sys.stdin.buffer.readline(48 * 1024 + 1)
@@ -151,6 +204,8 @@ def _read_remote_input(stop_event: threading.Event,
             else:
                 clipboard_enabled.clear()
         try:
+            if switcher is not None:
+                switcher.follow_input_desktop()
             if event["kind"] == "clipboard.write" and not clipboard_enabled.is_set():
                 raise ValueError("clipboard_sharing_disabled")
             apply_remote_input(event)
@@ -173,7 +228,8 @@ def _read_remote_input(stop_event: threading.Event,
 
 
 def _monitor_desktop_state(stop_event: threading.Event,
-                           clipboard_enabled: threading.Event) -> None:
+                           clipboard_enabled: threading.Event,
+                           follow_input_desktop: bool = False) -> None:
     from labguard_client.features.remote_desktop.input import (
         MAX_CLIPBOARD_BYTES,
         get_windows_cursor_state,
@@ -187,7 +243,16 @@ def _monitor_desktop_state(stop_event: threading.Event,
     last_clipboard_error = None
     last_clipboard_error_at = 0.0
     was_clipboard_enabled = False
+    switcher = None
+    if follow_input_desktop:
+        from labguard_client.features.remote_desktop.desktop import (
+            InputDesktopSwitcher,
+        )
+
+        switcher = InputDesktopSwitcher()
     while not stop_event.wait(0.1):
+        if switcher is not None:
+            switcher.follow_input_desktop()
         try:
             cursor_state = get_windows_cursor_state()
             if cursor_state != previous_cursor:
@@ -277,23 +342,31 @@ def main() -> int:
             width, height, quality = map(int, sys.argv[2:5])
             max_frame_bytes = MAX_STREAM_FRAME_BYTES
             interactive = False
+            follow_input_desktop = False
             options = iter(sys.argv[5:])
             for option in options:
                 if option == "--interactive":
                     if interactive:
                         return 2
                     interactive = True
+                elif option == "--follow-input-desktop":
+                    if follow_input_desktop:
+                        return 2
+                    follow_input_desktop = True
                 elif option == "--max-frame-bytes":
                     max_frame_bytes = int(next(options))
                 else:
                     return 2
         except (ValueError, StopIteration):
             return 2
+        if follow_input_desktop and not interactive:
+            return 2
         return _stream_frames(
             width,
             height,
             quality,
             interactive=interactive,
+            follow_input_desktop=follow_input_desktop,
             max_frame_bytes=max_frame_bytes,
         )
     if len(sys.argv) != 2:

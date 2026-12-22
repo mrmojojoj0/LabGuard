@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { flushSync } from "react-dom";
+import { ApiError } from "../../lib/api";
 import { Button, Panel, PanelTitle } from "../../components/ui";
 import { useAuth } from "../auth/AuthProvider";
 import { devicesApi, type RemoteDesktopIceServer } from "./api";
@@ -59,6 +60,11 @@ type MobileKeyPress = {
   code: string;
   repeatTimer: ReturnType<typeof setTimeout> | null;
   repeatInterval: ReturnType<typeof setInterval> | null;
+};
+
+type KeyboardLockApi = {
+  lock?: (keyCodes?: string[]) => Promise<void>;
+  unlock?: () => void;
 };
 
 const REMOTE_CURSOR_STYLES = new Set([
@@ -144,6 +150,10 @@ const MOBILE_MODIFIER_CODES = new Set([
   "MetaRight",
 ]);
 
+function getKeyboardLockApi(): KeyboardLockApi | undefined {
+  return (navigator as Navigator & { keyboard?: KeyboardLockApi }).keyboard;
+}
+
 function createInputEventId(): string {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
 
@@ -167,6 +177,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
   const [videoTransport, setVideoTransport] = useState<"webrtc" | "mjpeg">(
     "webrtc",
   );
+  const [mjpegReconnectAttempt, setMjpegReconnectAttempt] = useState(0);
   const [clipboardEnabled, setClipboardEnabled] = useState(false);
   const [clipboardUpdating, setClipboardUpdating] = useState(false);
   const [clipboardPayload, setClipboardPayload] = useState<string | null>(null);
@@ -189,6 +200,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
   const sessionIdRef = useRef<string | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const imageRef = useRef<HTMLImageElement | null>(null);
+  const mjpegReconnectTimerRef = useRef<number | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const toolsContainerRef = useRef<HTMLDivElement | null>(null);
   const toolsDragRef = useRef<ToolsDrag | null>(null);
@@ -302,6 +314,9 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
   useEffect(() => {
     const updateFullscreen = () => {
       setIsFullscreen(document.fullscreenElement === stageRef.current);
+      if (document.fullscreenElement !== stageRef.current) {
+        getKeyboardLockApi()?.unlock?.();
+      }
     };
     document.addEventListener("fullscreenchange", updateFullscreen);
     return () =>
@@ -346,14 +361,6 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
         disposed = true;
       };
     }
-    const peer = new RTCPeerConnection({
-      iceServers: session.ice_servers ?? [],
-    });
-    const videoTransceiver = peer.addTransceiver("video", { direction: "recvonly" });
-    const inputChannel = peer.createDataChannel("labguard-input", {
-      ordered: true,
-    });
-    inputChannelRef.current = inputChannel;
     const h264 =
       RTCRtpSender.getCapabilities("video")?.codecs.filter(
         (codec) => codec.mimeType.toLowerCase() === "video/h264",
@@ -364,121 +371,203 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
         sessionId,
         "Remote Desktop requires H.264 WebRTC video.",
       );
-      return () => peer.close();
+      return;
     }
-    videoTransceiver.setCodecPreferences(h264);
-    peer.ontrack = (event) => {
-      if (videoRef.current) {
-        videoRef.current.srcObject =
-          event.streams[0] ?? new MediaStream([event.track]);
+    let peer: RTCPeerConnection | null = null;
+    let inputChannel: RTCDataChannel | null = null;
+    let reconnectTimer: number | null = null;
+    let disconnectTimer: number | null = null;
+    let reconnectAttempts = 0;
+    let connectInProgress = false;
+
+    const clearDisconnectTimer = () => {
+      if (disconnectTimer !== null) {
+        window.clearTimeout(disconnectTimer);
+        disconnectTimer = null;
       }
     };
-    peer.onconnectionstatechange = () => {
-      if (peer.connectionState === "failed" && !disposed) {
-        void stopSession(
-          sessionId,
-          "The Remote Desktop WebRTC connection failed.",
-        );
+    const disposePeer = () => {
+      const previousPeer = peer;
+      peer = null;
+      if (inputChannel && inputChannelRef.current === inputChannel) {
+        inputChannelRef.current = null;
       }
+      inputChannel = null;
+      if (videoRef.current) videoRef.current.srcObject = null;
+      previousPeer?.close();
     };
-    inputChannel.onopen = () => {
-      if (disposed) return;
-      setPhase("active");
-      void enableClipboardSharing();
+
+    let connect: () => Promise<void>;
+    const scheduleReconnect = (reason: string) => {
+      if (disposed || reconnectTimer !== null) return;
+      clearDisconnectTimer();
+      disposePeer();
+      setPhase("connecting");
+      setError(`${reason} Reconnecting…`);
+      const delay = Math.min(1000 * 2 ** Math.min(reconnectAttempts, 4), 15000);
+      reconnectAttempts += 1;
+      const retry = () => {
+        if (disposed) return;
+        if (connectInProgress) {
+          reconnectTimer = window.setTimeout(retry, 500);
+          return;
+        }
+        reconnectTimer = null;
+        void connect();
+      };
+      reconnectTimer = window.setTimeout(retry, delay);
     };
-    inputChannel.onclose = () => {
-      if (!disposed && sessionIdRef.current === sessionId) {
-        void stopSession(sessionId, "The Remote Desktop input channel closed.");
-      }
-    };
-    inputChannel.onmessage = (event) => {
+
+    connect = async () => {
+      if (disposed || connectInProgress) return;
+      connectInProgress = true;
+      setPhase("connecting");
+      const nextPeer = new RTCPeerConnection({
+        iceServers: session.ice_servers ?? [],
+      });
+      peer = nextPeer;
+      const videoTransceiver = nextPeer.addTransceiver("video", {
+        direction: "recvonly",
+      });
+      const nextInputChannel = nextPeer.createDataChannel("labguard-input", {
+        ordered: true,
+      });
+      inputChannel = nextInputChannel;
+      inputChannelRef.current = nextInputChannel;
+      videoTransceiver.setCodecPreferences(h264);
+      nextPeer.ontrack = (event) => {
+        if (peer === nextPeer && videoRef.current) {
+          videoRef.current.srcObject =
+            event.streams[0] ?? new MediaStream([event.track]);
+        }
+      };
+      nextPeer.onconnectionstatechange = () => {
+        if (disposed || peer !== nextPeer) return;
+        if (nextPeer.connectionState === "connected") {
+          clearDisconnectTimer();
+        } else if (nextPeer.connectionState === "disconnected") {
+          if (disconnectTimer === null) {
+            disconnectTimer = window.setTimeout(() => {
+              disconnectTimer = null;
+              if (peer === nextPeer && nextPeer.connectionState === "disconnected") {
+                scheduleReconnect("The Remote Desktop connection was interrupted.");
+              }
+            }, 5000);
+          }
+        } else if (nextPeer.connectionState === "failed") {
+          scheduleReconnect("The Remote Desktop connection failed.");
+        }
+      };
+      nextInputChannel.onopen = () => {
+        if (disposed || peer !== nextPeer) return;
+        clearDisconnectTimer();
+        reconnectAttempts = 0;
+        setError(null);
+        setPhase("active");
+        void enableClipboardSharing();
+      };
+      nextInputChannel.onclose = () => {
+        if (!disposed && peer === nextPeer) {
+          scheduleReconnect("The Remote Desktop input channel disconnected.");
+        }
+      };
+      nextInputChannel.onmessage = (event) => {
+        if (disposed || peer !== nextPeer) return;
+        try {
+          const message = JSON.parse(String(event.data)) as {
+            kind?: string;
+            accepted?: boolean;
+            code?: string;
+            cursor?: string;
+            image_base64?: string;
+            hotspot_x?: number;
+            hotspot_y?: number;
+            text_base64?: string;
+          };
+          if (
+            message.kind === "cursor" &&
+            message.cursor &&
+            REMOTE_CURSOR_STYLES.has(message.cursor)
+          ) {
+            const hotspotX = message.hotspot_x;
+            const hotspotY = message.hotspot_y;
+            const imageIsValid =
+              typeof message.image_base64 === "string" &&
+              message.image_base64.length <= 32768 &&
+              /^[A-Za-z0-9+/]+={0,2}$/.test(message.image_base64) &&
+              typeof hotspotX === "number" &&
+              Number.isInteger(hotspotX) &&
+              typeof hotspotY === "number" &&
+              Number.isInteger(hotspotY) &&
+              hotspotX >= 0 &&
+              hotspotX < 256 &&
+              hotspotY >= 0 &&
+              hotspotY < 256;
+            setRemoteCursor(
+              imageIsValid
+                ? `url("data:image/png;base64,${message.image_base64}") ${hotspotX} ${hotspotY}, ${message.cursor}`
+                : message.cursor,
+            );
+            return;
+          }
+          if (
+            message.kind === "clipboard.changed" &&
+            clipboardEnabledRef.current &&
+            typeof message.text_base64 === "string"
+          ) {
+            setClipboardPayload(message.text_base64);
+            setClipboardStatus(
+              "Remote PC clipboard updated. Use Copy latest remote clipboard to copy it here.",
+            );
+            return;
+          }
+          if (message.kind === "ack" && message.accepted === false) {
+            setInputError("Some input could not be sent. Please try again.");
+          }
+        } catch {
+          setInputError("The connection had a problem. Please try again.");
+        }
+      };
+
       try {
-        const message = JSON.parse(String(event.data)) as {
-          kind?: string;
-          accepted?: boolean;
-          code?: string;
-          cursor?: string;
-          image_base64?: string;
-          hotspot_x?: number;
-          hotspot_y?: number;
-          text_base64?: string;
-        };
-        if (
-          message.kind === "cursor" &&
-          message.cursor &&
-          REMOTE_CURSOR_STYLES.has(message.cursor)
-        ) {
-          const hotspotX = message.hotspot_x;
-          const hotspotY = message.hotspot_y;
-          const imageIsValid =
-            typeof message.image_base64 === "string" &&
-            message.image_base64.length <= 32768 &&
-            /^[A-Za-z0-9+/]+={0,2}$/.test(message.image_base64) &&
-            typeof hotspotX === "number" &&
-            Number.isInteger(hotspotX) &&
-            typeof hotspotY === "number" &&
-            Number.isInteger(hotspotY) &&
-            hotspotX >= 0 &&
-            hotspotX < 256 &&
-            hotspotY >= 0 &&
-            hotspotY < 256;
-          setRemoteCursor(
-            imageIsValid
-              ? `url("data:image/png;base64,${message.image_base64}") ${hotspotX} ${hotspotY}, ${message.cursor}`
-              : message.cursor,
+        const offer = await nextPeer.createOffer();
+        await nextPeer.setLocalDescription(offer);
+        await waitForIceGathering(nextPeer);
+        const local = nextPeer.localDescription;
+        if (!local?.sdp)
+          throw new Error("The browser did not create a WebRTC offer.");
+        const answer = await devicesApi.negotiateRemoteDesktop(
+          deviceId,
+          sessionId,
+          { type: "offer", sdp: local.sdp },
+        );
+        if (disposed || peer !== nextPeer) return;
+        await nextPeer.setRemoteDescription(answer);
+      } catch (connectError: unknown) {
+        if (!disposed && peer === nextPeer) {
+          if (
+            connectError instanceof ApiError &&
+            (connectError.status === 404 || connectError.status === 410)
+          ) {
+            void stopSession(sessionId, connectError.message);
+            return;
+          }
+          scheduleReconnect(
+            connectError instanceof Error
+              ? connectError.message
+              : "Could not establish the interactive Remote Desktop connection.",
           );
-          return;
         }
-        if (
-          message.kind === "clipboard.changed" &&
-          clipboardEnabledRef.current &&
-          typeof message.text_base64 === "string"
-        ) {
-          setClipboardPayload(message.text_base64);
-          setClipboardStatus(
-            "Remote PC clipboard updated. Use Copy latest remote clipboard to copy it here.",
-          );
-          return;
-        }
-        if (message.kind === "ack" && message.accepted === false) {
-          setInputError("Some input could not be sent. Please try again.");
-        }
-      } catch {
-        setInputError("The connection had a problem. Please try again.");
+      } finally {
+        connectInProgress = false;
       }
     };
-    const connect = async () => {
-      const offer = await peer.createOffer();
-      await peer.setLocalDescription(offer);
-      await waitForIceGathering(peer);
-      const local = peer.localDescription;
-      if (!local?.sdp)
-        throw new Error("The browser did not create a WebRTC offer.");
-      const answer = await devicesApi.negotiateRemoteDesktop(
-        deviceId,
-        sessionId,
-        {
-          type: "offer",
-          sdp: local.sdp,
-        },
-      );
-      if (!disposed) await peer.setRemoteDescription(answer);
-    };
-    void connect().catch((connectError: unknown) => {
-      if (disposed) return;
-      void stopSession(
-        sessionId,
-        connectError instanceof Error
-          ? connectError.message
-          : "Could not establish the interactive Remote Desktop connection.",
-      );
-    });
+    void connect();
     return () => {
       disposed = true;
-      if (inputChannelRef.current === inputChannel)
-        inputChannelRef.current = null;
-      peer.close();
-      if (videoRef.current) videoRef.current.srcObject = null;
+      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      clearDisconnectTimer();
+      disposePeer();
     };
   }, [deviceId, enableClipboardSharing, session, stopSession]);
 
@@ -524,8 +613,14 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
         if (state.input_results.some((result) => result.accepted === false)) {
           setInputError("Some input could not be sent. Please try again.");
         }
-      } catch {
-        // The MJPEG image stream reports session failures; polling is best effort.
+      } catch (stateError) {
+        if (
+          !disposed &&
+          stateError instanceof ApiError &&
+          (stateError.status === 404 || stateError.status === 410)
+        ) {
+          void stopSession(sessionId, stateError.message);
+        }
       }
     };
     void refreshState();
@@ -533,8 +628,12 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
     return () => {
       disposed = true;
       window.clearInterval(timer);
+      if (mjpegReconnectTimerRef.current !== null) {
+        window.clearTimeout(mjpegReconnectTimerRef.current);
+        mjpegReconnectTimerRef.current = null;
+      }
     };
-  }, [deviceId, session]);
+  }, [deviceId, session, stopSession]);
 
   const start = async () => {
     if (
@@ -560,6 +659,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
     setClipboardPayload(null);
     setClipboardStatus(null);
     setRemoteCursor("default");
+    setMjpegReconnectAttempt(0);
     setPhase("starting");
     try {
       const result = await devicesApi.startRemoteDesktop(deviceId, {
@@ -1020,8 +1120,9 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
   };
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.repeat || !event.code) return;
+    if (!event.code) return;
     event.preventDefault();
+    if (event.repeat) return;
     pressedKeysRef.current.add(event.code);
     sendInput({ kind: "keyboard.key", code: event.code, pressed: true });
   };
@@ -1033,7 +1134,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
     sendInput({ kind: "keyboard.key", code: event.code, pressed: false });
   };
 
-  const releasePressedInput = () => {
+  const releasePressedInput = useCallback(() => {
     for (const press of mobileKeyPressesRef.current.values()) {
       if (press.repeatTimer) clearTimeout(press.repeatTimer);
       if (press.repeatInterval) clearInterval(press.repeatInterval);
@@ -1056,7 +1157,12 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
     touchScrollActiveRef.current = false;
     touchScrollCenterRef.current = null;
     twoFingerTapRef.current = null;
-  };
+  }, [sendInput]);
+
+  useEffect(() => {
+    window.addEventListener("blur", releasePressedInput);
+    return () => window.removeEventListener("blur", releasePressedInput);
+  }, [releasePressedInput]);
 
   const onToolsPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
     event.stopPropagation();
@@ -1145,13 +1251,30 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
     const stage = stageRef.current;
     if (!stage) return;
     try {
-      if (document.fullscreenElement === stage) await document.exitFullscreen();
-      else await stage.requestFullscreen();
+      if (document.fullscreenElement === stage) {
+        getKeyboardLockApi()?.unlock?.();
+        await document.exitFullscreen();
+      } else {
+        await stage.requestFullscreen();
+        stage.querySelector<HTMLElement>('[role="application"]')?.focus({
+          preventScroll: true,
+        });
+        const keyboard = getKeyboardLockApi();
+        if (keyboard?.lock) {
+          await keyboard.lock(["MetaLeft", "MetaRight", "KeyR"]);
+          setError(null);
+        } else {
+          setError(
+            "This browser cannot capture Windows shortcuts. Use the on-screen Win key for combinations such as Win+R.",
+          );
+        }
+      }
     } catch (fullscreenError) {
       setError(
-        fullscreenError instanceof Error
+        fullscreenError instanceof Error &&
+        document.fullscreenElement !== stage
           ? fullscreenError.message
-          : "Fullscreen mode is unavailable.",
+          : "Fullscreen is active, but this browser could not capture Windows shortcuts. Use the on-screen Win key if Win+R opens your local desktop.",
       );
     }
   };
@@ -1211,7 +1334,10 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
               <Square size={13} />{" "}
               {phase === "stopping" ? "Ending session…" : "End session"}
             </Button>
-            <Button onClick={() => void toggleFullscreen()}>
+            <Button
+              onClick={() => void toggleFullscreen()}
+              title="Capture Windows shortcuts such as Win+R in supported browsers"
+            >
               <Maximize size={14} />{" "}
               {isFullscreen ? "Exit full screen" : "Full screen"}
             </Button>
@@ -1352,23 +1478,34 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
               <img
                 ref={imageRef}
                 className="h-full w-full select-none object-contain"
-                src={devicesApi.remoteDesktopVideoUrl(
-                  deviceId,
-                  session.session_id,
-                )}
+                src={`${devicesApi.remoteDesktopVideoUrl(deviceId, session.session_id)}?reconnect=${mjpegReconnectAttempt}`}
                 alt="Remote desktop video"
                 draggable={false}
                 onLoad={() => {
                   if (sessionIdRef.current !== session.session_id) return;
+                  setError(null);
                   setPhase("active");
                   void enableClipboardSharing();
                 }}
-                onError={() =>
-                  void stopSession(
-                    session.session_id,
-                    "The Remote Desktop MJPEG stream stopped.",
+                onError={() => {
+                  if (
+                    sessionIdRef.current !== session.session_id ||
+                    mjpegReconnectTimerRef.current !== null
                   )
-                }
+                    return;
+                  setPhase("connecting");
+                  setError("The Remote Desktop stream was interrupted. Reconnecting…");
+                  const delay = Math.min(
+                    1000 * 2 ** Math.min(mjpegReconnectAttempt, 4),
+                    15000,
+                  );
+                  mjpegReconnectTimerRef.current = window.setTimeout(() => {
+                    mjpegReconnectTimerRef.current = null;
+                    if (sessionIdRef.current === session.session_id) {
+                      setMjpegReconnectAttempt((attempt) => attempt + 1);
+                    }
+                  }, delay);
+                }}
               />
             ) : (
               <video
