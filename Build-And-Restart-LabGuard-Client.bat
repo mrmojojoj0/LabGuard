@@ -54,11 +54,17 @@ if not exist "%PYTHON%" (
 pushd "%CLIENT_ROOT%" || goto fail
 
 echo.
-echo === Installing client requirements ===
-"%PYTHON%" -m pip install --upgrade pip
-if errorlevel 1 goto fail_popd
-"%PYTHON%" -m pip install --upgrade ".[windows]"
-if errorlevel 1 goto fail_popd
+choice /C YN /N /T 5 /D Y /M "Install or update client libraries? [Y/n] "
+if errorlevel 2 (
+    echo Skipping client library installation.
+) else (
+    echo.
+    echo === Installing client requirements ===
+    "%PYTHON%" -m pip install --upgrade pip
+    if errorlevel 1 goto fail_popd
+    "%PYTHON%" -m pip install --upgrade ".[windows]"
+    if errorlevel 1 goto fail_popd
+)
 
 if exist "%SERVICE_CONFIG%" (
     echo.

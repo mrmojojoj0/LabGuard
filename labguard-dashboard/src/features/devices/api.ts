@@ -6,6 +6,8 @@ import type {
   DeviceStatus,
   DeviceShutdownResponse,
   DeviceRestartResponse,
+  DeviceLockResponse,
+  DeviceUnlockResponse,
   DeviceTelemetry,
   StorageOperationResponse,
   PeripheralActivity,
@@ -34,6 +36,12 @@ export const devicesApi = {
     method: "POST", body: JSON.stringify({}),
   }),
   restart: (id: string) => api<DeviceRestartResponse>(`/devices/${id}/restart`, {
+    method: "POST", body: JSON.stringify({}),
+  }),
+  lock: (id: string) => api<DeviceLockResponse>(`/devices/${id}/lock`, {
+    method: "POST", body: JSON.stringify({}),
+  }),
+  unlock: (id: string) => api<DeviceUnlockResponse>(`/devices/${id}/unlock`, {
     method: "POST", body: JSON.stringify({}),
   }),
   statuses: async (devices: Device[]) =>

@@ -29,7 +29,9 @@ from labguard_server.core.schemas import (DeviceApproval, DeviceChallengeRequest
                                      StorageDownloadCreateIn,
                                      StoragePurgeCreateIn, StorageQuarantineCreateIn,
                                      StorageRestoreIn)
-from labguard_server.core.schemas import DeviceShutdownOut, DeviceRestartOut
+from labguard_server.core.schemas import (
+    DeviceShutdownOut, DeviceRestartOut, DeviceLockOut, DeviceUnlockOut,
+)
 from labguard_server.core.schemas import FileUploadOut, FileDeliveryCreate, FileDeliveryOut
 from labguard_server.core.schemas import FileDeliveryResultIn
 from labguard_server.core.schemas import ExamCreate
@@ -71,7 +73,8 @@ from labguard_server.features.processes.management import (create_process_reques
 from labguard_server.api.websocket import send_process_request
 from labguard_server.api.websocket import send_screenshot_request
 from labguard_server.api.websocket import (send_live_network_interfaces_request,
-    send_device_shutdown_request, send_device_restart_request, send_storage_request)
+    send_device_shutdown_request, send_device_restart_request, send_device_lock_request,
+    send_device_unlock_request, send_storage_request)
 from labguard_server.features.storage.downloads import (
     MAX_STORAGE_FOLDER_BYTES,
     MAX_STORAGE_DOWNLOAD_BYTES,
@@ -1053,6 +1056,92 @@ async def request_device_restart(device_id: UUID, request: Request,
         return result
     finally:
         request.app.state.device_restart_requests.pop(str(request_id), None)
+
+
+@router.post("/devices/{device_id}/lock", response_model=DeviceLockOut)
+async def request_device_lock(device_id: UUID, request: Request,
+                              admin=Depends(require_role("LAB_ADMIN", csrf=True)),
+                              db: Session = Depends(get_db)):
+    device = db.get(Device, device_id)
+    if device is None:
+        raise HTTPException(status_code=404, detail="Device not found")
+    if device_id not in request.app.state.active_devices:
+        raise HTTPException(status_code=409, detail={"code": "device_offline", "message": "The device must be online to request lock"})
+
+    request_id = uuid4()
+    future = asyncio.get_running_loop().create_future()
+    request.app.state.device_lock_requests[str(request_id)] = {
+        "device_id": str(device_id), "future": future,
+    }
+    audit(db, admin.id, "device.lock.requested", "device", str(device_id), {
+        "request_id": str(request_id),
+    })
+    db.commit()
+    try:
+        if not await send_device_lock_request(request.app, device_id, request_id):
+            audit(db, admin.id, "device.lock.dispatch_failed", "device", str(device_id), {
+                "request_id": str(request_id),
+            })
+            db.commit()
+            raise HTTPException(status_code=409, detail={"code": "device_offline", "message": "The device disconnected before the lock request was sent"})
+        try:
+            result = await asyncio.wait_for(future, timeout=12)
+        except asyncio.TimeoutError as exc:
+            audit(db, admin.id, "device.lock.ack_timeout", "device", str(device_id), {
+                "request_id": str(request_id),
+            })
+            db.commit()
+            raise HTTPException(status_code=504, detail={"code": "lock_ack_timeout", "message": "The device did not confirm whether it was locked"}) from exc
+        audit(db, admin.id,
+              "device.lock.accepted" if result["status"] == "ACCEPTED" else "device.lock.failed",
+              "device", str(device_id), {"request_id": str(request_id), "error_code": result["error_code"]})
+        db.commit()
+        return result
+    finally:
+        request.app.state.device_lock_requests.pop(str(request_id), None)
+
+
+@router.post("/devices/{device_id}/unlock", response_model=DeviceUnlockOut)
+async def request_device_unlock(device_id: UUID, request: Request,
+                                admin=Depends(require_role("LAB_ADMIN", csrf=True)),
+                                db: Session = Depends(get_db)):
+    device = db.get(Device, device_id)
+    if device is None:
+        raise HTTPException(status_code=404, detail="Device not found")
+    if device_id not in request.app.state.active_devices:
+        raise HTTPException(status_code=409, detail={"code": "device_offline", "message": "The device must be online to request unlock"})
+
+    request_id = uuid4()
+    future = asyncio.get_running_loop().create_future()
+    request.app.state.device_unlock_requests[str(request_id)] = {
+        "device_id": str(device_id), "future": future,
+    }
+    audit(db, admin.id, "device.unlock.requested", "device", str(device_id), {
+        "request_id": str(request_id),
+    })
+    db.commit()
+    try:
+        if not await send_device_unlock_request(request.app, device_id, request_id):
+            audit(db, admin.id, "device.unlock.dispatch_failed", "device", str(device_id), {
+                "request_id": str(request_id),
+            })
+            db.commit()
+            raise HTTPException(status_code=409, detail={"code": "device_offline", "message": "The device disconnected before the unlock request was sent"})
+        try:
+            result = await asyncio.wait_for(future, timeout=12)
+        except asyncio.TimeoutError as exc:
+            audit(db, admin.id, "device.unlock.ack_timeout", "device", str(device_id), {
+                "request_id": str(request_id),
+            })
+            db.commit()
+            raise HTTPException(status_code=504, detail={"code": "unlock_ack_timeout", "message": "The device did not confirm whether it was unlocked"}) from exc
+        audit(db, admin.id,
+              "device.unlock.accepted" if result["status"] == "ACCEPTED" else "device.unlock.failed",
+              "device", str(device_id), {"request_id": str(request_id), "error_code": result["error_code"]})
+        db.commit()
+        return result
+    finally:
+        request.app.state.device_unlock_requests.pop(str(request_id), None)
 
 
 @router.post("/devices/{device_id}/rdp/requests", response_model=RdpAccessRequestOut, status_code=202)

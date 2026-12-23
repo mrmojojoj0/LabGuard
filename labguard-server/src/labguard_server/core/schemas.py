@@ -770,6 +770,50 @@ class DeviceRestartOut(BaseModel):
     error_code: Literal["restart_unavailable", "restart_failed"] | None = None
 
 
+class DeviceLockResultIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_id: UUID
+    status: Literal["ACCEPTED", "FAILED"]
+    error_code: Literal["lock_unavailable", "lock_failed"] | None = None
+
+    @model_validator(mode="after")
+    def status_matches_error(self):
+        if (self.status == "ACCEPTED") != (self.error_code is None):
+            raise ValueError("Lock status and error code do not match")
+        return self
+
+
+class DeviceLockOut(BaseModel):
+    request_id: UUID
+    device_id: UUID
+    status: Literal["ACCEPTED", "FAILED"]
+    error_code: Literal["lock_unavailable", "lock_failed"] | None = None
+
+
+class DeviceUnlockResultIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_id: UUID
+    status: Literal["ACCEPTED", "FAILED"]
+    error_code: Literal[
+        "unlock_unavailable", "unlock_failed", "unlock_requires_user_authentication",
+    ] | None = None
+
+    @model_validator(mode="after")
+    def status_matches_error(self):
+        if (self.status == "ACCEPTED") != (self.error_code is None):
+            raise ValueError("Unlock status and error code do not match")
+        return self
+
+
+class DeviceUnlockOut(BaseModel):
+    request_id: UUID
+    device_id: UUID
+    status: Literal["ACCEPTED", "FAILED"]
+    error_code: Literal[
+        "unlock_unavailable", "unlock_failed", "unlock_requires_user_authentication",
+    ] | None = None
+
+
 class FileUploadOut(BaseModel):
     id: UUID | None
     original_filename: str

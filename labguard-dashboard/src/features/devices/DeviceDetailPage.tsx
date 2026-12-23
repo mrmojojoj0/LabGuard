@@ -18,6 +18,7 @@ import {
   RotateCcw,
   ShieldCheck,
   Trash2,
+  Unlock,
   Usb,
 } from "lucide-react";
 import {
@@ -232,6 +233,34 @@ export function DeviceDetailPage() {
     onError: (error: Error) =>
       toast(`Restart was not scheduled. ${error.message}`, "error"),
   });
+  const lockDevice = useMutation({
+    mutationFn: () => devicesApi.lock(id),
+    onSuccess: (result) => {
+      if (result.status === "ACCEPTED") {
+        setPowerOptionsOpen(false);
+        toast("Windows workstation locked. The user must sign in to unlock it.");
+      } else {
+        toast("Windows workstation could not be locked.", "error");
+      }
+    },
+    onError: (error: Error) =>
+      toast(`Windows workstation could not be locked. ${error.message}`, "error"),
+  });
+  const unlockDevice = useMutation({
+    mutationFn: () => devicesApi.unlock(id),
+    onSuccess: (result) => {
+      if (result.status === "ACCEPTED") {
+        setPowerOptionsOpen(false);
+        toast("Windows workstation unlocked.");
+      } else if (result.error_code === "unlock_requires_user_authentication") {
+        toast("Windows requires the user's credentials to unlock this workstation.", "error");
+      } else {
+        toast("Windows workstation could not be unlocked.", "error");
+      }
+    },
+    onError: (error: Error) =>
+      toast(`Windows workstation could not be unlocked. ${error.message}`, "error"),
+  });
 
   useEffect(() => {
     const onDeleted = (event: Event) => {
@@ -252,7 +281,9 @@ export function DeviceDetailPage() {
       if (
         powerOptionsOpen &&
         !shutdownDevice.isPending &&
-        !restartDevice.isPending
+        !restartDevice.isPending &&
+        !lockDevice.isPending &&
+        !unlockDevice.isPending
       )
         setPowerOptionsOpen(false);
     };
@@ -264,6 +295,8 @@ export function DeviceDetailPage() {
     deleteDevice.isPending,
     shutdownDevice.isPending,
     restartDevice.isPending,
+    lockDevice.isPending,
+    unlockDevice.isPending,
   ]);
 
   const copyDeviceId = async () => {
@@ -834,7 +867,9 @@ export function DeviceDetailPage() {
             if (
               event.target === event.currentTarget &&
               !shutdownDevice.isPending &&
-              !restartDevice.isPending
+              !restartDevice.isPending &&
+              !lockDevice.isPending &&
+              !unlockDevice.isPending
             )
               setPowerOptionsOpen(false);
           }}
@@ -859,23 +894,66 @@ export function DeviceDetailPage() {
               Choose an action for{" "}
               <strong className="text-[var(--color-foreground)]">
                 {device.assigned_name || device.hostname}
-              </strong>. It will be scheduled with a 60 second delay.
+              </strong>. Shutdown and restart use a 60 second delay. Lock takes effect immediately.
             </p>
-            {(shutdownDevice.isError || restartDevice.isError) && (
+            {(shutdownDevice.isError || restartDevice.isError || lockDevice.isError || unlockDevice.isError) && (
               <div
                 className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-[11px] text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300"
                 role="alert"
               >
                 {shutdownDevice.isError
                   ? `Shutdown was not scheduled. ${shutdownDevice.error.message}`
-                  : `Restart was not scheduled. ${restartDevice?.error?.message}`}
+                  : restartDevice.isError
+                    ? `Restart was not scheduled. ${restartDevice.error.message}`
+                    : lockDevice.isError
+                      ? `Windows workstation could not be locked. ${lockDevice.error.message}`
+                      : `Windows workstation could not be unlocked. ${unlockDevice.error.message}`}
               </div>
             )}
             <div className="grid gap-2">
               <button
                 type="button"
                 className="flex min-h-14 items-center gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-left outline-none motion-safe:transition hover:bg-[var(--color-surface-subtle)] focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] disabled:cursor-not-allowed disabled:opacity-55"
-                disabled={shutdownDevice.isPending || restartDevice.isPending}
+                disabled={shutdownDevice.isPending || restartDevice.isPending || lockDevice.isPending || unlockDevice.isPending}
+                onClick={() => lockDevice.mutate()}
+              >
+                <Lock size={17} className="text-[var(--color-muted)]" aria-hidden="true" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[12px] font-medium text-[var(--color-foreground)]">
+                    Lock Windows
+                  </span>
+                  <span className="block text-[11px] text-[var(--color-muted)]">
+                    Lock the active desktop immediately. Windows sign-in is required to unlock it.
+                  </span>
+                </span>
+                {lockDevice.isPending ? (
+                  <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+                ) : (
+                  <ChevronRight size={15} className="text-[var(--color-muted)]" aria-hidden="true" />
+                )}
+              </button>
+              <button
+                type="button"
+                className="flex min-h-14 items-center gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-left outline-none motion-safe:transition hover:bg-[var(--color-surface-subtle)] focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] disabled:cursor-not-allowed disabled:opacity-55"
+                disabled={shutdownDevice.isPending || restartDevice.isPending || lockDevice.isPending || unlockDevice.isPending}
+                onClick={() => unlockDevice.mutate()}
+              >
+                <Unlock size={17} className="text-[var(--color-muted)]" aria-hidden="true" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[12px] font-medium text-[var(--color-foreground)]">
+                    Unlock
+                  </span>
+                </span>
+                {unlockDevice.isPending ? (
+                  <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+                ) : (
+                  <ChevronRight size={15} className="text-[var(--color-muted)]" aria-hidden="true" />
+                )}
+              </button>
+              <button
+                type="button"
+                className="flex min-h-14 items-center gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-left outline-none motion-safe:transition hover:bg-[var(--color-surface-subtle)] focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] disabled:cursor-not-allowed disabled:opacity-55"
+                disabled={shutdownDevice.isPending || restartDevice.isPending || lockDevice.isPending || unlockDevice.isPending}
                 onClick={() => shutdownDevice.mutate()}
               >
                 <Power size={17} className="text-[var(--color-muted)]" aria-hidden="true" />
@@ -896,7 +974,7 @@ export function DeviceDetailPage() {
               <button
                 type="button"
                 className="flex min-h-14 items-center gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-left outline-none motion-safe:transition hover:bg-[var(--color-surface-subtle)] focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] disabled:cursor-not-allowed disabled:opacity-55"
-                disabled={shutdownDevice.isPending || restartDevice.isPending}
+                disabled={shutdownDevice.isPending || restartDevice.isPending || lockDevice.isPending || unlockDevice.isPending}
                 onClick={() => restartDevice.mutate()}
               >
                 <RotateCcw size={17} className="text-[var(--color-muted)]" aria-hidden="true" />
@@ -918,7 +996,7 @@ export function DeviceDetailPage() {
             <div className="mt-4 flex justify-end">
               <Button
                 autoFocus
-                disabled={shutdownDevice.isPending || restartDevice.isPending}
+                disabled={shutdownDevice.isPending || restartDevice.isPending || lockDevice.isPending || unlockDevice.isPending}
                 onClick={() => setPowerOptionsOpen(false)}
               >
                 Cancel

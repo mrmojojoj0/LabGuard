@@ -189,6 +189,18 @@ export interface DeviceRestartResponse {
   scheduled_for: string | null;
   error_code: "restart_unavailable" | "restart_failed" | null;
 }
+export interface DeviceLockResponse {
+  request_id: string;
+  device_id: string;
+  status: "ACCEPTED" | "FAILED";
+  error_code: "lock_unavailable" | "lock_failed" | null;
+}
+export interface DeviceUnlockResponse {
+  request_id: string;
+  device_id: string;
+  status: "ACCEPTED" | "FAILED";
+  error_code: "unlock_unavailable" | "unlock_failed" | "unlock_requires_user_authentication" | null;
+}
 export interface FileUploadRecord {
   id: string;
   original_filename: string;

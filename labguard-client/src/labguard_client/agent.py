@@ -481,7 +481,9 @@ class AgentClient:
                                  storage_requests: asyncio.Queue | None = None,
                                  terminal_requests: asyncio.Queue | None = None,
                                  screen_stream_requests: asyncio.Queue | None = None,
-                                 remote_desktop_requests: asyncio.Queue | None = None):
+                                 remote_desktop_requests: asyncio.Queue | None = None,
+                                 lock_requests: asyncio.Queue | None = None,
+                                 unlock_requests: asyncio.Queue | None = None):
         while True:
             message = json.loads(await ws.recv())
             if message.get("type") == "server.software_job.offer":
@@ -605,6 +607,30 @@ class AgentClient:
                     restart_requests.put_nowait(message.get("payload"))
                 except asyncio.QueueFull:
                     logging.getLogger("labguard_client").warning("Device restart request queue is full")
+                continue
+            if message.get("type") == "server.device.lock.request":
+                if (message.get("protocol") != "labguard.agent"
+                        or message.get("schema_version") != 1
+                        or message.get("device_id") != self.identity.device_id
+                        or lock_requests is None):
+                    logging.getLogger("labguard_client").warning("Rejected device lock request envelope")
+                    continue
+                try:
+                    lock_requests.put_nowait(message.get("payload"))
+                except asyncio.QueueFull:
+                    logging.getLogger("labguard_client").warning("Device lock request queue is full")
+                continue
+            if message.get("type") == "server.device.unlock.request":
+                if (message.get("protocol") != "labguard.agent"
+                        or message.get("schema_version") != 1
+                        or message.get("device_id") != self.identity.device_id
+                        or unlock_requests is None):
+                    logging.getLogger("labguard_client").warning("Rejected device unlock request envelope")
+                    continue
+                try:
+                    unlock_requests.put_nowait(message.get("payload"))
+                except asyncio.QueueFull:
+                    logging.getLogger("labguard_client").warning("Device unlock request queue is full")
                 continue
             if message.get("type") == "server.file.delivery.offer":
                 if (message.get("protocol") != "labguard.agent"
@@ -899,6 +925,8 @@ class AgentClient:
         terminal_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=64)
         shutdown_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=1)
         restart_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=1)
+        lock_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=1)
+        unlock_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=1)
         file_deliveries: asyncio.Queue[dict] = asyncio.Queue(maxsize=4)
         gui_actions: asyncio.Queue[dict] = asyncio.Queue(maxsize=16)
         software_job_cancellations: asyncio.Queue[dict] = asyncio.Queue(maxsize=32)
@@ -1129,6 +1157,66 @@ class AgentClient:
         async def restart_request_loop():
             await power_request_loop(restart_requests, "/r", "client.device.restart.result",
                                      "restart_unavailable", "restart_failed")
+
+        async def lock_request_loop():
+            while not stop.is_set():
+                payload = await lock_requests.get()
+                if not isinstance(payload, dict) or set(payload) != {"request_id"}:
+                    logger.warning("Rejected malformed device lock request")
+                    continue
+                try:
+                    request_id = str(UUID(payload["request_id"]))
+                except (TypeError, ValueError, AttributeError):
+                    logger.warning("Rejected invalid device lock request")
+                    continue
+                try:
+                    if platform.system() != "Windows":
+                        status, error_code = "FAILED", "lock_unavailable"
+                    else:
+                        try:
+                            from labguard_client.features.power import lock_workstation
+                            locked = await asyncio.to_thread(lock_workstation)
+                            status, error_code = (("ACCEPTED", None) if locked
+                                                  else ("FAILED", "lock_failed"))
+                        except Exception:
+                            logger.exception("Windows workstation lock failed")
+                            status, error_code = "FAILED", "lock_failed"
+                    ack = await self._send_session_event(ws, "client.device.lock.result", {
+                        "request_id": request_id, "status": status, "error_code": error_code,
+                    }, pending, send_lock)
+                    if not ack.get("accepted"):
+                        logger.warning("Device lock result was rejected by server (%s)",
+                                       ack.get("reason", "unknown"))
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    logger.exception("Device lock request failed (%s)", type(exc).__name__)
+
+        async def unlock_request_loop():
+            while not stop.is_set():
+                payload = await unlock_requests.get()
+                if not isinstance(payload, dict) or set(payload) != {"request_id"}:
+                    logger.warning("Rejected malformed device unlock request")
+                    continue
+                try:
+                    request_id = str(UUID(payload["request_id"]))
+                except (TypeError, ValueError, AttributeError):
+                    logger.warning("Rejected invalid device unlock request")
+                    continue
+                try:
+                    from labguard_client.features.power import unlock_workstation
+                    error_code = await asyncio.to_thread(unlock_workstation)
+                    status = "ACCEPTED" if error_code is None else "FAILED"
+                    ack = await self._send_session_event(ws, "client.device.unlock.result", {
+                        "request_id": request_id, "status": status, "error_code": error_code,
+                    }, pending, send_lock)
+                    if not ack.get("accepted"):
+                        logger.warning("Device unlock result was rejected by server (%s)",
+                                       ack.get("reason", "unknown"))
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    logger.exception("Device unlock request failed (%s)", type(exc).__name__)
 
         async def file_delivery_loop():
             while not stop.is_set():
@@ -1903,13 +1991,15 @@ class AgentClient:
                 if await self._wait_or_stop(stop, 5):
                     break
 
-        tasks = [asyncio.create_task(self._read_session_acks(ws, pending, inventory_requests, job_offers, rdp_requests, process_requests, screenshot_requests, exam_browser_scans, network_interface_requests, shutdown_requests, restart_requests, file_deliveries, gui_actions, software_job_cancellations, storage_requests, terminal_requests, screen_stream_requests, remote_desktop_requests)),
+        tasks = [asyncio.create_task(self._read_session_acks(ws, pending, inventory_requests, job_offers, rdp_requests, process_requests, screenshot_requests, exam_browser_scans, network_interface_requests, shutdown_requests, restart_requests, file_deliveries, gui_actions, software_job_cancellations, storage_requests, terminal_requests, screen_stream_requests, remote_desktop_requests, lock_requests, unlock_requests)),
                  asyncio.create_task(heartbeat_loop()), asyncio.create_task(telemetry_loop()),
                  asyncio.create_task(software_inventory_loop()),
                  asyncio.create_task(software_job_loop()), asyncio.create_task(software_job_cancel_loop()),
                  asyncio.create_task(rdp_access_loop()),
                  asyncio.create_task(process_request_loop()), asyncio.create_task(network_interface_request_loop()),
                  asyncio.create_task(shutdown_request_loop()), asyncio.create_task(restart_request_loop()),
+                 asyncio.create_task(lock_request_loop()),
+                 asyncio.create_task(unlock_request_loop()),
                  asyncio.create_task(file_delivery_loop()),
                  asyncio.create_task(stop.wait()),
                  asyncio.create_task(peripheral_snapshot_loop()), asyncio.create_task(wfp_event_loop())]

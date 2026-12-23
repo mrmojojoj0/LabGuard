@@ -13,6 +13,8 @@ from labguard_server.core.models import DeviceProcessRequest, now_utc
 from labguard_server.core.services import audit, claim_device_ticket, record_agent_event
 from labguard_server.core.schemas import (TelemetrySnapshotIn, LiveNetworkInterfacesResultIn,
                                      DeviceShutdownResultIn, DeviceRestartResultIn,
+                                     DeviceLockResultIn,
+                                     DeviceUnlockResultIn,
                                      StorageOperationResultIn, StorageDownloadChunkIn,
                                      StorageDownloadCompleteIn, StorageDownloadFailedIn,
                                      StorageFolderDownloadStartIn, StorageFolderDownloadChunkIn,
@@ -475,6 +477,64 @@ def resolve_device_restart_request(application, device_id: UUID,
     return True
 
 
+async def send_device_lock_request(application, device_id: UUID, request_id: UUID) -> bool:
+    websocket = application.state.active_devices.get(device_id)
+    if websocket is None:
+        return False
+    try:
+        await _send(websocket, device_id, "server.device.lock.request", {
+            "request_id": str(request_id),
+        })
+        return True
+    except (RuntimeError, WebSocketDisconnect):
+        return False
+
+
+def resolve_device_lock_request(application, device_id: UUID,
+                                result: DeviceLockResultIn) -> bool:
+    pending = application.state.device_lock_requests.get(str(result.request_id))
+    if pending is None or pending["device_id"] != str(device_id):
+        return False
+    future = pending["future"]
+    if not future.done():
+        future.set_result({
+            "request_id": str(result.request_id),
+            "device_id": str(device_id),
+            "status": result.status,
+            "error_code": result.error_code,
+        })
+    return True
+
+
+async def send_device_unlock_request(application, device_id: UUID, request_id: UUID) -> bool:
+    websocket = application.state.active_devices.get(device_id)
+    if websocket is None:
+        return False
+    try:
+        await _send(websocket, device_id, "server.device.unlock.request", {
+            "request_id": str(request_id),
+        })
+        return True
+    except (RuntimeError, WebSocketDisconnect):
+        return False
+
+
+def resolve_device_unlock_request(application, device_id: UUID,
+                                  result: DeviceUnlockResultIn) -> bool:
+    pending = application.state.device_unlock_requests.get(str(result.request_id))
+    if pending is None or pending["device_id"] != str(device_id):
+        return False
+    future = pending["future"]
+    if not future.done():
+        future.set_result({
+            "request_id": str(result.request_id),
+            "device_id": str(device_id),
+            "status": result.status,
+            "error_code": result.error_code,
+        })
+    return True
+
+
 def resolve_live_network_interfaces_request(application, device_id: UUID,
                                             result: LiveNetworkInterfacesResultIn) -> bool:
     pending = application.state.live_network_interface_requests.get(str(result.request_id))
@@ -689,6 +749,8 @@ async def agent_session(websocket: WebSocket):
                                   "client.process.result", "client.network.interfaces.result", "client.peripheral.snapshot",
                                   "client.device.shutdown.result",
                                   "client.device.restart.result",
+                                  "client.device.lock.result",
+                                  "client.device.unlock.result",
                                   "client.exam.browser_scan",
                                   "client.gui.observation", "client.gui.action_result",
                                   "client.network.wfp", "client.screenshot.chunk", "client.screenshot.failed",
@@ -1725,6 +1787,68 @@ async def agent_session(websocket: WebSocket):
                 await _send(websocket, device_id, "server.ack", {
                     "event_id": str(event.event_id), "accepted": accepted,
                     "reason": None if accepted else "restart_request_not_found"})
+                continue
+            if event.type == "client.device.lock.result":
+                try:
+                    lock_result = DeviceLockResultIn.model_validate(event.payload)
+                except ValidationError:
+                    try:
+                        await asyncio.to_thread(_consume_invalid_telemetry, websocket.app.state.session_factory,
+                                                device_id, event.sequence)
+                    except HTTPException:
+                        await websocket.close(code=4401, reason="device_not_authorized_or_replayed")
+                        return
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id), "accepted": False,
+                        "reason": "invalid_lock_result"})
+                    continue
+                try:
+                    await asyncio.to_thread(_record, device_id, event.sequence, event.type, websocket)
+                except HTTPException:
+                    await websocket.close(code=4401, reason="device_not_authorized_or_replayed")
+                    return
+                except Exception:
+                    logging.getLogger("labguard_server.api.websocket").exception(
+                        "Failed recording device lock result")
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id), "accepted": False,
+                        "reason": "lock_result_record_error"})
+                    continue
+                accepted = resolve_device_lock_request(websocket.app, device_id, lock_result)
+                await _send(websocket, device_id, "server.ack", {
+                    "event_id": str(event.event_id), "accepted": accepted,
+                    "reason": None if accepted else "lock_request_not_found"})
+                continue
+            if event.type == "client.device.unlock.result":
+                try:
+                    unlock_result = DeviceUnlockResultIn.model_validate(event.payload)
+                except ValidationError:
+                    try:
+                        await asyncio.to_thread(_consume_invalid_telemetry, websocket.app.state.session_factory,
+                                                device_id, event.sequence)
+                    except HTTPException:
+                        await websocket.close(code=4401, reason="device_not_authorized_or_replayed")
+                        return
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id), "accepted": False,
+                        "reason": "invalid_unlock_result"})
+                    continue
+                try:
+                    await asyncio.to_thread(_record, device_id, event.sequence, event.type, websocket)
+                except HTTPException:
+                    await websocket.close(code=4401, reason="device_not_authorized_or_replayed")
+                    return
+                except Exception:
+                    logging.getLogger("labguard_server.api.websocket").exception(
+                        "Failed recording device unlock result")
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id), "accepted": False,
+                        "reason": "unlock_result_record_error"})
+                    continue
+                accepted = resolve_device_unlock_request(websocket.app, device_id, unlock_result)
+                await _send(websocket, device_id, "server.ack", {
+                    "event_id": str(event.event_id), "accepted": accepted,
+                    "reason": None if accepted else "unlock_request_not_found"})
                 continue
             if event.type == "client.exam.browser_scan":
                 try:
