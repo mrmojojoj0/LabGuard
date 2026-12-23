@@ -712,6 +712,8 @@ async def get_remote_desktop_state(
     session.input_results.clear()
     return {
         "cursor": session.cursor_state,
+        "input_desktop_name": session.input_desktop_name,
+        "input_desktop_error": session.input_desktop_error,
         "clipboard_text_base64": clipboard_payload,
         "input_results": input_results,
     }

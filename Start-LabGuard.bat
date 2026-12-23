@@ -18,9 +18,10 @@ echo Starting LabGuard Dashboard...
 call "%~dp0Start-LabGuard-Dashboard.bat"
 if errorlevel 1 goto :launcher_failed
 
-echo Building and restarting LabGuard Client...
-call "%~dp0Build-And-Restart-LabGuard-Client.bat"
-if errorlevel 1 goto :launcher_failed
+
+@REM echo Building and restarting LabGuard Client...
+@REM call "%~dp0Build-And-Restart-LabGuard-Client.bat"
+@REM if errorlevel 1 goto :launcher_failed
 
 
 echo Building and restarting LabGuard Client...

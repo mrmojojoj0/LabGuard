@@ -4,10 +4,11 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
+  // type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import {
+  ChevronDown,
   Copy,
   GripVertical,
   Keyboard,
@@ -17,9 +18,8 @@ import {
   MousePointer2,
   Send,
   Square,
-  X,
+  Minimize,
 } from "lucide-react";
-import { flushSync } from "react-dom";
 import { ApiError } from "../../lib/api";
 import { Button, Panel, PanelTitle } from "../../components/ui";
 import { useAuth } from "../auth/AuthProvider";
@@ -44,15 +44,6 @@ type TwoFingerTap = {
   startedAt: number;
   x: number;
   y: number;
-  moved: boolean;
-};
-
-type ToolsDrag = {
-  pointerId: number;
-  startX: number;
-  startY: number;
-  startLeft: number;
-  startTop: number;
   moved: boolean;
 };
 
@@ -135,7 +126,6 @@ const MOBILE_KEY_ROWS: Array<
     { label: "Alt", code: "AltRight", wide: 1.2 },
     { label: "←", code: "ArrowLeft" },
     { label: "↓", code: "ArrowDown" },
-    { label: "↑", code: "ArrowUp" },
     { label: "→", code: "ArrowRight" },
   ],
 ];
@@ -166,6 +156,26 @@ function createInputEventId(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+function remoteInputErrorMessage(code?: string): string {
+  switch (code) {
+    case "remote_desktop_input_pipe_closed":
+    case "remote_desktop_input_write_failed":
+      return "Windows stopped accepting remote input. Try again; restart remote access if this continues.";
+    case "remote_desktop_input_unavailable":
+    case "device_input_unavailable":
+      return "The Windows input channel is unavailable. Wait for the connection to recover.";
+    case "desktop_access_denied":
+      return "Windows restricted input on this desktop. Complete the Windows prompt on the PC, then try again.";
+    case "clipboard_sharing_disabled":
+      return "Clipboard sharing is turned off for this session.";
+    case "input_rate_limited":
+    case "clipboard_rate_limited":
+      return "Input arrived too quickly. Wait a moment and try again.";
+    default:
+      return "Remote input could not be sent. Check the connection status and try again.";
+  }
+}
+
 export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
   const { admin } = useAuth();
   const [session, setSession] = useState<ActiveSession | null>(null);
@@ -183,16 +193,30 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
   const [clipboardPayload, setClipboardPayload] = useState<string | null>(null);
   const [clipboardStatus, setClipboardStatus] = useState<string | null>(null);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
-  const [toolsOpen, setToolsOpen] = useState(false);
-  const [toolsPosition, setToolsPosition] = useState<{
+  const [keyboardCompact, setKeyboardCompact] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      window.localStorage.getItem("labguard-remote-keyboard-compact") === "1",
+  );
+  const [toolbarPosition, setToolbarPosition] = useState<{
     left: number;
     top: number;
   } | null>(null);
+  const [toolbarOpen, setToolbarOpen] = useState(false);
+  const [keyboardPosition, setKeyboardPosition] = useState<{
+    left: number;
+    top: number;
+    width: number;
+  } | null>(null);
   const [keyboardStatus, setKeyboardStatus] = useState<string | null>(null);
-  const [mobileKeyboardCompact, setMobileKeyboardCompact] = useState(true);
   const [mobileModifiers, setMobileModifiers] = useState<string[]>([]);
   const [heldMobileKeys, setHeldMobileKeys] = useState<string[]>([]);
   const [remoteCursor, setRemoteCursor] = useState("default");
+  const [inputDesktopState, setInputDesktopState] = useState<{
+    name: string;
+    error: string | null;
+  } | null>(null);
+  const [videoPaused, setVideoPaused] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [inputError, setInputError] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -202,9 +226,22 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
   const imageRef = useRef<HTMLImageElement | null>(null);
   const mjpegReconnectTimerRef = useRef<number | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const toolsContainerRef = useRef<HTMLDivElement | null>(null);
-  const toolsDragRef = useRef<ToolsDrag | null>(null);
-  const suppressToolsClickRef = useRef(false);
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const toolbarDragRef = useRef<{
+    pointerId: number;
+    offsetX: number;
+    offsetY: number;
+    startX: number;
+    startY: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressToolbarClickRef = useRef(false);
+  const keyboardRef = useRef<HTMLDivElement | null>(null);
+  const keyboardDragRef = useRef<{
+    pointerId: number;
+    offsetX: number;
+    offsetY: number;
+  } | null>(null);
   const inputChannelRef = useRef<RTCDataChannel | null>(null);
   const pendingServerInputRef = useRef<Record<string, unknown>[]>([]);
   const serverInputTimerRef = useRef<number | null>(null);
@@ -222,53 +259,61 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
   const lastMoveAtRef = useRef(0);
   const mountedRef = useRef(false);
 
-  const flushServerInput = useCallback(async (sessionId: string) => {
-    if (serverInputTimerRef.current !== null) {
-      window.clearTimeout(serverInputTimerRef.current);
-      serverInputTimerRef.current = null;
-    }
-    while (pendingServerInputRef.current.length > 0) {
-      const events = pendingServerInputRef.current.splice(0, 32);
-      serverInputChainRef.current = serverInputChainRef.current
-        .then(async () => {
-          const result = await devicesApi.sendRemoteDesktopInput(
-            deviceId,
-            sessionId,
-            events,
-          );
-          if (result.accepted !== events.length) {
-            throw new Error("Some Remote Desktop input could not be sent.");
-          }
-        })
-        .catch((sendError: unknown) => {
-          setInputError(
-            sendError instanceof Error
-              ? sendError.message
-              : "Some input could not be sent. Please try again.",
-          );
-        });
-      await serverInputChainRef.current;
-    }
-    if (serverInputTimerRef.current !== null) {
-      window.clearTimeout(serverInputTimerRef.current);
-      serverInputTimerRef.current = null;
-    }
-    return serverInputChainRef.current;
-  }, [deviceId]);
+  const flushServerInput = useCallback(
+    async (sessionId: string) => {
+      if (serverInputTimerRef.current !== null) {
+        window.clearTimeout(serverInputTimerRef.current);
+        serverInputTimerRef.current = null;
+      }
+      while (pendingServerInputRef.current.length > 0) {
+        const events = pendingServerInputRef.current.splice(0, 32);
+        serverInputChainRef.current = serverInputChainRef.current
+          .then(async () => {
+            const result = await devicesApi.sendRemoteDesktopInput(
+              deviceId,
+              sessionId,
+              events,
+            );
+            if (result.accepted !== events.length) {
+              throw new Error(
+                `The endpoint accepted ${result.accepted} of ${events.length} input events.`,
+              );
+            }
+            setInputError(null);
+          })
+          .catch((sendError: unknown) => {
+            setInputError(
+              sendError instanceof Error
+                ? sendError.message
+                : "Some input could not be sent. Please try again.",
+            );
+          });
+        await serverInputChainRef.current;
+      }
+      if (serverInputTimerRef.current !== null) {
+        window.clearTimeout(serverInputTimerRef.current);
+        serverInputTimerRef.current = null;
+      }
+      return serverInputChainRef.current;
+    },
+    [deviceId],
+  );
 
   const stopSession = useCallback(
     async (sessionId: string, reason?: string) => {
       if (sessionIdRef.current !== sessionId) return;
+      setToolbarOpen(false);
       await flushServerInput(sessionId);
       sessionIdRef.current = null;
       setSession(null);
       setKeyboardOpen(false);
-      setToolsOpen(false);
       setKeyboardStatus(null);
       clipboardEnabledRef.current = false;
       setClipboardEnabled(false);
       setClipboardUpdating(false);
       setClipboardPayload(null);
+      setInputDesktopState(null);
+      setVideoPaused(false);
       setStopRequestPending(true);
       setPhase("stopped");
       if (reason) setError(reason);
@@ -436,6 +481,19 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
       inputChannelRef.current = nextInputChannel;
       videoTransceiver.setCodecPreferences(h264);
       nextPeer.ontrack = (event) => {
+        const track = event.track;
+        track.onmute = () => {
+          if (!disposed && peer === nextPeer) setVideoPaused(true);
+        };
+        track.onunmute = () => {
+          if (!disposed && peer === nextPeer) setVideoPaused(false);
+        };
+        track.onended = () => {
+          if (!disposed && peer === nextPeer) {
+            scheduleReconnect("The Remote Desktop video stream stopped.");
+          }
+        };
+        setVideoPaused(track.muted);
         if (peer === nextPeer && videoRef.current) {
           videoRef.current.srcObject =
             event.streams[0] ?? new MediaStream([event.track]);
@@ -449,8 +507,13 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
           if (disconnectTimer === null) {
             disconnectTimer = window.setTimeout(() => {
               disconnectTimer = null;
-              if (peer === nextPeer && nextPeer.connectionState === "disconnected") {
-                scheduleReconnect("The Remote Desktop connection was interrupted.");
+              if (
+                peer === nextPeer &&
+                nextPeer.connectionState === "disconnected"
+              ) {
+                scheduleReconnect(
+                  "The Remote Desktop connection was interrupted.",
+                );
               }
             }, 5000);
           }
@@ -463,6 +526,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
         clearDisconnectTimer();
         reconnectAttempts = 0;
         setError(null);
+        setInputError(null);
         setPhase("active");
         void enableClipboardSharing();
       };
@@ -483,6 +547,8 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
             hotspot_x?: number;
             hotspot_y?: number;
             text_base64?: string;
+            name?: string;
+            error?: string | null;
           };
           if (
             message.kind === "cursor" &&
@@ -521,11 +587,32 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
             );
             return;
           }
-          if (message.kind === "ack" && message.accepted === false) {
-            setInputError("Some input could not be sent. Please try again.");
+          if (
+            message.kind === "desktop.state" &&
+            typeof message.name === "string" &&
+            message.name.length <= 64 &&
+            (message.error === undefined ||
+              message.error === null ||
+              typeof message.error === "string")
+          ) {
+            setInputDesktopState({
+              name: message.name,
+              error: typeof message.error === "string" ? message.error : null,
+            });
+            return;
+          }
+          if (message.kind === "ack") {
+            if (message.accepted === false) {
+              setInputError(remoteInputErrorMessage(message.code));
+            } else if (message.accepted === true) {
+              setInputError(null);
+            }
+            return;
           }
         } catch {
-          setInputError("The connection had a problem. Please try again.");
+          setInputError(
+            "The Remote Desktop connection received an invalid update. Reconnecting…",
+          );
         }
       };
 
@@ -610,8 +697,15 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
             "Remote PC clipboard updated. Use Copy latest remote clipboard to copy it here.",
           );
         }
+        setInputDesktopState({
+          name: state.input_desktop_name,
+          error: state.input_desktop_error,
+        });
         if (state.input_results.some((result) => result.accepted === false)) {
-          setInputError("Some input could not be sent. Please try again.");
+          const rejected = state.input_results.find(
+            (result) => result.accepted === false,
+          );
+          setInputError(remoteInputErrorMessage(rejected?.code));
         }
       } catch (stateError) {
         if (
@@ -637,10 +731,10 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
 
   const start = async () => {
     if (
-      (videoTransport === "webrtc" &&
-        (typeof RTCPeerConnection === "undefined" ||
-          typeof RTCRtpSender === "undefined" ||
-          typeof RTCRtpSender.getCapabilities !== "function"))
+      videoTransport === "webrtc" &&
+      (typeof RTCPeerConnection === "undefined" ||
+        typeof RTCRtpSender === "undefined" ||
+        typeof RTCRtpSender.getCapabilities !== "function")
     ) {
       setError("This browser does not support WebRTC Remote Desktop video.");
       return;
@@ -659,7 +753,10 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
     setClipboardPayload(null);
     setClipboardStatus(null);
     setRemoteCursor("default");
+    setInputDesktopState(null);
+    setVideoPaused(false);
     setMjpegReconnectAttempt(0);
+    setToolbarOpen(false);
     setPhase("starting");
     try {
       const result = await devicesApi.startRemoteDesktop(deviceId, {
@@ -708,33 +805,51 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
       return true;
     }
     const channel = inputChannelRef.current;
-    if (channel?.readyState !== "open") return false;
-    channel.send(
-      JSON.stringify({
-        ...payload,
-        event_id: createInputEventId(),
-      }),
-    );
+    if (channel?.readyState !== "open") {
+      setInputError(
+        (current) => current ?? "Remote input is disconnected. Reconnecting…",
+      );
+      return false;
+    }
+    try {
+      channel.send(
+        JSON.stringify({
+          ...payload,
+          event_id: createInputEventId(),
+        }),
+      );
+    } catch {
+      setInputError(
+        "Remote input could not be sent. Wait for the connection to recover.",
+      );
+      return false;
+    }
     return true;
   };
 
-  const openMobileKeyboard = () => {
-    flushSync(() => {
-      setToolsOpen(true);
-      setKeyboardOpen(true);
+  const toggleKeyboardCompact = () => {
+    setKeyboardCompact((compact) => {
+      window.localStorage.setItem(
+        "labguard-remote-keyboard-compact",
+        compact ? "0" : "1",
+      );
+      return !compact;
     });
   };
 
-  const toggleMobileKeyboard = () => {
+  const toggleKeyboard = () => {
     if (keyboardOpen) {
       for (const code of mobileModifiersRef.current)
         sendInput({ kind: "keyboard.key", code, pressed: false });
       mobileModifiersRef.current.clear();
       setMobileModifiers([]);
       setKeyboardOpen(false);
+      stageRef.current
+        ?.querySelector<HTMLElement>('[role="application"]')
+        ?.focus({ preventScroll: true });
       return;
     }
-    openMobileKeyboard();
+    setKeyboardOpen(true);
   };
 
   const pressMobileKey = (code: string) => {
@@ -1164,88 +1279,194 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
     return () => window.removeEventListener("blur", releasePressedInput);
   }, [releasePressedInput]);
 
-  const onToolsPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
-    event.stopPropagation();
-    if (
-      event.currentTarget.tagName !== "BUTTON" &&
-      event.target instanceof Element &&
-      event.target.closest("button")
-    )
-      return;
-    if (event.button !== 0) return;
+  const clampToolbarPosition = useCallback((left: number, top: number) => {
     const stage = stageRef.current;
-    const container = toolsContainerRef.current;
-    if (!stage || !container) return;
-    const stageBounds = stage.getBoundingClientRect();
-    const containerBounds = container.getBoundingClientRect();
-    toolsDragRef.current = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      startLeft: containerBounds.left - stageBounds.left,
-      startTop: containerBounds.top - stageBounds.top,
-      moved: false,
-    };
-    if (typeof event.currentTarget.setPointerCapture === "function") {
-      event.currentTarget.setPointerCapture(event.pointerId);
-    }
-  };
-
-  const onToolsPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
-    event.stopPropagation();
-    const drag = toolsDragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    const deltaX = event.clientX - drag.startX;
-    const deltaY = event.clientY - drag.startY;
-    if (!drag.moved && Math.hypot(deltaX, deltaY) < 4) return;
-    drag.moved = true;
-    event.preventDefault();
-    const stage = stageRef.current;
-    const container = toolsContainerRef.current;
-    if (!stage || !container) return;
-    const stageBounds = stage.getBoundingClientRect();
-    const containerBounds = container.getBoundingClientRect();
-    setToolsPosition({
+    const toolbar = toolbarRef.current;
+    if (!stage || !toolbar) return { left, top };
+    return {
       left: Math.max(
-        0,
-        Math.min(
-          stageBounds.width - containerBounds.width,
-          drag.startLeft + deltaX,
-        ),
+        4,
+        Math.min(stage.clientWidth - toolbar.offsetWidth - 4, left),
       ),
       top: Math.max(
-        0,
-        Math.min(
-          stageBounds.height - containerBounds.height,
-          drag.startTop + deltaY,
-        ),
+        4,
+        Math.min(stage.clientHeight - toolbar.offsetHeight - 4, top),
       ),
-    });
+    };
+  }, []);
+
+  const onToolbarOrbPointerDown = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+  ) => {
+    event.stopPropagation();
+    if (event.button !== 0) return;
+    const stage = stageRef.current;
+    const toolbar = toolbarRef.current;
+    if (!stage || !toolbar) return;
+    const toolbarBounds = toolbar.getBoundingClientRect();
+    toolbarDragRef.current = {
+      pointerId: event.pointerId,
+      offsetX: event.clientX - toolbarBounds.left,
+      offsetY: event.clientY - toolbarBounds.top,
+      startX: event.clientX,
+      startY: event.clientY,
+      moved: false,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
   };
 
-  const onToolsPointerUp = (event: ReactPointerEvent<HTMLElement>) => {
+  const onToolbarOrbPointerMove = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+  ) => {
     event.stopPropagation();
-    const drag = toolsDragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    if (drag.moved && event.currentTarget.tagName === "BUTTON") {
-      suppressToolsClickRef.current = true;
+    const drag = toolbarDragRef.current;
+    const stage = stageRef.current;
+    if (!drag || drag.pointerId !== event.pointerId || !stage) return;
+    if (
+      !drag.moved &&
+      Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 4
+    )
+      return;
+    drag.moved = true;
+    event.preventDefault();
+    const stageBounds = stage.getBoundingClientRect();
+    setToolbarPosition(
+      clampToolbarPosition(
+        event.clientX - stageBounds.left - drag.offsetX,
+        event.clientY - stageBounds.top - drag.offsetY,
+      ),
+    );
+  };
+
+  const onToolbarOrbPointerUp = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+  ) => {
+    event.stopPropagation();
+    const drag = toolbarDragRef.current;
+    if (drag?.pointerId === event.pointerId) {
+      if (drag.moved) suppressToolbarClickRef.current = true;
+      toolbarDragRef.current = null;
     }
-    toolsDragRef.current = null;
   };
 
-  const onToolsPointerCancel = (event: ReactPointerEvent<HTMLElement>) => {
-    event.stopPropagation();
-    toolsDragRef.current = null;
-  };
-
-  const onToolsClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
-    event.stopPropagation();
-    if (suppressToolsClickRef.current) {
-      suppressToolsClickRef.current = false;
+  const onToolbarOrbClick = () => {
+    if (suppressToolbarClickRef.current) {
+      suppressToolbarClickRef.current = false;
       return;
     }
-    setToolsOpen((open) => !open);
+    setToolbarOpen((open) => !open);
   };
+
+  // Keyboard drag (grip in its header); double-click grip re-docks it.
+  const clampKeyboardPosition = useCallback(
+    (left: number, top: number, width: number) => {
+      const stage = stageRef.current;
+      const keyboard = keyboardRef.current;
+      if (!stage || !keyboard) return { left, top, width };
+      return {
+        left: Math.max(0, Math.min(stage.clientWidth - width, left)),
+        top: Math.max(
+          0,
+          Math.min(stage.clientHeight - keyboard.offsetHeight, top),
+        ),
+        width,
+      };
+    },
+    [],
+  );
+
+  const onKeyboardGripPointerDown = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+  ) => {
+    event.stopPropagation();
+    if (event.button !== 0) return;
+    const stage = stageRef.current;
+    const keyboard = keyboardRef.current;
+    if (!stage || !keyboard) return;
+    const stageBounds = stage.getBoundingClientRect();
+    const keyboardBounds = keyboard.getBoundingClientRect();
+    keyboardDragRef.current = {
+      pointerId: event.pointerId,
+      offsetX: event.clientX - keyboardBounds.left,
+      offsetY: event.clientY - keyboardBounds.top,
+    };
+    setKeyboardPosition(
+      clampKeyboardPosition(
+        keyboardBounds.left - stageBounds.left,
+        keyboardBounds.top - stageBounds.top,
+        keyboardBounds.width,
+      ),
+    );
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const onKeyboardGripPointerMove = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+  ) => {
+    event.stopPropagation();
+    const drag = keyboardDragRef.current;
+    const stage = stageRef.current;
+    const keyboard = keyboardRef.current;
+    if (!drag || drag.pointerId !== event.pointerId || !stage || !keyboard)
+      return;
+    event.preventDefault();
+    const stageBounds = stage.getBoundingClientRect();
+    setKeyboardPosition(
+      clampKeyboardPosition(
+        event.clientX - stageBounds.left - drag.offsetX,
+        event.clientY - stageBounds.top - drag.offsetY,
+        keyboard.offsetWidth,
+      ),
+    );
+  };
+
+  const onKeyboardGripPointerUp = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+  ) => {
+    event.stopPropagation();
+    if (keyboardDragRef.current?.pointerId === event.pointerId) {
+      keyboardDragRef.current = null;
+    }
+  };
+
+  // Keep a dragged toolbar inside the stage when it resizes/fullscreens.
+  useEffect(() => {
+    if (!toolbarPosition) return;
+    const onResize = () =>
+      setToolbarPosition((position) =>
+        position ? clampToolbarPosition(position.left, position.top) : position,
+      );
+    window.addEventListener("resize", onResize);
+    document.addEventListener("fullscreenchange", onResize);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      document.removeEventListener("fullscreenchange", onResize);
+    };
+  }, [clampToolbarPosition, toolbarPosition]);
+
+  useEffect(() => {
+    if (!toolbarPosition) return;
+    setToolbarPosition((position) =>
+      position ? clampToolbarPosition(position.left, position.top) : position,
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [toolbarOpen]);
+
+  useEffect(() => {
+    if (!keyboardPosition) return;
+    const onResize = () =>
+      setKeyboardPosition((position) =>
+        position
+          ? clampKeyboardPosition(position.left, position.top, position.width)
+          : position,
+      );
+    window.addEventListener("resize", onResize);
+    document.addEventListener("fullscreenchange", onResize);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      document.removeEventListener("fullscreenchange", onResize);
+    };
+  }, [clampKeyboardPosition, keyboardPosition]);
 
   const toggleFullscreen = async () => {
     const stage = stageRef.current;
@@ -1271,8 +1492,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
       }
     } catch (fullscreenError) {
       setError(
-        fullscreenError instanceof Error &&
-        document.fullscreenElement !== stage
+        fullscreenError instanceof Error && document.fullscreenElement !== stage
           ? fullscreenError.message
           : "Fullscreen is active, but this browser could not capture Windows shortcuts. Use the on-screen Win key if Win+R opens your local desktop.",
       );
@@ -1281,27 +1501,8 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
 
   const allowed = admin?.role === "LAB_ADMIN" || admin?.role === "SUPER_ADMIN";
   const active = Boolean(session);
-
-  useEffect(() => {
-    if (!active) return;
-    const stage = stageRef.current;
-    const container = toolsContainerRef.current;
-    if (!stage || !container) return;
-    const stageBounds = stage.getBoundingClientRect();
-    const containerBounds = container.getBoundingClientRect();
-    const maxLeft = Math.max(0, stage.clientWidth - container.offsetWidth);
-    const maxTop = Math.max(0, stage.clientHeight - container.offsetHeight);
-    setToolsPosition((position) => {
-      const current = position ?? {
-        left: containerBounds.left - stageBounds.left,
-        top: containerBounds.top - stageBounds.top,
-      };
-      const left = Math.max(0, Math.min(current.left, maxLeft));
-      const top = Math.max(0, Math.min(current.top, maxTop));
-      if (left === current.left && top === current.top) return position;
-      return { left, top };
-    });
-  }, [active, keyboardOpen, toolsOpen, toolsPosition]);
+  const secureDesktopActive =
+    inputDesktopState?.name.toLowerCase() === "winlogon";
 
   useEffect(() => {
     if (!active) return;
@@ -1312,130 +1513,318 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
     return () => stage.removeEventListener("wheel", suppressPageScroll);
   }, [active]);
 
-  return (
-    <Panel>
-      <PanelTitle>Remote access</PanelTitle>
-      <p className="my-3 max-w-prose text-[13px] leading-relaxed text-[var(--color-muted)]">
-        Connect to and control this computer. Remote sessions are authorized and
-        logged.
-      </p>
-      {!allowed && (
-        <p className="mb-3 w-fit rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-2 text-[12px] text-[var(--color-muted)]">
-          An administrator account is required to start remote access.
-        </p>
-      )}
-      <div className="mb-3 flex flex-wrap items-center gap-2.5">
-        {active ? (
-          <>
-            <Button
-              disabled={phase === "stopping"}
-              onClick={() => void stopSession(session!.session_id)}
-            >
-              <Square size={13} />{" "}
-              {phase === "stopping" ? "Ending session…" : "End session"}
-            </Button>
-            <Button
-              onClick={() => void toggleFullscreen()}
-              title="Capture Windows shortcuts such as Win+R in supported browsers"
-            >
-              <Maximize size={14} />{" "}
-              {isFullscreen ? "Exit full screen" : "Full screen"}
-            </Button>
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-medium shadow-sm ring-1 ring-inset ${phase === "active" ? "bg-emerald-50 text-emerald-800 ring-emerald-600/20 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-400/25" : "bg-slate-100 text-slate-700 ring-slate-500/15 dark:bg-white/10 dark:text-slate-200 dark:ring-white/15"}`}
-              role="status"
-            >
-              <span
-                aria-hidden="true"
-                className={`h-1.5 w-1.5 shrink-0 rounded-full ${phase === "active" ? "bg-emerald-500 shadow-[0_0_0_3px_rgba(16,185,129,0.18)]" : "bg-amber-500 motion-safe:animate-pulse"}`}
-              />
-              {phase === "active"
-                ? "Connected"
-                : phase === "connecting"
-                  ? "Connecting…"
-                  : "Ending session…"}
-            </span>
-          </>
-        ) : phase === "stopping" || stopRequestPending ? (
-          <span
-            className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-surface-subtle)] px-3 py-1 text-[12px] text-[var(--color-muted)] ring-1 ring-inset ring-[var(--color-border)]"
+  const menuRowClass =
+    "flex min-h-10 w-full items-center gap-2.5 rounded-xl px-3 text-left text-[13px] font-medium text-white outline-none motion-safe:transition hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-sky-300 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45";
+  const statusText = active
+    ? phase === "active"
+      ? "Connected"
+      : phase === "connecting"
+        ? "Connecting\u2026"
+        : "Ending session\u2026"
+    : phase === "starting"
+      ? "Starting\u2026"
+      : phase === "stopping" || stopRequestPending
+        ? "Closing session\u2026"
+        : "Not connected";
+  const statusDotClass =
+    active && phase === "active"
+      ? "bg-emerald-400 shadow-[0_0_0_3px_rgba(52,211,153,0.2)]"
+      : active ||
+          phase === "starting" ||
+          phase === "stopping" ||
+          stopRequestPending
+        ? "bg-amber-400 motion-safe:animate-pulse"
+        : "bg-slate-500";
+  const toolbarOrbStatusClass =
+    active && phase === "active"
+      ? "border-emerald-300/50 bg-[radial-gradient(120%_120%_at_30%_20%,rgba(52,211,153,0.45),rgba(5,150,105,0.28)_45%,rgba(2,6,23,0.82)_100%)] shadow-[0_12px_30px_-10px_rgba(16,185,129,0.65)]"
+      : error && !active
+        ? "border-red-300/50 bg-[radial-gradient(120%_120%_at_30%_20%,rgba(248,113,113,0.45),rgba(220,38,38,0.28)_45%,rgba(2,6,23,0.82)_100%)] shadow-[0_12px_30px_-10px_rgba(239,68,68,0.65)]"
+        : active ||
+            phase === "starting" ||
+            phase === "connecting" ||
+            phase === "stopping" ||
+            stopRequestPending
+          ? "border-amber-300/50 bg-[radial-gradient(120%_120%_at_30%_20%,rgba(251,191,36,0.45),rgba(217,119,6,0.28)_45%,rgba(2,6,23,0.82)_100%)] shadow-[0_12px_30px_-10px_rgba(245,158,11,0.65)] motion-safe:animate-pulse"
+          : "border-white/25 bg-[radial-gradient(120%_120%_at_30%_20%,rgba(255,255,255,0.28),rgba(100,116,139,0.32)_45%,rgba(2,6,23,0.78)_100%)] shadow-[0_12px_30px_-10px_rgba(2,6,23,0.8)] hover:border-white/45";
+  const settingsLocked =
+    phase === "starting" || phase === "stopping" || stopRequestPending;
+
+  const toolsMenu = (
+    <div
+      ref={toolbarRef}
+      className={`pointer-events-auto absolute flex flex-col items-end gap-2 ${toolbarPosition ? "" : "bottom-3 right-3"}`}
+      style={
+        toolbarPosition
+          ? { left: toolbarPosition.left, top: toolbarPosition.top }
+          : undefined
+      }
+    >
+      {toolbarOpen && (
+        <div
+          className="max-h-96 w-[min(17rem,calc(100vw-2rem))] overflow-y-auto overscroll-contain rounded-2xl border border-white/15 bg-slate-950/90 p-3 shadow-2xl shadow-black/50 backdrop-blur-xl"
+          style={{ maxHeight: "calc(100cqh - 4.75rem)" }}
+        >
+          <p
+            className="mb-1 flex items-center gap-2 px-1 text-[13px] font-semibold text-white"
             role="status"
           >
             <span
               aria-hidden="true"
-              className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500 motion-safe:animate-pulse"
+              className={`h-2 w-2 shrink-0 rounded-full ${statusDotClass}`}
             />
-            Closing session…
-          </span>
-        ) : null}
+            {statusText}
+          </p>
+          {active && clipboardStatus && (
+            <p
+              className="mb-1 px-1 text-[11px] leading-relaxed text-white/60"
+              role="status"
+            >
+              {clipboardStatus}
+            </p>
+          )}
+          <>
+            <button
+              type="button"
+              className={menuRowClass}
+              onClick={() => {
+                setToolbarOpen(false);
+                toggleKeyboard();
+              }}
+            >
+              <Keyboard size={16} /> Keyboard
+            </button>
+            <button
+              type="button"
+              className={menuRowClass}
+              disabled={
+                !clipboardEnabled || clipboardUpdating || phase !== "active"
+              }
+              onClick={() => void sendDashboardClipboard()}
+            >
+              <Send size={15} /> Paste to PC
+            </button>
+            <button
+              type="button"
+              className={menuRowClass}
+              disabled={
+                !clipboardEnabled ||
+                clipboardUpdating ||
+                phase !== "active" ||
+                !clipboardPayload
+              }
+              onClick={() => void copyRemoteClipboard()}
+            >
+              <Copy size={15} /> Copy from PC
+            </button>
+            <button
+              type="button"
+              className={menuRowClass}
+              title="Capture Windows shortcuts such as Win+R in supported browsers"
+              onClick={() => {
+                setToolbarOpen(false);
+                void toggleFullscreen();
+              }}
+            >
+              <Maximize size={15} />{" "}
+              {isFullscreen ? "Exit full screen" : "Full screen"}
+            </button>
+            <div className="mx-1 my-2.5 border-t border-white/10" />
+            <dl className="space-y-1.5 px-1 text-[12px]">
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-white/55">Connection</dt>
+                <dd className="m-0 font-medium text-white/90">
+                  {session?.video_transport === "mjpeg" ? "MJPEG" : "WebRTC"}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-white/55">Screen size</dt>
+                <dd className="m-0 font-medium text-white/90">
+                  {resolution === "1080p" ? "High" : "Standard"}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-white/55">Image quality</dt>
+                <dd className="m-0 font-medium text-white/90">{quality}</dd>
+              </div>
+            </dl>
+            <p className="mb-0 mt-2 px-1 text-[11px] leading-relaxed text-white/45">
+              Settings apply to the next session. On touchscreens, two fingers
+              scroll and a two-finger tap is right-click.
+            </p>
+            <button
+              type="button"
+              disabled={phase === "stopping"}
+              className="mt-3 flex min-h-10 w-full items-center justify-center gap-2 rounded-xl bg-red-500/90 px-3 text-[13px] font-semibold text-white outline-none motion-safe:transition hover:bg-red-500 focus-visible:ring-2 focus-visible:ring-red-300 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45"
+              onClick={() => void stopSession(session!.session_id)}
+            >
+              <Square size={13} />{" "}
+              {phase === "stopping" ? "Ending session\u2026" : "End session"}
+            </button>
+          </>
+        </div>
+      )}
+      <button
+        type="button"
+        aria-label="Remote tools"
+        aria-expanded={toolbarOpen}
+        title="Tap for tools \u00b7 drag to move \u00b7 double-click to reset"
+        className={`relative grid h-11 w-11 shrink-0 cursor-grab
+          touch-none select-none place-items-center overflow-hidden
+          rounded-full border text-white outline-none backdrop-blur-xl
+          [-webkit-tap-highlight-color:transparent]
+          motion-safe:transition-[transform,box-shadow,background-color,border-color]
+          motion-safe:duration-200 motion-safe:ease-out
+          hover:shadow-[0_14px_34px_-10px_rgba(2,6,23,0.75)]
+          focus-visible:ring-2 focus-visible:ring-sky-300
+          focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950
+          motion-safe:hover:scale-105 motion-safe:active:scale-95
+          active:cursor-grabbing ${toolbarOrbStatusClass}`}
+        onPointerDown={onToolbarOrbPointerDown}
+        onPointerMove={onToolbarOrbPointerMove}
+        onPointerUp={onToolbarOrbPointerUp}
+        onPointerCancel={onToolbarOrbPointerUp}
+        onClick={onToolbarOrbClick}
+        onDoubleClick={() => setToolbarPosition(null)}
+      >
+        <MoreHorizontal
+          size={20}
+          className={`motion-safe:transition-transform duration-500 ${toolbarOpen ? "rotate-90" : ""}`}
+        />
+        {/* {(active || phase === "starting") && (
+          <span
+            aria-hidden="true"
+            className={`absolute right-1 top-1 h-2 w-2 rounded-full ring-2 ring-slate-950/50 ${statusDotClass}`}
+          />
+        )} */}
+      </button>
+    </div>
+  );
+
+  const keyboardPanel = (
+    <div
+      ref={keyboardRef}
+      className={`pointer-events-auto absolute border-white/15 bg-slate-950/95 shadow-2xl shadow-black/50 backdrop-blur-xl ${keyboardPosition ? "rounded-2xl border p-2.5" : keyboardCompact ? "bottom-3 left-1/2 w-[min(640px,calc(100%-1rem))] -translate-x-1/2 rounded-2xl border p-2" : "inset-x-0 bottom-0 border-t p-2.5 sm:p-3"}`}
+      style={
+        keyboardPosition
+          ? {
+              left: keyboardPosition.left,
+              top: keyboardPosition.top,
+              width: keyboardPosition.width,
+            }
+          : undefined
+      }
+    >
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <span className="flex items-center text-[12px] font-medium text-white/90">
+          <button
+            type="button"
+            aria-label="Drag to move keyboard"
+            title="Drag to move · double-click to dock"
+            className="mr-1 grid min-h-9 w-7 shrink-0 cursor-grab touch-none select-none place-items-center rounded-lg text-white/50 outline-none motion-safe:transition hover:bg-white/15 hover:text-white focus-visible:ring-2 focus-visible:ring-sky-300 active:cursor-grabbing"
+            onPointerDown={onKeyboardGripPointerDown}
+            onPointerMove={onKeyboardGripPointerMove}
+            onPointerUp={onKeyboardGripPointerUp}
+            onPointerCancel={onKeyboardGripPointerUp}
+            onDoubleClick={() => setKeyboardPosition(null)}
+          >
+            <GripVertical size={16} />
+          </button>
+          Keyboard
+        </span>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            aria-pressed={keyboardCompact}
+            className="flex min-h-9 items-center rounded-lg bg-white/10 px-2.5 text-[11px] font-medium outline-none motion-safe:transition hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-sky-300 active:scale-95"
+            onClick={toggleKeyboardCompact}
+          >
+            {keyboardCompact ? <Maximize size={14} /> : <Minimize size={14} />}
+          </button>
+          <button
+            type="button"
+            aria-label="Paste dashboard clipboard on remote PC"
+            className="flex min-h-9 items-center gap-1.5 rounded-lg bg-white/10 px-2.5 text-[11px] font-medium outline-none motion-safe:transition hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-sky-300 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
+            disabled={
+              !clipboardEnabled || clipboardUpdating || phase !== "active"
+            }
+            onClick={() => void sendDashboardClipboard()}
+          >
+            <Send size={14} />
+          </button>
+          <button
+            type="button"
+            aria-label="Copy latest remote clipboard"
+            className="flex min-h-9 items-center gap-1.5 rounded-lg bg-white/10 px-2.5 text-[11px] font-medium outline-none motion-safe:transition hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-sky-300 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
+            disabled={
+              !clipboardEnabled ||
+              clipboardUpdating ||
+              phase !== "active" ||
+              !clipboardPayload
+            }
+            onClick={() => void copyRemoteClipboard()}
+          >
+            <Copy size={14} />
+          </button>
+          <button
+            type="button"
+            className="flex min-h-9 items-center gap-1 rounded-lg bg-sky-600 px-3 text-[11px] font-medium outline-none motion-safe:transition hover:bg-sky-500 focus-visible:ring-2 focus-visible:ring-sky-300 active:scale-95"
+            onClick={toggleKeyboard}
+          >
+            <ChevronDown size={14} /> Done
+          </button>
+        </div>
       </div>
-      {active && clipboardStatus && (
-        <p
-          className="mb-3 w-fit rounded-full bg-[var(--color-surface-subtle)] px-3 py-1.5 text-[11px] text-[var(--color-muted)] ring-1 ring-inset ring-[var(--color-border)]"
-          role="status"
+      <div className="overflow-x-auto pb-0.5">
+        <div
+          className={`${keyboardCompact ? "min-w-[500px]" : "min-w-[560px]"} space-y-1`}
+          aria-label="On-screen keyboard"
         >
-          {clipboardEnabled ? "Clipboard sharing is on. " : ""}
-          {clipboardStatus}
+          {MOBILE_KEY_ROWS.map((row, rowIndex) => (
+            <div key={rowIndex} className="flex gap-1">
+              {row.map((key) => (
+                <button
+                  key={`${key.code}-${key.label}`}
+                  type="button"
+                  disabled={phase !== "active"}
+                  aria-pressed={mobileModifiers.includes(key.code)}
+                  className={`${keyboardCompact ? "min-h-8 text-[11px]" : "min-h-11 text-[12px]"} min-w-0 flex-1 touch-manipulation select-none rounded-lg border border-white/10 px-1 font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_1px_2px_rgba(0,0,0,0.45)] outline-none motion-safe:transition disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-sky-300 active:scale-95 ${mobileModifiers.includes(key.code) ? "bg-sky-600 shadow-[0_0_12px_rgba(2,132,199,0.45)]" : "bg-white/10 hover:bg-white/20 active:bg-sky-600"} ${heldMobileKeys.includes(key.code) ? "bg-sky-500" : ""}`}
+                  style={key.wide ? { flexGrow: key.wide } : undefined}
+                  onPointerDown={(event) =>
+                    startMobileKeyPress(event, key.code)
+                  }
+                  onPointerUp={endMobileKeyPress}
+                  onPointerCancel={endMobileKeyPress}
+                  onLostPointerCapture={endMobileKeyPress}
+                  onClick={() => {
+                    if (suppressMobileClickRef.current) {
+                      suppressMobileClickRef.current = false;
+                      return;
+                    }
+                    pressMobileKey(key.code);
+                  }}
+                >
+                  {key.label}
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
+      {keyboardStatus && (
+        <p className="mb-0 mt-2 px-1 text-[11px] text-white/70" role="status">
+          {keyboardStatus}
         </p>
       )}
-      {!active && phase === "stopped" && !stopRequestPending && (
-        <details className="group mb-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3.5 py-2.5 shadow-sm motion-safe:transition-colors hover:border-[var(--color-primary)]/40">
-          <summary className="cursor-pointer select-none rounded-md text-[12px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/50">
-            Connection settings
-          </summary>
-          <div className="mt-3 flex flex-wrap items-end gap-5">
-            <label className="grid gap-1 text-[12px] font-medium">
-              Connection type
-              <select
-                className="min-h-9 cursor-pointer rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 text-[12px] shadow-sm outline-none motion-safe:transition hover:border-[var(--color-primary)]/50 focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/50"
-                value={videoTransport}
-                onChange={(event) =>
-                  setVideoTransport(
-                    event.target.value === "mjpeg" ? "mjpeg" : "webrtc",
-                  )
-                }
-              >
-                <option value="webrtc">WebRTC (recommended)</option>
-                <option value="mjpeg">MJPEG (server relay)</option>
-              </select>
-            </label>
-            <label className="grid gap-1 text-[12px] font-medium">
-              Screen size
-              <select
-                className="min-h-9 cursor-pointer rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 text-[12px] shadow-sm outline-none motion-safe:transition hover:border-[var(--color-primary)]/50 focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/50"
-                value={resolution}
-                onChange={(event) =>
-                  setResolution(
-                    event.target.value === "1080p" ? "1080p" : "720p",
-                  )
-                }
-              >
-                <option value="720p">Standard</option>
-                <option value="1080p">High</option>
-              </select>
-            </label>
-            <label className="grid min-w-48 gap-1 text-[12px] font-medium">
-              Image quality
-              <input
-                type="range"
-                min={20}
-                max={80}
-                step={5}
-                value={quality}
-                className="w-full cursor-pointer accent-[var(--color-primary)]"
-                aria-label="Remote Desktop source image quality"
-                onChange={(event) => setQuality(Number(event.target.value))}
-              />
-              <span className="text-[11px] font-normal text-[var(--color-muted)]">
-                Higher quality may use more data.
-              </span>
-            </label>
-          </div>
-        </details>
-      )}
+    </div>
+  );
+
+  return (
+    <Panel>
+      <PanelTitle>Remote access</PanelTitle>
       <div
         ref={stageRef}
-        className={`aspect-video overflow-hidden overscroll-contain rounded-2xl border border-black/30 bg-[radial-gradient(120%_120%_at_50%_0%,#1e293b_0%,#020617_55%,#000000_100%)] shadow-[0_24px_60px_-24px_rgba(2,6,23,0.55)] ring-1 ring-black/20 dark:border-white/10 dark:ring-white/10 ${isFullscreen ? "h-screen w-screen aspect-auto rounded-none border-0 shadow-none ring-0 dark:ring-0" : ""}`}
+        className={`relative mt-3 aspect-video overflow-hidden [container-type:size] overscroll-contain rounded-2xl border border-black/30 bg-[radial-gradient(120%_120%_at_50%_0%,#1e293b_0%,#020617_55%,#000000_100%)] shadow-[0_24px_60px_-24px_rgba(2,6,23,0.55)] ring-1 ring-black/20 dark:border-white/10 dark:ring-white/10 ${isFullscreen ? "h-screen w-screen aspect-auto rounded-none border-0 shadow-none ring-0 dark:ring-0" : ""}`}
       >
         {active ? (
           <div
@@ -1484,6 +1873,7 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
                 onLoad={() => {
                   if (sessionIdRef.current !== session.session_id) return;
                   setError(null);
+                  setInputError(null);
                   setPhase("active");
                   void enableClipboardSharing();
                 }}
@@ -1494,7 +1884,9 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
                   )
                     return;
                   setPhase("connecting");
-                  setError("The Remote Desktop stream was interrupted. Reconnecting…");
+                  setError(
+                    "The Remote Desktop stream was interrupted. Reconnecting…",
+                  );
                   const delay = Math.min(
                     1000 * 2 ** Math.min(mjpegReconnectAttempt, 4),
                     15000,
@@ -1517,229 +1909,117 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
                 aria-label="Remote desktop video"
               />
             )}
-            <div
-              ref={toolsContainerRef}
-              data-remote-actions
-              className="absolute z-20 flex flex-col items-end gap-2 text-white"
-              style={
-                toolsPosition
-                  ? { left: toolsPosition.left, top: toolsPosition.top }
-                  : { right: "0.75rem", bottom: "0.75rem" }
-              }
-              onPointerDown={(event) => event.stopPropagation()}
-              onPointerMove={(event) => event.stopPropagation()}
-              onPointerUp={(event) => event.stopPropagation()}
-              onPointerCancel={(event) => event.stopPropagation()}
-              onWheel={(event) => event.stopPropagation()}
-              onKeyDown={(event) => event.stopPropagation()}
-              onKeyUp={(event) => event.stopPropagation()}
-              onContextMenu={(event) => event.preventDefault()}
-            >
-              {toolsOpen &&
-                (keyboardOpen ? (
-                  <div
-                    id="remote-desktop-tools-panel"
-                    className={`${mobileKeyboardCompact ? "w-auto max-w-[calc(100vw-1rem)]" : "w-[min(48rem,calc(100vw-1rem))]"} rounded-2xl border border-white/15 bg-slate-950/90 p-2.5 text-white shadow-2xl shadow-black/50 ring-1 ring-white/10 backdrop-blur-xl`}
-                    onPointerDown={onToolsPointerDown}
-                    onPointerMove={onToolsPointerMove}
-                    onPointerUp={onToolsPointerUp}
-                    onPointerCancel={onToolsPointerCancel}
-                  >
-                    <div
-                      className="mb-2 flex touch-none select-none cursor-move items-center justify-between gap-2"
-                      title="Drag the keyboard to move it"
-                    >
-                      <span className="inline-flex items-center text-[12px] font-medium tracking-wide text-white/90">
-                        <GripVertical
-                          className="mr-1 inline-block align-middle text-white/45"
-                          size={14}
-                        />
-                        {mobileKeyboardCompact
-                          ? "Compact keyboard"
-                          : "Remote keyboard"}
-                      </span>
-                      <div className="flex gap-1">
-                        <button
-                          type="button"
-                          className="rounded-lg bg-white/5 px-2.5 py-1 text-[11px] font-medium ring-1 ring-inset ring-white/10 outline-none motion-safe:transition hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-sky-300 active:scale-95"
-                          onClick={() =>
-                            setMobileKeyboardCompact((current) => !current)
-                          }
-                        >
-                          {mobileKeyboardCompact ? "Expand" : "Compact"}
-                        </button>
-                      </div>
-                    </div>
-                    <div
-                      className={`${mobileKeyboardCompact ? "inline-flex max-w-[calc(100vw-1rem)] gap-y-1 flex-col items-center" : "w-full space-y-1 overflow-x-auto pb-1"}`}
-                      aria-label={
-                        mobileKeyboardCompact
-                          ? "Compact full keyboard"
-                          : "On-screen keyboard"
-                      }
-                    >
-                      {MOBILE_KEY_ROWS.map((row, rowIndex) => (
-                        <div
-                          key={rowIndex}
-                          className={`flex gap-1 ${mobileKeyboardCompact ? "w-full justify-center" : "min-w-[34rem]"}`}
-                        >
-                          {row.map((key) => (
-                            <button
-                              key={`${key.code}-${key.label}`}
-                              type="button"
-                              disabled={phase !== "active"}
-                              aria-pressed={mobileModifiers.includes(key.code)}
-                              className={`touch-manipulation select-none rounded-lg border border-white/10 font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_1px_2px_rgba(0,0,0,0.45)] outline-none motion-safe:transition disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-sky-300 active:scale-95 ${mobileKeyboardCompact ? "min-h-7 w-7 flex-none px-0 text-[9px]" : "min-h-10 min-w-0 flex-1 px-1 text-[11px]"} ${mobileModifiers.includes(key.code) ? "bg-sky-600 shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_0_12px_rgba(2,132,199,0.45)]" : "bg-white/10 hover:bg-white/20 active:bg-sky-600"} ${heldMobileKeys.includes(key.code) ? "bg-sky-500" : ""}`}
-                              style={
-                                key.wide
-                                  ? {
-                                      ...(mobileKeyboardCompact
-                                        ? {
-                                            width: `${key.code === "Space" ? 96 : Math.max(36, 28 * key.wide)}px`,
-                                            flex: "none",
-                                          }
-                                        : { flexGrow: key.wide }),
-                                    }
-                                  : undefined
-                              }
-                              onPointerDown={(event) =>
-                                startMobileKeyPress(event, key.code)
-                              }
-                              onPointerUp={endMobileKeyPress}
-                              onPointerCancel={endMobileKeyPress}
-                              onLostPointerCapture={endMobileKeyPress}
-                              onClick={() => {
-                                if (suppressMobileClickRef.current) {
-                                  suppressMobileClickRef.current = false;
-                                  return;
-                                }
-                                pressMobileKey(key.code);
-                              }}
-                            >
-                              {key.label}
-                            </button>
-                          ))}
-                        </div>
-                      ))}
-                    </div>
-                    {keyboardStatus && (
-                      <p
-                        className="mb-0 mt-2 px-1 text-[11px] text-white/70"
-                        role="status"
-                      >
-                        {keyboardStatus}
-                      </p>
-                    )}
-                  </div>
-                ) : (
-                  <div
-                    id="remote-desktop-tools-panel"
-                    className="flex items-center gap-1 rounded-2xl border border-white/15 bg-slate-950/70 p-1.5 shadow-2xl shadow-black/50 ring-1 ring-white/10 backdrop-blur-xl"
-                  >
-                    <button
-                      type="button"
-                      aria-label="Keyboard"
-                      aria-expanded={keyboardOpen}
-                      aria-controls="remote-desktop-tools-panel"
-                      title="Open the on-screen keyboard"
-                      className="mobile-remote-keyboard-button flex min-h-9 items-center gap-1.5 rounded-xl px-2.5 text-[11px] font-medium outline-none motion-safe:transition hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-sky-300 active:scale-95"
-                      onClick={toggleMobileKeyboard}
-                    >
-                      <Keyboard size={14} /> Keyboard
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="Paste dashboard clipboard on remote PC"
-                      title="Paste the dashboard clipboard on the remote PC"
-                      className="flex min-h-9 items-center gap-1.5 rounded-xl px-2.5 text-[11px] font-medium outline-none motion-safe:transition hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-sky-300 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 disabled:active:scale-100"
-                      disabled={
-                        !clipboardEnabled ||
-                        clipboardUpdating ||
-                        phase !== "active"
-                      }
-                      onClick={() => void sendDashboardClipboard()}
-                    >
-                      <Send size={14} /> Paste to PC
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="Copy latest remote clipboard"
-                      title="Copy the latest remote PC clipboard here"
-                      className="flex min-h-9 items-center gap-1.5 rounded-xl px-2.5 text-[11px] font-medium outline-none motion-safe:transition hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-sky-300 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 disabled:active:scale-100"
-                      disabled={
-                        !clipboardEnabled ||
-                        clipboardUpdating ||
-                        phase !== "active" ||
-                        !clipboardPayload
-                      }
-                      onClick={() => void copyRemoteClipboard()}
-                    >
-                      <Copy size={14} /> Copy from PC
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="Close remote tools"
-                      title="Close remote tools"
-                      className="grid h-8 w-8 shrink-0 place-items-center rounded-xl text-base text-white/70 outline-none motion-safe:transition hover:bg-white/15 hover:text-white focus-visible:ring-2 focus-visible:ring-sky-300 active:scale-90"
-                      onClick={() => setToolsOpen(false)}
-                    >
-                      <X size={14} />
-                    </button>
-                  </div>
-                ))}
-              <button
-                type="button"
-                aria-label="Remote tools"
-                aria-expanded={toolsOpen}
-                aria-controls="remote-desktop-tools-panel"
-                title="Drag to move; tap to open or close tools"
-                className={`remote-tools-glass-orb group relative grid h-11 w-11 shrink-0 touch-none select-none place-items-center overflow-hidden rounded-full border text-white outline-none backdrop-blur-xl [-webkit-tap-highlight-color:transparent] motion-safe:transition-[transform,box-shadow,background-color,border-color] motion-safe:duration-200 motion-safe:ease-out hover:shadow-[0_14px_34px_-10px_rgba(2,6,23,0.75)] focus-visible:ring-2 focus-visible:ring-sky-300 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 motion-safe:hover:scale-105 motion-safe:active:scale-95 ${
-                  toolsOpen
-                    ? "cursor-grab border-sky-300/50 bg-[radial-gradient(120%_120%_at_30%_20%,rgba(125,211,252,0.45),rgba(14,116,233,0.28)_45%,rgba(2,6,23,0.82)_100%)] shadow-[0_12px_30px_-10px_rgba(14,116,233,0.65)] active:cursor-grabbing"
-                    : "cursor-grab border-white/25 bg-[radial-gradient(120%_120%_at_30%_20%,rgba(255,255,255,0.28),rgba(100,116,139,0.32)_45%,rgba(2,6,23,0.78)_100%)] shadow-[0_12px_30px_-10px_rgba(2,6,23,0.8)] hover:border-white/45 active:cursor-grabbing"
-                }`}
-                onPointerDown={onToolsPointerDown}
-                onPointerMove={onToolsPointerMove}
-                onPointerUp={onToolsPointerUp}
-                onPointerCancel={onToolsPointerCancel}
-                onClick={onToolsClick}
-              >
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-2 top-1 h-1/2 rounded-full bg-gradient-to-b from-white/35 to-transparent blur-[2px]"
-                />
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 rounded-full shadow-[inset_0_1px_0_rgba(255,255,255,0.35),inset_0_-8px_16px_rgba(2,6,23,0.45)]"
-                />
-                <MoreHorizontal
-                  size={20}
-                  strokeWidth={2.4}
-                  aria-hidden="true"
-                  className={`relative drop-shadow-[0_1px_2px_rgba(2,6,23,0.8)] motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out ${
-                    toolsOpen ? "rotate-90" : "group-hover:scale-110"
-                  }`}
-                />
-              </button>
-            </div>
+            {(secureDesktopActive ||
+              inputDesktopState?.error ||
+              phase !== "active" ||
+              videoPaused ||
+              inputError) && (
+              <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex justify-center">
+                <div
+                  className={`max-w-xl rounded-xl border px-4 py-3 text-center shadow-xl backdrop-blur-md ${secureDesktopActive || inputDesktopState?.error || inputError ? "border-amber-300/30 bg-slate-950/85 text-amber-100" : "border-white/15 bg-slate-950/80 text-white"}`}
+                  role="status"
+                  aria-live="polite"
+                >
+                  <p className="m-0 text-[12px] font-semibold">
+                    {secureDesktopActive
+                      ? "Windows security prompt is active"
+                      : inputDesktopState?.error
+                        ? "Windows desktop access is restricted"
+                        : phase !== "active"
+                          ? "Reconnecting to the remote computer"
+                          : videoPaused
+                            ? "Remote video paused"
+                            : "Remote input needs attention"}
+                  </p>
+                  <p className="mb-0 mt-1 text-[11px] leading-relaxed text-white/75">
+                    {secureDesktopActive
+                      ? "You can answer this prompt right here. If the picture pauses for a few seconds, wait — it comes back on its own."
+                      : inputDesktopState?.error
+                        ? "Windows restricted access to the active desktop. Complete any prompt on the PC, then wait for the desktop to return."
+                        : phase !== "active"
+                          ? (error ??
+                            "The remote connection is being restored.")
+                          : videoPaused
+                            ? "Windows stopped sending desktop frames. Waiting for the screen stream to resume."
+                            : inputError}
+                  </p>
+                </div>
+              </div>
+            )}
           </div>
         ) : (
-          <div className="grid h-full place-items-center bg-[radial-gradient(90%_90%_at_50%_0%,#1e293b_0%,#020617_60%,#000000_100%)] px-4 py-8 text-white">
-            <div className="w-full max-w-sm rounded-3xl border border-white/10 bg-white/[0.04] px-8 py-10 text-center shadow-2xl shadow-black/40 ring-1 ring-white/5 backdrop-blur">
+          <div className="relative flex h-full overflow-y-auto overscroll-contain bg-[radial-gradient(90%_90%_at_50%_0%,#1e293b_0%,#020617_60%,#000000_100%)] px-4 py-4 text-white">
+            <div className="m-auto w-full max-w-md rounded-3xl border border-white/10 bg-white/[0.04] px-6 py-6 text-center shadow-2xl shadow-black/40 ring-1 ring-white/5 backdrop-blur sm:px-8">
               <Monitor
-                className={`mx-auto mb-4 text-sky-300/80 ${phase === "starting" ? "motion-safe:animate-pulse" : ""}`}
-                size={42}
+                className={`mx-auto mb-3 text-sky-300/80 ${phase === "starting" ? "motion-safe:animate-pulse" : ""}`}
+                size={36}
               />
               <h3 className="mb-2 text-lg font-semibold tracking-tight">
                 {phase === "starting"
                   ? "Starting remote access"
                   : "Ready to connect"}
               </h3>
-              <p className="mb-6 text-[13px] leading-relaxed text-slate-400">
+              <p className="mb-5 text-[13px] leading-relaxed text-slate-400">
                 {phase === "starting"
                   ? "Waiting for the computer to respond."
-                  : "Start a session to access this computer."}
+                  : !allowed
+                    ? "An administrator account is required to start remote access."
+                    : "Start a session to access this computer."}
               </p>
+              <div className="mb-5 grid gap-3 text-left sm:grid-cols-2">
+                <label className="grid gap-1 text-[12px] font-medium text-white/80">
+                  Connection type
+                  <select
+                    className="min-h-9 cursor-pointer rounded-lg border border-white/15 bg-white/10 px-2.5 text-[12px] text-white outline-none motion-safe:transition hover:border-white/30 focus-visible:ring-2 focus-visible:ring-sky-300 disabled:cursor-not-allowed disabled:opacity-45 [&>option]:text-slate-900"
+                    value={videoTransport}
+                    disabled={settingsLocked}
+                    onChange={(event) =>
+                      setVideoTransport(
+                        event.target.value === "mjpeg" ? "mjpeg" : "webrtc",
+                      )
+                    }
+                  >
+                    <option value="webrtc">WebRTC (recommended)</option>
+                    <option value="mjpeg">MJPEG (server relay)</option>
+                  </select>
+                </label>
+                <label className="grid gap-1 text-[12px] font-medium text-white/80">
+                  Screen size
+                  <select
+                    className="min-h-9 cursor-pointer rounded-lg border border-white/15 bg-white/10 px-2.5 text-[12px] text-white outline-none motion-safe:transition hover:border-white/30 focus-visible:ring-2 focus-visible:ring-sky-300 disabled:cursor-not-allowed disabled:opacity-45 [&>option]:text-slate-900"
+                    value={resolution}
+                    disabled={settingsLocked}
+                    onChange={(event) =>
+                      setResolution(
+                        event.target.value === "1080p" ? "1080p" : "720p",
+                      )
+                    }
+                  >
+                    <option value="720p">Standard</option>
+                    <option value="1080p">High</option>
+                  </select>
+                </label>
+                <label className="grid gap-1 text-[12px] font-medium text-white/80 sm:col-span-2">
+                  <span className="flex items-center justify-between">
+                    Image quality
+                    <span className="font-normal text-white/55">{quality}</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={20}
+                    max={80}
+                    step={5}
+                    value={quality}
+                    disabled={settingsLocked}
+                    className="w-full cursor-pointer accent-sky-400 disabled:cursor-not-allowed disabled:opacity-45"
+                    aria-label="Remote Desktop source image quality"
+                    onChange={(event) => setQuality(Number(event.target.value))}
+                  />
+                  <span className="text-[11px] font-normal text-white/45">
+                    Higher quality may use more data.
+                  </span>
+                </label>
+              </div>
               <Button
                 disabled={
                   !allowed ||
@@ -1755,29 +2035,29 @@ export function DeviceRemoteDesktop({ deviceId }: { deviceId: string }) {
             </div>
           </div>
         )}
+        <div
+          data-remote-actions
+          className="pointer-events-none absolute inset-0 z-20 text-white"
+          onPointerDown={(event) => event.stopPropagation()}
+          onPointerMove={(event) => event.stopPropagation()}
+          onPointerUp={(event) => event.stopPropagation()}
+          onPointerCancel={(event) => event.stopPropagation()}
+          onWheel={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
+          onKeyUp={(event) => event.stopPropagation()}
+          onContextMenu={(event) => event.preventDefault()}
+        >
+          {active && keyboardOpen ? keyboardPanel : active ? toolsMenu : null}
+        </div>
+        {error && (!active || phase === "active") && (
+          <div
+            className="pointer-events-none absolute bottom-3 left-3 z-10 max-w-[min(24rem,calc(100%-5rem))] rounded-xl border border-red-300/30 bg-slate-950/85 px-3 py-2 text-[12px] leading-relaxed text-red-200 shadow-xl backdrop-blur-md"
+            role="alert"
+          >
+            {error}
+          </div>
+        )}
       </div>
-      {session && (
-        <p className="mb-0 mt-2.5 max-w-prose text-[11px] leading-relaxed text-[var(--color-muted)]">
-          Use the screen to interact. On touchscreens, use two fingers to scroll
-          or tap with two fingers for right-click.
-        </p>
-      )}
-      {inputError && (
-        <p
-          className="mb-0 mt-2.5 w-fit rounded-lg bg-amber-50 px-3 py-2 text-[12px] text-amber-800 ring-1 ring-inset ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-400/25"
-          role="status"
-        >
-          {inputError}
-        </p>
-      )}
-      {error && (
-        <p
-          className="mb-0 mt-2.5 w-fit rounded-lg bg-red-50 px-3 py-2 text-[12px] text-red-700 ring-1 ring-inset ring-red-600/20 dark:bg-red-500/10 dark:text-red-300 dark:ring-red-400/25"
-          role="alert"
-        >
-          {error}
-        </p>
-      )}
     </Panel>
   );
 }

@@ -768,6 +768,7 @@ async def agent_session(websocket: WebSocket):
                                   "client.remote_desktop.ready",
                                   "client.remote_desktop.cursor",
                                   "client.remote_desktop.clipboard",
+                                  "client.remote_desktop.desktop_state",
                                   "client.remote_desktop.input.result",
                                   "client.remote_desktop.start.failed"}:
                 logging.getLogger("labguard_server.api.websocket").warning(
@@ -985,6 +986,7 @@ async def agent_session(websocket: WebSocket):
                 "client.remote_desktop.ready",
                 "client.remote_desktop.cursor",
                 "client.remote_desktop.clipboard",
+                "client.remote_desktop.desktop_state",
             }:
                 payload = event.payload
                 session_id = payload.get("session_id")
@@ -993,6 +995,9 @@ async def agent_session(websocket: WebSocket):
                     "client.remote_desktop.cursor": {"session_id", "state"},
                     "client.remote_desktop.clipboard": {
                         "session_id", "text_base64",
+                    },
+                    "client.remote_desktop.desktop_state": {
+                        "session_id", "name", "error",
                     },
                 }[event.type]
                 if set(payload) != expected_fields or not isinstance(session_id, str):
@@ -1055,6 +1060,26 @@ async def agent_session(websocket: WebSocket):
                             "reason": "clipboard_state_unavailable",
                         })
                         continue
+                desktop_update = None
+                if event.type == "client.remote_desktop.desktop_state":
+                    name = payload.get("name")
+                    error = payload.get("error")
+                    if (
+                        not isinstance(name, str)
+                        or not name
+                        or len(name) > 64
+                        or (
+                            error is not None
+                            and (not isinstance(error, str) or len(error) > 64)
+                        )
+                    ):
+                        await _send(websocket, device_id, "server.ack", {
+                            "event_id": str(event.event_id),
+                            "accepted": False,
+                            "reason": "invalid_remote_desktop_state",
+                        })
+                        continue
+                    desktop_update = (name, error)
                 try:
                     await asyncio.to_thread(
                         _record, device_id, event.sequence, event.type, websocket,
@@ -1071,6 +1096,11 @@ async def agent_session(websocket: WebSocket):
                     session.cursor_state = cursor_update
                 elif clipboard_update is not None:
                     session.clipboard_payload = clipboard_update["text_base64"]
+                elif desktop_update is not None:
+                    (
+                        session.input_desktop_name,
+                        session.input_desktop_error,
+                    ) = desktop_update
                 await _send(websocket, device_id, "server.ack", {
                     "event_id": str(event.event_id),
                     "accepted": True,

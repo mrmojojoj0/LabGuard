@@ -681,14 +681,6 @@ export function DeviceTerminal({ deviceId, isOnline }: { deviceId: string; isOnl
 
   return (
     <div className="space-y-3">
-      <div className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-[11px] leading-relaxed text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200" role="note">
-        <AlertTriangle className="mt-px shrink-0" size={15} aria-hidden="true" />
-        <p>
-          <strong>Unrestricted terminal.</strong> Commands run directly on this device with the
-          selected account's full permissions. Only open a session when you intend to run
-          commands on it.
-        </p>
-      </div>
       {(terminalError || sessionsQuery.error) && !confirmOpen && (
         <div role="alert" className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-[11px] text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
           <WifiOff size={14} className="mt-px shrink-0" aria-hidden="true" />

@@ -112,7 +112,7 @@ def test_stream_capture_helper_emits_a_bounded_jpeg_frame(monkeypatch):
 
     from PIL import Image, ImageGrab
 
-    from labguard_client.features.screenshots import helper
+    from labguard_client.features.remote_desktop import helper
 
     test_image = Image.effect_noise((640, 480), 80).convert("RGB")
     previous_frame = io.BytesIO()
@@ -153,7 +153,7 @@ def test_stream_capture_helper_uses_selected_resolution_and_quality(monkeypatch)
 
     from PIL import Image, ImageGrab
 
-    from labguard_client.features.screenshots import helper
+    from labguard_client.features.remote_desktop import helper
 
     image = Image.new("RGB", (640, 480), "black")
     thumbnail_sizes = []
@@ -196,7 +196,7 @@ def test_stream_capture_keeps_dimensions_stable_when_jpeg_size_exceeds_limit(mon
 
     from PIL import Image, ImageGrab
 
-    from labguard_client.features.screenshots import helper
+    from labguard_client.features.remote_desktop import helper
 
     image = Image.effect_noise((1920, 1080), 80).convert("RGB")
     saved_frames = []
@@ -245,7 +245,7 @@ def test_stream_capture_keeps_dimensions_stable_when_jpeg_size_exceeds_limit(mon
 def test_stream_capture_helper_accepts_interactive_input_mode(monkeypatch):
     import sys
 
-    from labguard_client.features.screenshots import helper
+    from labguard_client.features.remote_desktop import helper
 
     calls = []
     monkeypatch.setattr(
@@ -259,7 +259,8 @@ def test_stream_capture_helper_accepts_interactive_input_mode(monkeypatch):
     monkeypatch.setattr(
         helper,
         "_stream_frames",
-        lambda width, height, quality, interactive=False, max_frame_bytes=None: calls.append(
+        lambda width, height, quality, interactive=False,
+        follow_input_desktop=False, max_frame_bytes=None: calls.append(
             (width, height, quality, interactive, max_frame_bytes),
         ) or 0,
     )
@@ -275,7 +276,7 @@ def test_remote_input_apply_failure_does_not_stop_video_capture(monkeypatch):
     from uuid import uuid4
 
     from labguard_client.features.remote_desktop import input as remote_input
-    from labguard_client.features.screenshots import helper
+    from labguard_client.features.remote_desktop import helper
 
     events = [
         {

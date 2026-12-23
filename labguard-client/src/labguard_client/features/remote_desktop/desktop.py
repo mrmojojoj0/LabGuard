@@ -7,6 +7,7 @@ import sys
 from ctypes import wintypes
 
 _DESKTOP_ALL_ACCESS = 0x01FF
+_DESKTOP_READOBJECTS = 0x0001
 _UOI_NAME = 2
 
 
@@ -66,6 +67,42 @@ class InputDesktopSwitcher:
         self._reported_error = True
         print(f"LG_DESKTOP_ERROR:{operation}", file=sys.stderr, flush=True)
 
+    def _report_state(self, name: str) -> None:
+        self.current_name = name
+        self._reported_error = False
+        print(
+            "LG_DESKTOP:" + json.dumps({"name": name}, separators=(",", ":")),
+            file=sys.stderr,
+            flush=True,
+        )
+
+    def observe_input_desktop(self) -> bool:
+        """Report the active desktop name without switching this thread."""
+        if _user32 is None:
+            return False
+        handle = _user32.OpenInputDesktop(0, False, _DESKTOP_READOBJECTS)
+        if not handle:
+            self._report_error("open_input_desktop")
+            return False
+        try:
+            name = self._desktop_name(handle)
+        finally:
+            _user32.CloseDesktop(handle)
+        if not name or name == "?":
+            self._report_error("read_input_desktop")
+            return False
+        changed = name != self.current_name
+        recovered = self._reported_error
+        self.current_name = name
+        self._reported_error = False
+        if changed or recovered:
+            print(
+                "LG_DESKTOP:" + json.dumps({"name": name}, separators=(",", ":")),
+                file=sys.stderr,
+                flush=True,
+            )
+        return changed or recovered
+
     def follow_input_desktop(self) -> bool:
         """Attach this thread to the current input desktop when it changes."""
         if _user32 is None:
@@ -78,6 +115,8 @@ class InputDesktopSwitcher:
         name = self._desktop_name(handle)
         if name == self.current_name:
             _user32.CloseDesktop(handle)
+            if self._reported_error:
+                self._report_state(name)
             return False
         if not _user32.SetThreadDesktop(handle):
             _user32.CloseDesktop(handle)
@@ -86,13 +125,7 @@ class InputDesktopSwitcher:
 
         previous = self._handle
         self._handle = handle
-        self.current_name = name
         if previous:
             _user32.CloseDesktop(previous)
-        self._reported_error = False
-        print(
-            "LG_DESKTOP:" + json.dumps({"name": name}, separators=(",", ":")),
-            file=sys.stderr,
-            flush=True,
-        )
+        self._report_state(name)
         return True

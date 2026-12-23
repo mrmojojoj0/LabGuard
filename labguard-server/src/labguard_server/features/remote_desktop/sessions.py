@@ -72,6 +72,8 @@ class RemoteDesktopSession:
     recent_clipboard_at: deque[float] = field(default_factory=deque)
     clipboard_enabled: bool = False
     cursor_state: dict = field(default_factory=lambda: {"kind": "cursor", "cursor": "default"})
+    input_desktop_name: str = "Default"
+    input_desktop_error: str | None = None
     clipboard_payload: str | None = None
     input_results: deque[dict] = field(default_factory=deque)
 
@@ -234,6 +236,25 @@ def _valid_clipboard_update(payload) -> bool:
     return len(decoded) <= MAX_CLIPBOARD_BYTES
 
 
+def _valid_desktop_state_update(payload) -> bool:
+    if (
+        not isinstance(payload, dict)
+        or set(payload) != {"kind", "name", "error"}
+        or payload.get("kind") != "desktop.state"
+    ):
+        return False
+    name = payload.get("name")
+    error = payload.get("error")
+    return (
+        isinstance(name, str)
+        and 0 < len(name) <= 64
+        and (
+            error is None
+            or isinstance(error, str) and len(error) <= 64
+        )
+    )
+
+
 def publish_remote_desktop_frame(application, device_id: UUID, packet: bytes) -> bool:
     from labguard_server.features.screenshots.streaming import decode_screen_frame
 
@@ -385,6 +406,9 @@ async def accept_remote_desktop_device_offer(
                     logger.warning("Rate-limited Remote Desktop clipboard update from device")
                     return
                 session.clipboard_payload = payload["text_base64"]
+            elif _valid_desktop_state_update(payload):
+                session.input_desktop_name = payload["name"]
+                session.input_desktop_error = payload["error"]
             else:
                 logger.warning("Rejected malformed Remote Desktop device message")
                 return

@@ -231,7 +231,7 @@ def start_elevated_input_bridge(cancel_event=None):
         python_executable,
         "-I",
         "-m",
-        "labguard_client.features.screenshots.helper",
+        "labguard_client.features.remote_desktop.helper",
         "--elevated-input-broker",
         str(port),
         secret,
@@ -357,7 +357,7 @@ def run_elevated_input_broker(port: int, secret: str) -> int:
         worker_args = [
             "-I",
             "-m",
-            "labguard_client.features.screenshots.helper",
+            "labguard_client.features.remote_desktop.helper",
             "--elevated-input-worker",
             str(port),
             secret,

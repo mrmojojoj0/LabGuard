@@ -156,8 +156,10 @@ export const devicesApi = {
         hotspot_x?: number;
         hotspot_y?: number;
       };
+      input_desktop_name: string;
+      input_desktop_error: string | null;
       clipboard_text_base64: string | null;
-      input_results: { accepted?: boolean }[];
+      input_results: { accepted?: boolean; code?: string }[];
     }>(`/devices/${deviceId}/remote-desktop/${encodeURIComponent(sessionId)}/state`),
   setRemoteDesktopClipboardSharing: (
     deviceId: string,
