@@ -5,9 +5,9 @@ client. This script reads uninstall registry entries and runs only ``winget list
 It never launches an UninstallString, msiexec, or ``winget uninstall``.
 
 Examples (from the repository root):
-    py -3.12 test/uninstall_debug.py --filter "Stack Builder"
-    py -3.12 test/uninstall_debug.py --filter "Vendor App" --resolve
-    py -3.12 test/uninstall_debug.py --filter "Vendor App" > test/uninstall_debug.txt
+    py -3.12 labguard-client/tools/uninstall_debug.py --filter "Stack Builder"
+    py -3.12 labguard-client/tools/uninstall_debug.py --filter "Vendor App" --resolve
+    py -3.12 labguard-client/tools/uninstall_debug.py --filter "Vendor App" > labguard-client/tools/uninstall_debug.txt
 
 The output can contain local install paths and registered command arguments.
 Review it before sharing it outside your machine.
@@ -27,7 +27,7 @@ import sys
 from typing import Any
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 CLIENT_SOURCE = ROOT / "labguard-client" / "src"
 if str(CLIENT_SOURCE) not in sys.path:
     sys.path.insert(0, str(CLIENT_SOURCE))

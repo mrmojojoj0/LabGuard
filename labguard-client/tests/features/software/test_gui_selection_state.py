@@ -21,9 +21,9 @@ import pytest
 _CLIENT_SRC = Path(__file__).resolve().parents[3] / "src"
 if str(_CLIENT_SRC) not in sys.path:
     sys.path.insert(0, str(_CLIENT_SRC))
-_REPO_ROOT = _CLIENT_SRC.parent.parent
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
+_CLIENT_TOOLS = Path(__file__).resolve().parents[3] / "tools"
+if str(_CLIENT_TOOLS) not in sys.path:
+    sys.path.insert(0, str(_CLIENT_TOOLS))
 
 from labguard_client.features.software import gui_automation as gui  # noqa: E402
 import gui_tester  # noqa: E402

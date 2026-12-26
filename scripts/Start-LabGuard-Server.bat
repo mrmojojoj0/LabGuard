@@ -1,6 +1,6 @@
 @echo off
 setlocal
-set "ROOT=%~dp0"
+set "ROOT=%~dp0..\"
 set "SERVER=%ROOT%labguard-server"
 set "HOST=%LABGUARD_HOST%"
 set "PORT=%LABGUARD_PORT%"

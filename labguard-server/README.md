@@ -50,7 +50,7 @@ Create the first administrator interactively (password is prompted and hashed wi
 python -m labguard_server.cli create-admin --username lab-admin --role SUPER_ADMIN
 ~~~
 
-Start the server locally with `Start-LabGuard-Server.bat` from the repository root. It defaults to `127.0.0.1:8000`. Set `LABGUARD_HOST=0.0.0.0` and `LABGUARD_PORT=8000` in the launching shell for LAN testing. See `../docs/LabGuard_LAN_Deployment.md` for client, dashboard, firewall and TLS setup.
+Start the server locally with `scripts/Start-LabGuard-Server.bat` from the repository root. It defaults to `127.0.0.1:8000`. Set `LABGUARD_HOST=0.0.0.0` and `LABGUARD_PORT=8000` in the launching shell for LAN testing. See `../docs/LabGuard_LAN_Deployment.md` for client, dashboard, firewall and TLS setup.
 
 The API is versioned under /api/v1. Liveness and readiness are /api/v1/health/live and /api/v1/health/ready. Interactive API docs should be disabled or access-restricted at the production ingress; this initial foundation does not yet implement an authenticated OpenAPI UI policy.
 

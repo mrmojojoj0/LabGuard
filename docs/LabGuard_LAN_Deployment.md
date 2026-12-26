@@ -8,8 +8,8 @@ This guide covers local development and trusted-subnet LAN testing for the curre
 2. In PowerShell from the repository root, start the server and dashboard separately:
 
    ```powershell
-   .\Start-LabGuard-Server.bat
-   .\Start-LabGuard-Dashboard.bat
+   .\scripts\Start-LabGuard-Server.bat
+   .\scripts\Start-LabGuard-Dashboard.bat
    ```
 
 3. Open the Vite address shown in its terminal, usually `http://127.0.0.1:5173`. Sign in, generate an eight-character, one-time enrollment code, and keep it available for the client.
@@ -17,10 +17,10 @@ This guide covers local development and trusted-subnet LAN testing for the curre
 
    ```powershell
    $env:LABGUARD_ALLOW_INSECURE_DEV = '1'
-   .\Start-LabGuard-Client.bat enroll
+   .\scripts\Start-LabGuard-Client.bat enroll
    ```
 
-   After approval, run `Start-LabGuard-Client.bat` without arguments.
+   After approval, run `scripts\Start-LabGuard-Client.bat` without arguments.
 
 ## LAN testing: one server and multiple client PCs
 
@@ -31,11 +31,11 @@ On the server PC, set its bind address and start the API and dashboard:
 ```powershell
 $env:LABGUARD_HOST = '0.0.0.0'
 $env:LABGUARD_PORT = '8000'
-.\Start-LabGuard-Server.bat
+.\scripts\Start-LabGuard-Server.bat
 $env:LABGUARD_DASHBOARD_HOST = '0.0.0.0'
 $env:LABGUARD_DASHBOARD_PORT = '5173'
 $env:LABGUARD_API_PROXY_TARGET = 'http://127.0.0.1:8000'
-.\Start-LabGuard-Dashboard.bat
+.\scripts\Start-LabGuard-Dashboard.bat
 ```
 
 Allow only private-profile, local-subnet traffic to the development ports. Run PowerShell as Administrator on the server PC:
@@ -50,10 +50,10 @@ Open `http://<server-lan-ip>:5173` from an admin PC, sign in, and generate an ei
 ```powershell
 $env:LABGUARD_SERVER_URL = 'http://<server-lan-ip>:8000'
 $env:LABGUARD_ALLOW_INSECURE_DEV = '1'
-.\Start-LabGuard-Client.bat enroll
+.\scripts\Start-LabGuard-Client.bat enroll
 ```
 
-After admin approval, start the agent with `.\Start-LabGuard-Client.bat`. The agent uses HTTPS/WSS with certificate verification by default. Plain HTTP/WS is accepted only when `LABGUARD_ALLOW_INSECURE_DEV=1` is explicitly set; do not use that mode on an untrusted network. A safer LAN setup uses HTTPS and WSS with a certificate whose name matches the server URL and whose issuing CA is trusted by each PC.
+After admin approval, start the agent with `.\scripts\Start-LabGuard-Client.bat`. The agent uses HTTPS/WSS with certificate verification by default. Plain HTTP/WS is accepted only when `LABGUARD_ALLOW_INSECURE_DEV=1` is explicitly set; do not use that mode on an untrusted network. A safer LAN setup uses HTTPS and WSS with a certificate whose name matches the server URL and whose issuing CA is trusted by each PC.
 
 The dashboard's administrator event stream uses the authenticated session cookie over its same-origin `/api/v1/admin/events` endpoint. The device-agent WebSocket remains a separate protocol and is never used to authenticate administrators.
 

@@ -28,7 +28,7 @@ echo Building and restarting LabGuard Client...
 call cloudflared tunnel run
 if errorlevel 1 goto :launcher_failed
 
-echo See docs\LabGuard_LAN_Deployment.md for local and LAN configuration.
+echo See "%~dp0..\docs\LabGuard_LAN_Deployment.md" for local and LAN configuration.
 pause
 exit /b 0
 

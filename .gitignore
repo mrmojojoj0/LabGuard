@@ -8,6 +8,10 @@
 __pycache__/
 *.py[cod]
 .venv/
+.pytest_cache/
+*.egg-info/
+build/
+dist/
 
 # Node
 node_modules/
@@ -27,8 +31,3 @@ labguard-server/logs/
 *.exe
 *.msi
 *.msix
-test
-!test/
-test/*
-!test/test_gui_extractor.py
-!test/uninstall_debug.py

@@ -21,7 +21,7 @@ import time
 from typing import Any
 
 
-_CLIENT_SOURCE = Path(__file__).resolve().parent / "labguard-client" / "src"
+_CLIENT_SOURCE = Path(__file__).resolve().parents[1] / "src"
 if _CLIENT_SOURCE.is_dir() and str(_CLIENT_SOURCE) not in sys.path:
     sys.path.insert(0, str(_CLIENT_SOURCE))
 

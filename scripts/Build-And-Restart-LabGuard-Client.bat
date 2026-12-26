@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
 
-set "ROOT=%~dp0"
+set "ROOT=%~dp0..\"
 set "CLIENT_ROOT=%ROOT%labguard-client"
 set "PYTHON="
 set "SERVICE=LabGuardAgent"
