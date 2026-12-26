@@ -907,7 +907,7 @@ export function DeviceDetailPage() {
                     ? `Restart was not scheduled. ${restartDevice.error.message}`
                     : lockDevice.isError
                       ? `Windows workstation could not be locked. ${lockDevice.error.message}`
-                      : `Windows workstation could not be unlocked. ${unlockDevice.error.message}`}
+                      : `Windows workstation could not be unlocked. ${unlockDevice.error?.message}`}
               </div>
             )}
             <div className="grid gap-2">

@@ -617,14 +617,14 @@ class GuiAutomationSession:
         listener.settimeout(_WORKER_START_TIMEOUT)
         secret = secrets.token_urlsafe(32)
         environment = None
-        user_token = primary_token = None
+        service_token = primary_token = None
         try:
             try:
+                import win32api
                 import win32con
                 import win32profile
                 import win32process
                 import win32security
-                import win32ts
             except ImportError as exc:
                 raise GuiAutomationError("gui_windows_dependencies_missing") from exc
 
@@ -633,19 +633,20 @@ class GuiAutomationSession:
             session_id = int(get_session_id())
             if session_id in (0, 0xFFFFFFFF):
                 raise GuiAutomationError("interactive_user_session_unavailable")
-            user_token = win32ts.WTSQueryUserToken(session_id)
+            service_token = win32security.OpenProcessToken(
+                win32api.GetCurrentProcess(), win32security.TOKEN_ALL_ACCESS)
             primary_token = win32security.DuplicateTokenEx(
-                user_token,
+                service_token,
                 win32security.SecurityImpersonation,
                 win32con.MAXIMUM_ALLOWED,
                 win32security.TokenPrimary,
                 None,
             )
+            win32security.SetTokenInformation(
+                primary_token, win32security.TokenSessionId, session_id)
             environment = win32profile.CreateEnvironmentBlock(primary_token, False)
-            user_profile = environment.get("USERPROFILE")
-            if not user_profile:
-                raise GuiAutomationError("interactive_user_profile_unavailable")
-            working_dir = Path(user_profile) / "Downloads" / "LabGuard"
+            user_profile = active_console_user_profile()
+            working_dir = user_profile / "Downloads" / "LabGuard"
             working_dir.mkdir(parents=True, exist_ok=True)
             if self._installer_path is not None:
                 try:
@@ -661,12 +662,13 @@ class GuiAutomationSession:
             encoded_identity = base64.urlsafe_b64encode(
                 json.dumps(self._installer_identity, separators=(",", ":")).encode("utf-8")
             ).decode("ascii")
+            # The service token is already privileged; bypass the UAC bootstrap.
             command = subprocess.list2cmdline([
                 str(python_executable), "-I", "-m", _WORKER_MODULE,
                 "--worker-port", str(listener.getsockname()[1]),
                 "--worker-secret", secret,
                 "--worker-identity", encoded_identity,
-                "--worker-bootstrap",
+                "--worker-service",
             ])
             startup = win32process.STARTUPINFO()
             startup.dwFlags |= win32con.STARTF_USESHOWWINDOW
@@ -711,7 +713,7 @@ class GuiAutomationSession:
                     win32profile.DestroyEnvironmentBlock(environment)
                 except Exception:
                     pass
-            for token in (primary_token, user_token):
+            for token in (primary_token, service_token):
                 if token is not None:
                     try:
                         token.Close()
@@ -851,6 +853,7 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--worker-bootstrap", action="store_true")
     mode.add_argument("--worker-elevated", action="store_true")
+    mode.add_argument("--worker-service", action="store_true")
     args = parser.parse_args()
     try:
         identity = json.loads(base64.urlsafe_b64decode(args.worker_identity.encode("ascii")))

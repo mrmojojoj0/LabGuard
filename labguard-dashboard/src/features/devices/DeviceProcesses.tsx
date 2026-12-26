@@ -69,30 +69,30 @@ type ConfirmState =
 
 type GroupProgress = { active: boolean; total: number; completed: number; succeeded: number };
 
-function barColor(percent: number) {
-  if (percent >= 90) return "bg-[var(--color-danger)]";
-  if (percent >= 80) return "bg-[var(--color-warning)]";
-  return "bg-[var(--color-primary)]";
-}
+// function barColor(percent: number) {
+//   if (percent >= 90) return "bg-[var(--color-danger)]";
+//   if (percent >= 80) return "bg-[var(--color-warning)]";
+//   return "bg-[var(--color-primary)]";
+// }
 
-function MiniBar({ percent, label }: { percent: number; label: string }) {
-  const clamped = Math.min(100, Math.max(0, percent));
-  return (
-    <span
-      className="mt-1 block h-1 w-16 overflow-hidden rounded-full bg-[var(--color-border)]"
-      role="progressbar"
-      aria-label={label}
-      aria-valuenow={Math.round(clamped)}
-      aria-valuemin={0}
-      aria-valuemax={100}
-    >
-      <span
-        className={`block h-full rounded-full motion-safe:transition-[width] ${barColor(clamped)}`}
-        style={{ width: `${clamped}%` }}
-      />
-    </span>
-  );
-}
+// function MiniBar({ percent, label }: { percent: number; label: string }) {
+//   const clamped = Math.min(100, Math.max(0, percent));
+//   return (
+//     <span
+//       className="mt-1 block h-1 w-16 overflow-hidden rounded-full bg-[var(--color-border)]"
+//       role="progressbar"
+//       aria-label={label}
+//       aria-valuenow={Math.round(clamped)}
+//       aria-valuemin={0}
+//       aria-valuemax={100}
+//     >
+//       <span
+//         className={`block h-full rounded-full motion-safe:transition-[width] ${barColor(clamped)}`}
+//         style={{ width: `${clamped}%` }}
+//       />
+//     </span>
+//   );
+// }
 
 export function DeviceProcesses({ deviceId, totalMemoryBytes }: { deviceId: string; totalMemoryBytes?: number }) {
   const toast = useToast();

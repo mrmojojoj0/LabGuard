@@ -98,11 +98,11 @@ export function DeviceRemoteAccess({
         ? <DeviceRemoteDesktop key={"browser-" + deviceId} deviceId={deviceId} />
         : mode === "terminal" && canUseTerminal
           ? <div className="grid gap-4">
-              <Panel>
+              {/* <Panel>
                 <p className="m-0 text-[13px] leading-relaxed text-[var(--color-muted)]">
                   Target: <strong className="font-semibold text-[var(--color-foreground)]">{deviceLabel}</strong>. Each terminal session automatically closes after 60 minutes. You can close it sooner at any time.
                 </p>
-              </Panel>
+              </Panel> */}
               <DeviceTerminal key={"terminal-" + deviceId} deviceId={deviceId} isOnline={isOnline} />
             </div>
           : <DeviceRdpAccess key={"windows-" + deviceId} deviceId={deviceId} />}

@@ -263,36 +263,48 @@ def _detect_frame(application, encrypted_uri: str) -> tuple[list[tuple[str, int,
 
 def _sample_camera(application, camera_id: UUID) -> None:
     factory = application.state.session_factory
-    db: Session = factory()
     try:
-        camera = db.get(LabCamera, camera_id)
-        if camera is None:
-            return
-        if not camera.enabled:
-            camera.state = "DISABLED"
-            application.state.camera_frames.pop(camera.id, None)
-            db.commit()
-            return
+        with factory() as db:
+            camera = db.get(LabCamera, camera_id)
+            if camera is None:
+                application.state.camera_frames.pop(camera_id, None)
+                return
+            if not camera.enabled:
+                camera.state = "DISABLED"
+                application.state.camera_frames.pop(camera.id, None)
+                db.commit()
+                return
+            encrypted_uri = camera.stream_uri_encrypted
+
         try:
-            detections, preview = _detect_frame(application, camera.stream_uri_encrypted)
+            detections, preview = _detect_frame(application, encrypted_uri)
         except Exception as exc:
             if isinstance(exc, ImportError):
                 code = "camera_dependencies_unavailable"
             else:
                 code = str(exc) if str(exc).startswith("camera_") else "camera_sample_failed"
-            camera.state, camera.error_code = "ERROR", code
-            application.state.camera_frames.pop(camera.id, None)
-            db.commit()
+            with factory() as db:
+                camera = db.get(LabCamera, camera_id)
+                if camera is not None and camera.enabled:
+                    camera.state, camera.error_code = "ERROR", code
+                    db.commit()
+            application.state.camera_frames.pop(camera_id, None)
             return
+
         now = now_utc()
         evidence_path = None
         if detections:
             try:
-                recent_evidence = db.scalar(select(LabCameraDetection.image_path).where(
-                    LabCameraDetection.camera_id == camera.id,
-                    LabCameraDetection.image_path.is_not(None),
-                    LabCameraDetection.occurred_at >= now - timedelta(minutes=1))
-                    .order_by(LabCameraDetection.occurred_at.desc()).limit(1))
+                with factory() as db:
+                    camera = db.get(LabCamera, camera_id)
+                    if camera is None or not camera.enabled:
+                        application.state.camera_frames.pop(camera_id, None)
+                        return
+                    recent_evidence = db.scalar(select(LabCameraDetection.image_path).where(
+                        LabCameraDetection.camera_id == camera_id,
+                        LabCameraDetection.image_path.is_not(None),
+                        LabCameraDetection.occurred_at >= now - timedelta(minutes=1))
+                        .order_by(LabCameraDetection.occurred_at.desc()).limit(1))
                 if recent_evidence:
                     candidate = Path(recent_evidence)
                     if (candidate.resolve().parent == _camera_evidence_root(application.state.settings)
@@ -300,38 +312,51 @@ def _sample_camera(application, camera_id: UUID) -> None:
                             and candidate.stat().st_mtime > (now - timedelta(minutes=1)).timestamp()):
                         evidence_path = candidate
                 if evidence_path is None:
-                    evidence_path = _save_evidence_frame(application.state.settings, camera.id, now, preview)
+                    evidence_path = _save_evidence_frame(
+                        application.state.settings, camera_id, now, preview,
+                    )
             except Exception:
-                camera.state, camera.error_code = "ERROR", "camera_evidence_storage_failed"
-                application.state.camera_frames.pop(camera.id, None)
-                db.commit()
-                logger.exception("Camera evidence could not be saved camera_id=%s", camera.id)
+                logger.exception("Camera evidence could not be saved camera_id=%s", camera_id)
+                with factory() as db:
+                    camera = db.get(LabCamera, camera_id)
+                    if camera is not None and camera.enabled:
+                        camera.state, camera.error_code = "ERROR", "camera_evidence_storage_failed"
+                        db.commit()
+                application.state.camera_frames.pop(camera_id, None)
                 return
-        camera.state, camera.error_code, camera.last_frame_at = "ONLINE", None, now
-        application.state.camera_frames[camera.id] = (now, preview)
-        for label, count, confidence in detections:
-            prior = db.scalar(select(LabCameraDetection).where(
-                LabCameraDetection.camera_id == camera.id, LabCameraDetection.label == label,
-                LabCameraDetection.occurred_at >= now - timedelta(minutes=1))
-                .order_by(LabCameraDetection.occurred_at.desc()).limit(1))
-            if prior:
-                prior.count, prior.confidence, prior.occurred_at = count, confidence, now
-                prior.image_path = str(evidence_path) if evidence_path else None
-            else:
-                db.add(LabCameraDetection(camera_id=camera.id, room_id=camera.room_id,
-                    label=label, count=count, confidence=confidence, occurred_at=now,
-                    image_path=str(evidence_path) if evidence_path else None))
-        db.execute(delete(LabCameraDetection).where(
-            LabCameraDetection.occurred_at < now - timedelta(days=application.state.settings.camera_event_retention_days)))
-        db.commit()
+
+        with factory() as db:
+            camera = db.get(LabCamera, camera_id)
+            if camera is None or not camera.enabled:
+                application.state.camera_frames.pop(camera_id, None)
+                return
+            room_id = camera.room_id
+            camera.state, camera.error_code, camera.last_frame_at = "ONLINE", None, now
+            for label, count, confidence in detections:
+                prior = db.scalar(select(LabCameraDetection).where(
+                    LabCameraDetection.camera_id == camera.id,
+                    LabCameraDetection.label == label,
+                    LabCameraDetection.occurred_at >= now - timedelta(minutes=1))
+                    .order_by(LabCameraDetection.occurred_at.desc()).limit(1))
+                if prior:
+                    prior.count, prior.confidence, prior.occurred_at = count, confidence, now
+                    prior.image_path = str(evidence_path) if evidence_path else None
+                else:
+                    db.add(LabCameraDetection(camera_id=camera.id, room_id=camera.room_id,
+                        label=label, count=count, confidence=confidence, occurred_at=now,
+                        image_path=str(evidence_path) if evidence_path else None))
+            db.execute(delete(LabCameraDetection).where(
+                LabCameraDetection.occurred_at < now - timedelta(
+                    days=application.state.settings.camera_event_retention_days,
+                )))
+            db.commit()
+
+        application.state.camera_frames[camera_id] = (now, preview)
         if detections:
             application.state.admin_events.publish({"type": "camera.detection", "camera_id": str(camera_id),
-                "room_id": str(camera.room_id), "occurred_at": now.isoformat()})
+                "room_id": str(room_id), "occurred_at": now.isoformat()})
     except Exception:
-        db.rollback()
         logger.exception("Camera sample persistence failed")
-    finally:
-        db.close()
 
 
 async def lab_camera_monitor(application) -> None:

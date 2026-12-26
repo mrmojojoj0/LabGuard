@@ -139,13 +139,6 @@ def launch_installer(installer_path: Path) -> LaunchedInstaller:
                 shell=False,
             )
         except OSError as exc:
-            if getattr(exc, "winerror", None) == 740:
-                return _shell_execute_installer(
-                    Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "msiexec.exe",
-                    "runas",
-                    subprocess.list2cmdline(["/i", str(installer_path)]),
-                    working_directory=installer_path.parent,
-                )
             raise GuiAutomationError(
                 f"installer_launch_failed_{getattr(exc, 'winerror', None) or exc.errno or 'unknown'}"
             ) from exc
@@ -158,8 +151,6 @@ def launch_installer(installer_path: Path) -> LaunchedInstaller:
                 shell=False,
             )
         except OSError as exc:
-            if getattr(exc, "winerror", None) == 740:
-                return _shell_execute_installer(installer_path, "runas")
             raise GuiAutomationError(
                 f"installer_launch_failed_{getattr(exc, 'winerror', None) or exc.errno or 'unknown'}"
             ) from exc
@@ -224,11 +215,6 @@ def launch_uninstaller(executable: Path, arguments: tuple[str, ...]) -> Launched
             process = subprocess.Popen(
                 [str(resolved), *arguments], cwd=str(resolved.parent), shell=False)
     except OSError as exc:
-        if getattr(exc, "winerror", None) == 740:
-            return _shell_execute_installer(
-                resolved, "runas", parameters,
-                working_directory=resolved.parent,
-            )
         raise GuiAutomationError(
             f"uninstaller_launch_failed_{getattr(exc, 'winerror', None) or exc.errno or 'unknown'}"
         ) from exc
