@@ -40,7 +40,6 @@ import {
   Settings,
   Sun,
   Usb,
-  Video,
   UserRoundCheck,
   X,
 } from "lucide-react";
@@ -95,7 +94,6 @@ const groups: { title: string; items: Nav[] }[] = [
       { label: "Process Monitoring", path: "/processes", icon: Activity, subtitle: "Running programs across labs" },
       { label: "Network Monitoring", path: "/network", icon: Network, subtitle: "Connections and traffic" },
       { label: "USB Monitoring", path: "/usb", icon: Usb, subtitle: "USB device activity" },
-      { label: "Lab Cameras", path: "/cameras", icon: Video, subtitle: "Camera feeds and detections" },
       { label: "Remote Desktop", path: "/remote-access", icon: Headphones, subtitle: "Control a computer remotely" },
       { label: "Screenshots", path: "/screenshots", icon: Camera, subtitle: "Live screen previews" },
       { label: "File uploads", path: "/files", icon: FileUp, subtitle: "Files sent from devices" },
@@ -812,12 +810,6 @@ function AdminEventBridge() {
     };
     stream.addEventListener("exam.updated", refreshExams);
     stream.addEventListener("exam.violation", refreshExams);
-    const refreshCameras = () => {
-      void queryClient.invalidateQueries({ queryKey: ["lab-cameras"] });
-      void queryClient.invalidateQueries({ queryKey: ["lab-camera-detections"] });
-    };
-    stream.addEventListener("camera.updated", refreshCameras);
-    stream.addEventListener("camera.detection", refreshCameras);
     const deviceDeleted = (event: MessageEvent<string>) => {
       const id = (JSON.parse(event.data) as { device_id: string }).device_id;
       queryClient.setQueryData<Device[]>(["devices"], (current) =>

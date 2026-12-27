@@ -8,6 +8,7 @@ import zlib
 import zipfile
 from datetime import timedelta, timezone
 from email.parser import Parser
+from packaging.utils import InvalidWheelFilename, canonicalize_name, parse_wheel_filename
 from packaging.version import InvalidVersion, Version
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -139,7 +140,7 @@ def store_upload(db: Session, settings, upload: UploadFile, admin_id: UUID) -> d
     agent_version = None
     if Path(filename).suffix.casefold() == ".whl":
         try:
-            agent_version = _agent_wheel_version(target)
+            agent_version = _agent_wheel_version(target, filename)
         except (OSError, ValueError, RuntimeError, zlib.error, zipfile.BadZipFile, UnicodeDecodeError):
             _remove_stored_path(target)
             return _upload_result(filename=filename, status="FAILED",
@@ -172,7 +173,7 @@ def store_upload(db: Session, settings, upload: UploadFile, admin_id: UUID) -> d
                           agent_version=agent_version)
 
 
-def _agent_wheel_version(path: Path) -> str:
+def _agent_wheel_version(path: Path, filename: str) -> str:
     """Read bounded wheel metadata without extracting or executing the upload."""
     try:
         with zipfile.ZipFile(path) as archive:
@@ -192,9 +193,16 @@ def _agent_wheel_version(path: Path) -> str:
     if normalized_name != "labguard-client" or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.!+_-]{0,49}", version):
         raise ValueError("Wheel is not a supported LabGuard client package")
     try:
-        return str(Version(version))
+        metadata_version = Version(version)
     except InvalidVersion as exc:
         raise ValueError("Wheel version is invalid") from exc
+    try:
+        distribution, wheel_version, _build, _tags = parse_wheel_filename(filename)
+    except InvalidWheelFilename as exc:
+        raise ValueError("Wheel filename is invalid") from exc
+    if canonicalize_name(distribution) != "labguard-client" or wheel_version != metadata_version:
+        raise ValueError("Wheel filename does not match LabGuard metadata")
+    return str(metadata_version)
 
 
 def file_upload_out(row: FileUpload, uploaded_by: str | None = None) -> dict:

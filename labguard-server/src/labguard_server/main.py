@@ -23,7 +23,7 @@ from labguard_server.api.websocket import (
 from labguard_server.features.software.jobs import software_job_monitor
 from labguard_server.features.screenshots.service import screenshot_retention_monitor
 from labguard_server.features.exams.management import exam_monitor, exam_evidence_monitor
-from labguard_server.features.cameras.monitoring import camera_evidence_retention_monitor, lab_camera_monitor
+from labguard_server.features.cameras.monitoring import camera_evidence_retention_monitor
 from labguard_server.features.files.uploads import file_upload_retention_monitor
 from labguard_server.features.terminal.api import router as terminal_router
 from labguard_server.features.screenshots.stream_api import router as screen_stream_router
@@ -115,7 +115,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         screenshot_monitor = asyncio.create_task(screenshot_retention_monitor(application))
         exam_schedule_monitor = asyncio.create_task(exam_monitor(application))
         exam_evidence_task = asyncio.create_task(exam_evidence_monitor(application))
-        camera_monitor_task = asyncio.create_task(lab_camera_monitor(application))
+        # Stream sampling is deprecated. Keep evidence cleanup active for stored records.
         camera_evidence_retention_task = asyncio.create_task(camera_evidence_retention_monitor(application))
         file_upload_monitor = asyncio.create_task(file_upload_retention_monitor(application))
         terminal_monitor = asyncio.create_task(terminal_session_monitor(application))
@@ -138,7 +138,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             screenshot_monitor.cancel()
             exam_schedule_monitor.cancel()
             exam_evidence_task.cancel()
-            camera_monitor_task.cancel()
             camera_evidence_retention_task.cancel()
             file_upload_monitor.cancel()
             terminal_monitor.cancel()
@@ -164,10 +163,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 pass
             try:
                 await exam_evidence_task
-            except asyncio.CancelledError:
-                pass
-            try:
-                await camera_monitor_task
             except asyncio.CancelledError:
                 pass
             try:

@@ -23,6 +23,7 @@ from datetime import UTC, datetime, timedelta
 from email.parser import Parser
 from uuid import UUID
 
+from packaging.utils import InvalidWheelFilename, canonicalize_name, parse_wheel_filename
 from packaging.version import InvalidVersion, Version
 
 MAX_WHEEL_BYTES = 2 * 1024 * 1024 * 1024
@@ -76,6 +77,25 @@ def _current_version() -> Version:
         raise AgentUpdateError("installed_version_unavailable") from exc
 
 
+def _validated_wheel_filename(filename: object, target: Version) -> str:
+    if (not isinstance(filename, str) or len(filename) > 255
+            or Path(filename).name != filename or Path(filename).suffix.casefold() != ".whl"
+            or any(char in filename for char in ("/", "\\", ":", "\x00", '"', "|", "?", "*"))):
+        raise AgentUpdateError("invalid_update_filename")
+    try:
+        distribution, version, _build, _tags = parse_wheel_filename(filename)
+    except InvalidWheelFilename as exc:
+        raise AgentUpdateError("invalid_update_filename") from exc
+    if canonicalize_name(distribution) != "labguard-client" or version != target:
+        raise AgentUpdateError("invalid_update_filename")
+    return filename
+
+
+def _remove_staged_wheel(update_dir: Path, delivery_id: str) -> None:
+    (update_dir / f"{delivery_id}.whl").unlink(missing_ok=True)
+    shutil.rmtree(update_dir / delivery_id, ignore_errors=True)
+
+
 def _atomic_json(path: Path, payload: dict) -> None:
     temp = path.with_name(path.name + ".tmp")
     temp.write_text(json.dumps(payload, sort_keys=True), encoding="utf-8")
@@ -105,11 +125,6 @@ def _download_wheel(server_url: str, ssl_context: ssl.SSLContext,
         delivery_id = str(UUID(payload["delivery_id"]))
     except (TypeError, ValueError, AttributeError) as exc:
         raise AgentUpdateError("invalid_update_offer") from exc
-    filename = payload.get("filename")
-    if (not isinstance(filename, str) or len(filename) > 255
-            or Path(filename).name != filename or Path(filename).suffix.casefold() != ".whl"
-            or any(char in filename for char in ("/", "\\", ":", "\x00", '"', "|", "?", "*"))):
-        raise AgentUpdateError("invalid_update_offer")
     size = payload.get("file_size")
     digest = payload.get("sha256")
     capability = payload.get("capability")
@@ -126,6 +141,7 @@ def _download_wheel(server_url: str, ssl_context: ssl.SSLContext,
         target = Version(target_version)
     except InvalidVersion as exc:
         raise AgentUpdateError("invalid_target_version") from exc
+    filename = _validated_wheel_filename(payload.get("filename"), target)
 
     destination.parent.mkdir(parents=True, exist_ok=True)
     partial = destination.with_suffix(destination.suffix + ".part")
@@ -185,7 +201,8 @@ def schedule_agent_update(server_url: str, ssl_context: ssl.SSLContext,
     request_path = state_dir / _REQUEST_NAME
     result_path = state_dir / _RESULT_NAME
     update_dir = state_dir / "updates"
-    wheel_path = update_dir / f"{delivery_id}.whl"
+    filename = _validated_wheel_filename(payload.get("filename"), target)
+    wheel_path = update_dir / delivery_id / filename
     if current >= target:
         if request_path.is_file():
             try:
@@ -193,7 +210,7 @@ def schedule_agent_update(server_url: str, ssl_context: ssl.SSLContext,
                 if (previous.get("delivery_id") == delivery_id
                         and _request_age(request_path, previous) > _STALE_REQUEST_AGE):
                     request_path.unlink(missing_ok=True)
-                    wheel_path.unlink(missing_ok=True)
+                    _remove_staged_wheel(update_dir, delivery_id)
             except (OSError, ValueError, AttributeError):
                 if _request_age(request_path, {}) > _STALE_REQUEST_AGE:
                     request_path.unlink(missing_ok=True)
@@ -227,7 +244,7 @@ def schedule_agent_update(server_url: str, ssl_context: ssl.SSLContext,
             if _request_age(request_path, previous) <= _STALE_REQUEST_AGE:
                 return {"status": "SCHEDULED", "result_code": None, "target_path": None}
             request_path.unlink(missing_ok=True)
-            (update_dir / f"{delivery_id}.whl").unlink(missing_ok=True)
+            _remove_staged_wheel(update_dir, delivery_id)
 
     _download_wheel(server_url, ssl_context, payload, wheel_path)
     request = {
@@ -377,7 +394,12 @@ def _run_worker(state_dir: Path) -> int:
     target_version = str(Version(request["target_version"]))
     wheel_path = Path(request["wheel_path"]).resolve()
     update_root = (state_dir / "updates").resolve()
-    if (wheel_path.parent != update_root or not wheel_path.is_file()
+    expected_wheel_dir = (update_root / delivery_id).resolve()
+    try:
+        _validated_wheel_filename(wheel_path.name, Version(target_version))
+    except AgentUpdateError as exc:
+        raise RuntimeError("staged_wheel_invalid") from exc
+    if (wheel_path.parent != expected_wheel_dir or not wheel_path.is_file()
             or _wheel_version(wheel_path) != target_version):
         raise RuntimeError("staged_wheel_invalid")
 
@@ -412,6 +434,10 @@ def _run_worker(state_dir: Path) -> int:
             creationflags=flags,
         )
         if process.returncode != 0:
+            diagnostic = (process.stderr or process.stdout or "").strip()
+            logging.getLogger("labguard_client.updater").error(
+                "OTA package installer exited code %s: %s", process.returncode,
+                diagnostic[-4000:] if diagnostic else "no installer output")
             result_code = "package_install_failed"
         else:
             verify = subprocess.run(
@@ -465,12 +491,13 @@ def _run_worker(state_dir: Path) -> int:
         request_path.unlink(missing_ok=True)
         if package_backup is not None:
             shutil.rmtree(package_backup.parent, ignore_errors=True)
-        wheel_path.unlink(missing_ok=True)
+        _remove_staged_wheel(update_root, delivery_id)
         return 0
 
     _write_update_result(state_dir, delivery_id, "FAILED",
                          result_code or "update_worker_error", None)
     request_path.unlink(missing_ok=True)
+    _remove_staged_wheel(update_root, delivery_id)
     if package_backup is not None and not installed:
         shutil.rmtree(package_backup.parent, ignore_errors=True)
     return 1

@@ -10,7 +10,6 @@ import hmac
 from importlib.metadata import PackageNotFoundError, version as installed_version
 import json
 import logging
-from logging.handlers import RotatingFileHandler
 import os
 import platform
 import random
@@ -339,33 +338,6 @@ class AgentClient:
                                               capture_id: str, request_id: str | None,
                                               source: str, fingerprint: str,
                                               action: dict) -> None:
-        identity_state = getattr(self.identity, "state_file", None)
-        if identity_state is None:
-            logging.getLogger("labguard_client").warning(
-                "Software install action log unavailable (persistent state path missing)")
-            return
-
-        log_path = Path(identity_state).parent / "labguard-software-install-actions.log"
-        try:
-            log_path.parent.mkdir(parents=True, exist_ok=True)
-            logger_key = hashlib.sha256(str(log_path.resolve()).encode("utf-8")).hexdigest()
-            action_logger = logging.getLogger(
-                f"labguard_client.software_install_actions.{logger_key}")
-            action_logger.setLevel(logging.INFO)
-            action_logger.propagate = False
-            resolved_path = str(log_path.resolve())
-            if not any(getattr(handler, "baseFilename", None) == resolved_path
-                       for handler in action_logger.handlers):
-                handler = RotatingFileHandler(
-                    log_path, maxBytes=2_000_000, backupCount=4,
-                    encoding="utf-8", delay=True)
-                handler.setFormatter(logging.Formatter("%(message)s"))
-                action_logger.addHandler(handler)
-        except OSError as exc:
-            logging.getLogger("labguard_client").warning(
-                "Software install action log unavailable (%s)", type(exc).__name__)
-            return
-
         record = {
             "received_at": datetime.now(UTC).isoformat(),
             "operation": "INSTALL",
@@ -377,44 +349,12 @@ class AgentClient:
             "fingerprint": fingerprint,
             "server_action": action,
         }
-        action_logger.info("%s", json.dumps(
-            record, ensure_ascii=False, separators=(",", ":"), sort_keys=True))
+        logging.getLogger("labguard_client").info(
+            "Software install action %s",
+            json.dumps(record, ensure_ascii=False, separators=(",", ":"), sort_keys=True))
 
     def _log_software_uninstall_diagnostic(self, job_id: str, event: str,
                                            details: dict[str, Any]) -> None:
-        identity_state = getattr(self.identity, "state_file", None)
-        if identity_state is None:
-            logging.getLogger("labguard_client").warning(
-                "Software uninstall diagnostic log unavailable (persistent state path missing)")
-            return
-
-        log_path = Path(identity_state).parent / "labguard-software-uninstall.log"
-        try:
-            log_path.parent.mkdir(parents=True, exist_ok=True)
-            logger_key = hashlib.sha256(str(log_path.resolve()).encode("utf-8")).hexdigest()
-            diagnostic_logger = logging.getLogger(
-                f"labguard_client.software_uninstall.{logger_key}")
-            diagnostic_logger.setLevel(logging.INFO)
-            diagnostic_logger.propagate = False
-            resolved_path = str(log_path.resolve())
-            handler_added = not any(
-                getattr(handler, "baseFilename", None) == resolved_path
-                for handler in diagnostic_logger.handlers
-            )
-            if handler_added:
-                handler = RotatingFileHandler(
-                    log_path, maxBytes=2_000_000, backupCount=4,
-                    encoding="utf-8", delay=True)
-                handler.setFormatter(logging.Formatter("%(message)s"))
-                diagnostic_logger.addHandler(handler)
-        except OSError as exc:
-            logging.getLogger("labguard_client").warning(
-                "Software uninstall diagnostic log unavailable (%s)", type(exc).__name__)
-            return
-
-        if handler_added:
-            logging.getLogger("labguard_client").info(
-                "Software uninstall diagnostics file=%s", log_path)
         record = {
             "schema_version": 1,
             "recorded_at": datetime.now(UTC).isoformat(),
@@ -422,8 +362,9 @@ class AgentClient:
             "event": event,
             "details": details,
         }
-        diagnostic_logger.info("%s", json.dumps(
-            record, ensure_ascii=True, separators=(",", ":"), sort_keys=True))
+        logging.getLogger("labguard_client").info(
+            "Software uninstall diagnostic %s",
+            json.dumps(record, ensure_ascii=True, separators=(",", ":"), sort_keys=True))
 
     def _post(self, path: str, data: dict) -> dict:
         url = self.server_url + path

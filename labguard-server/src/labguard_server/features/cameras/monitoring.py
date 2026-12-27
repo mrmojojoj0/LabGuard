@@ -197,6 +197,13 @@ def purge_camera_evidence(settings) -> None:
             logger.exception("Could not purge abandoned camera evidence file %s", path.name)
 
 
+def purge_expired_camera_detections(application) -> None:
+    cutoff = now_utc() - timedelta(days=application.state.settings.camera_event_retention_days)
+    with application.state.session_factory() as db:
+        db.execute(delete(LabCameraDetection).where(LabCameraDetection.occurred_at < cutoff))
+        db.commit()
+
+
 def _detect_frame(application, encrypted_uri: str) -> tuple[list[tuple[str, int, float]], bytes]:
     """Open one RTSP sample, infer on it, and release the frame without writing it to disk."""
     model_path = Path(application.state.settings.camera_detection_model)
@@ -360,6 +367,7 @@ def _sample_camera(application, camera_id: UUID) -> None:
 
 
 async def lab_camera_monitor(application) -> None:
+    """Deprecated stream sampler; the application intentionally does not start it."""
     tasks: dict[UUID, asyncio.Task] = {}
     while True:
         try:
@@ -385,6 +393,7 @@ async def lab_camera_monitor(application) -> None:
 async def camera_evidence_retention_monitor(application) -> None:
     while True:
         try:
+            await asyncio.to_thread(purge_expired_camera_detections, application)
             await asyncio.to_thread(purge_camera_evidence, application.state.settings)
         except Exception:
             logger.exception("Camera evidence retention cleanup failed")

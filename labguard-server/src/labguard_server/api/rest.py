@@ -95,9 +95,9 @@ from urllib.parse import quote
 from labguard_server.features.software.discovery import (WingetDiscoveryError, get_winget_package_metadata,
                                               get_winget_version, list_winget_sources, search_winget_packages)
 from labguard_server.features.exams.management import cancel_exam, create_exam, exam_out, list_exams
-from labguard_server.features.cameras.monitoring import (camera_evidence_file, camera_out, create_camera,
+from labguard_server.features.cameras.monitoring import (camera_evidence_file,
     delete_camera, delete_camera_evidence, delete_unreferenced_camera_evidence,
-    list_cameras, list_detections, update_camera)
+    list_cameras, list_detections)
 from labguard_server.features.files.uploads import (MAX_BULK_FILES, delete_file_upload,
     download_file, list_file_uploads, store_upload)
 from labguard_server.features.files.deliveries import (create_deliveries,
@@ -2002,54 +2002,33 @@ def add_room(body: RoomCreate, admin=Depends(require_role("LAB_ADMIN", csrf=True
     return create_room(db, admin.id, body.model_dump())
 
 
-@router.get("/lab-cameras")
+@router.get("/lab-cameras", deprecated=True)
 def get_lab_cameras(room_id: UUID | None = None, _admin=Depends(require_role("VIEWER")), db: Session = Depends(get_db)):
-    return list_cameras(db, room_id)
+    return [{**camera, "state": "DEPRECATED", "error_code": "camera_monitoring_deprecated",
+             "last_frame_at": None} for camera in list_cameras(db, room_id)]
 
 
-@router.get("/lab-cameras/{camera_id}/frame")
-def get_lab_camera_frame(camera_id: UUID, request: Request,
-                         _admin=Depends(require_role("VIEWER")), db: Session = Depends(get_db)):
-    camera = db.get(LabCamera, camera_id)
-    if camera is None:
-        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "Camera not found"})
-    frame = request.app.state.camera_frames.get(camera_id)
-    if frame is None:
-        raise HTTPException(status_code=404, detail={"code": "camera_frame_unavailable", "message": "No recent camera frame is available."})
-    return Response(content=frame[1], media_type="image/jpeg", headers={"Cache-Control": "no-store, private"})
+@router.get("/lab-cameras/{camera_id}/frame", deprecated=True)
+def get_lab_camera_frame(camera_id: UUID, _admin=Depends(require_role("VIEWER"))):
+    raise HTTPException(status_code=410, detail={"code": "camera_monitoring_deprecated",
+        "message": "Lab camera monitoring is deprecated; live camera frames are no longer available."})
 
 
-@router.post("/rooms/{room_id}/cameras", status_code=201)
-def post_lab_camera(room_id: UUID, body: LabCameraCreate, request: Request,
-                    admin=Depends(require_role("LAB_ADMIN", csrf=True)), db: Session = Depends(get_db)):
-    camera = create_camera(db, request.app, room_id, body.name, body.stream_uri)
-    audit(db, admin.id, "lab_camera.create", "lab_camera", str(camera["id"]),
-          {"room_id": str(room_id), "name": camera["name"]})
-    db.commit()
-    request.app.state.admin_events.publish({"type": "camera.updated", "camera_id": str(camera["id"]),
-        "room_id": str(room_id)})
-    return camera
+@router.post("/rooms/{room_id}/cameras", status_code=201, deprecated=True)
+def post_lab_camera(room_id: UUID, body: LabCameraCreate,
+                    _admin=Depends(require_role("LAB_ADMIN", csrf=True))):
+    raise HTTPException(status_code=410, detail={"code": "camera_monitoring_deprecated",
+        "message": "Lab camera monitoring is deprecated; new cameras cannot be configured."})
 
 
-@router.patch("/lab-cameras/{camera_id}")
-def patch_lab_camera(camera_id: UUID, body: LabCameraPatch, request: Request,
-                     admin=Depends(require_role("LAB_ADMIN", csrf=True)), db: Session = Depends(get_db)):
-    camera = db.get(LabCamera, camera_id)
-    if camera is None:
-        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "Camera not found"})
-    changes = body.model_dump(exclude_unset=True)
-    if not changes or all(value is None for value in changes.values()):
-        raise HTTPException(status_code=422, detail={"code": "empty_update", "message": "Provide a camera change."})
-    result = update_camera(db, request.app, camera, changes)
-    audit(db, admin.id, "lab_camera.update", "lab_camera", str(camera_id),
-          {key: value for key, value in changes.items() if key != "stream_uri"})
-    db.commit()
-    request.app.state.admin_events.publish({"type": "camera.updated", "camera_id": str(camera_id),
-        "room_id": str(camera.room_id)})
-    return result
+@router.patch("/lab-cameras/{camera_id}", deprecated=True)
+def patch_lab_camera(camera_id: UUID, body: LabCameraPatch,
+                     _admin=Depends(require_role("LAB_ADMIN", csrf=True))):
+    raise HTTPException(status_code=410, detail={"code": "camera_monitoring_deprecated",
+        "message": "Lab camera monitoring is deprecated; camera configuration cannot be changed."})
 
 
-@router.delete("/lab-cameras/{camera_id}", status_code=204)
+@router.delete("/lab-cameras/{camera_id}", status_code=204, deprecated=True)
 def remove_lab_camera(camera_id: UUID, request: Request, admin=Depends(require_role("LAB_ADMIN", csrf=True)), db: Session = Depends(get_db)):
     camera = db.get(LabCamera, camera_id)
     if camera is None:
@@ -2066,14 +2045,14 @@ def remove_lab_camera(camera_id: UUID, request: Request, admin=Depends(require_r
     return Response(status_code=204)
 
 
-@router.get("/lab-camera-detections")
+@router.get("/lab-camera-detections", deprecated=True)
 def get_lab_camera_detections(room_id: UUID | None = None, camera_id: UUID | None = None,
                               limit: int = Query(default=100, ge=1, le=500),
                               _admin=Depends(require_role("VIEWER")), db: Session = Depends(get_db)):
     return list_detections(db, room_id, camera_id, limit)
 
 
-@router.get("/lab-camera-detections/{detection_id}/image")
+@router.get("/lab-camera-detections/{detection_id}/image", deprecated=True)
 def get_lab_camera_detection_image(detection_id: UUID, request: Request,
                                    _admin=Depends(require_role("VIEWER")), db: Session = Depends(get_db)):
     detection = db.get(LabCameraDetection, detection_id)
@@ -2085,7 +2064,7 @@ def get_lab_camera_detection_image(detection_id: UUID, request: Request,
         headers={"Cache-Control": "no-store, private", "X-Content-Type-Options": "nosniff"})
 
 
-@router.delete("/lab-camera-detections/{detection_id}", status_code=204)
+@router.delete("/lab-camera-detections/{detection_id}", status_code=204, deprecated=True)
 def remove_lab_camera_detection(detection_id: UUID, request: Request,
                                 admin=Depends(require_role("LAB_ADMIN", csrf=True)),
                                 db: Session = Depends(get_db)):
@@ -2104,7 +2083,7 @@ def remove_lab_camera_detection(detection_id: UUID, request: Request,
     return Response(status_code=204)
 
 
-@router.delete("/lab-camera-detections")
+@router.delete("/lab-camera-detections", deprecated=True)
 def clear_lab_camera_detections(request: Request, room_id: UUID | None = None, camera_id: UUID | None = None,
                                admin=Depends(require_role("LAB_ADMIN", csrf=True)),
                                db: Session = Depends(get_db)):
