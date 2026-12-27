@@ -4,7 +4,11 @@ from __future__ import annotations
 import os
 import re
 import hashlib
+import zlib
+import zipfile
 from datetime import timedelta, timezone
+from email.parser import Parser
+from packaging.version import InvalidVersion, Version
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -15,7 +19,7 @@ from sqlalchemy.orm import Session
 from labguard_server.core.models import Administrator, FileDelivery, FileUpload, now_utc
 from labguard_server.core.services import audit
 
-ALLOWED_EXTENSIONS = {".exe", ".msi", ".msix", ".appx", ".zip"}
+ALLOWED_EXTENSIONS = {".exe", ".msi", ".msix", ".appx", ".zip", ".whl"}
 MAX_BULK_FILES = 50
 RETENTION = timedelta(hours=24)
 CHUNK_SIZE = 1024 * 1024
@@ -68,7 +72,7 @@ def _filename_error(filename: str | None) -> tuple[str, str] | None:
         return "invalid_filename", "The filename is invalid or contains a path."
     extension = Path(filename).suffix.lower()
     if extension not in ALLOWED_EXTENSIONS:
-        return "unsupported_file_type", "Allowed file types are EXE, MSI, MSIX, APPX, and ZIP."
+        return "unsupported_file_type", "Allowed file types are EXE, MSI, MSIX, APPX, ZIP, and LabGuard client WHL."
     if Path(filename).stem.upper() in {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}:
         return "invalid_filename", "The filename is reserved by Windows."
     return None
@@ -76,13 +80,15 @@ def _filename_error(filename: str | None) -> tuple[str, str] | None:
 
 def _upload_result(*, filename: str, status: str, file_id: UUID | None = None,
                    size: int | None = None, uploaded_at=None, expires_at=None,
-                   error_code: str | None = None, message: str | None = None) -> dict:
+                   error_code: str | None = None, message: str | None = None,
+                   agent_version: str | None = None) -> dict:
     return {
         "id": str(file_id) if file_id else None,
         "original_filename": filename,
         "file_size": size,
         "uploaded_at": uploaded_at.isoformat() if uploaded_at else None,
         "expires_at": expires_at.isoformat() if expires_at else None,
+        "agent_version": agent_version,
         "status": status,
         "error_code": error_code,
         "message": message,
@@ -130,10 +136,21 @@ def store_upload(db: Session, settings, upload: UploadFile, admin_id: UUID) -> d
         return _upload_result(filename=filename, status="FAILED",
                               error_code="storage_failed", message="The server could not store this file.")
 
+    agent_version = None
+    if Path(filename).suffix.casefold() == ".whl":
+        try:
+            agent_version = _agent_wheel_version(target)
+        except (OSError, ValueError, RuntimeError, zlib.error, zipfile.BadZipFile, UnicodeDecodeError):
+            _remove_stored_path(target)
+            return _upload_result(filename=filename, status="FAILED",
+                error_code="invalid_agent_wheel",
+                message="The wheel must contain valid LabGuard client package metadata.")
+
     uploaded_at = now_utc()
     row = FileUpload(id=file_id, original_filename=filename,
         stored_filename=stored_filename, file_size=size, uploaded_at=uploaded_at,
-        sha256=sha256.hexdigest(), expires_at=uploaded_at + RETENTION,
+        sha256=sha256.hexdigest(), agent_version=agent_version,
+        expires_at=uploaded_at + RETENTION,
         uploaded_by=admin_id, status="UPLOADED")
     db.add(row)
     audit(db, admin_id, "file.uploaded", "file_upload", str(row.id), {
@@ -151,7 +168,33 @@ def store_upload(db: Session, settings, upload: UploadFile, admin_id: UUID) -> d
         return _upload_result(filename=filename, status="FAILED",
                               error_code="database_failed", message="The server could not record this upload.")
     return _upload_result(filename=filename, status="UPLOADED", file_id=row.id,
-                          size=size, uploaded_at=uploaded_at, expires_at=row.expires_at)
+                          size=size, uploaded_at=uploaded_at, expires_at=row.expires_at,
+                          agent_version=agent_version)
+
+
+def _agent_wheel_version(path: Path) -> str:
+    """Read bounded wheel metadata without extracting or executing the upload."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            names = archive.namelist()
+            metadata_names = [name for name in names
+                              if re.fullmatch(r"labguard_client-[^/]+\.dist-info/METADATA", name)]
+            if len(metadata_names) != 1 or len(names) > 10000:
+                raise ValueError("Invalid LabGuard wheel metadata")
+            metadata_info = archive.getinfo(metadata_names[0])
+            if metadata_info.file_size > 1024 * 1024:
+                raise ValueError("Wheel metadata is too large")
+            metadata = Parser().parsestr(archive.read(metadata_info).decode("utf-8"))
+    except (OSError, RuntimeError, zlib.error, zipfile.BadZipFile, UnicodeDecodeError) as exc:
+        raise ValueError("Invalid LabGuard wheel metadata") from exc
+    normalized_name = re.sub(r"[-_.]+", "-", (metadata.get("Name") or "").strip()).casefold()
+    version = (metadata.get("Version") or "").strip()
+    if normalized_name != "labguard-client" or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.!+_-]{0,49}", version):
+        raise ValueError("Wheel is not a supported LabGuard client package")
+    try:
+        return str(Version(version))
+    except InvalidVersion as exc:
+        raise ValueError("Wheel version is invalid") from exc
 
 
 def file_upload_out(row: FileUpload, uploaded_by: str | None = None) -> dict:
@@ -162,6 +205,7 @@ def file_upload_out(row: FileUpload, uploaded_by: str | None = None) -> dict:
         "uploaded_at": row.uploaded_at.isoformat(),
         "expires_at": row.expires_at.isoformat(),
         "uploaded_by": uploaded_by,
+        "agent_version": row.agent_version,
         "status": row.status,
         "error_code": None,
         "message": None,

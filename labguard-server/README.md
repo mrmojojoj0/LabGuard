@@ -68,7 +68,7 @@ Remote Screen remains view-only and rejects WebRTC offers containing an input da
 
 ## Migrations
 
-The final release ships a single squashed Alembic baseline at `migrations/versions/0026_live_system_inventory.py`. Apply it with `alembic upgrade head`; the app never creates schema automatically at startup. This baseline supports fresh databases and databases already stamped at revision `0026_live_system_inventory`. It does not include the earlier revision chain, so databases at older revisions must be upgraded using the prior release before switching to this bundle.
+The squashed Alembic baseline is `migrations/versions/0026_live_system_inventory.py`; revisions `0027` through `0029` extend it, including OTA client delivery metadata. Apply the current bundle with `alembic upgrade head`; the app never creates schema automatically at startup. This supports fresh databases and databases already stamped at revision `0026_live_system_inventory`. Databases on an older revision must be upgraded using the prior release before switching to this bundle.
 
 ## Tests
 

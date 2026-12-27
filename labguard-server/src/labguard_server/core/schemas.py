@@ -821,6 +821,7 @@ class FileUploadOut(BaseModel):
     uploaded_at: datetime | None
     expires_at: datetime | None
     uploaded_by: str | None = None
+    agent_version: str | None = None
     status: Literal["UPLOADED", "FAILED", "EXPIRED", "DELETED"]
     error_code: str | None = None
     message: str | None = None
@@ -829,6 +830,7 @@ class FileUploadOut(BaseModel):
 class FileDeliveryCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     device_ids: list[UUID] = Field(min_length=1, max_length=50)
+    purpose: Literal["FILE", "AGENT_UPDATE"] = "FILE"
 
     @model_validator(mode="after")
     def unique_devices(self):
@@ -842,6 +844,8 @@ class FileDeliveryOut(BaseModel):
     file_upload_id: UUID
     device_id: UUID
     device_name: str
+    purpose: Literal["FILE", "AGENT_UPDATE"]
+    target_version: str | None
     status: Literal["PENDING", "TRANSFERRING", "DELIVERED", "FAILED", "EXPIRED"]
     attempts: int
     result_code: str | None

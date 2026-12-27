@@ -33,7 +33,6 @@ const descriptions: Record<RemoteAccessMode, string> = {
 
 export function DeviceRemoteAccess({
   deviceId,
-  deviceLabel,
   isOnline,
   isSuperAdmin,
   initialMode = "browser",

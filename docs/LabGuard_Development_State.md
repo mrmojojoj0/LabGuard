@@ -72,7 +72,7 @@ The existing architecture preserves one server-side authority for device lifecyc
 - v0.6 individual software management and corrections: approved package catalog with explicit pending/approved/rejected/revoked review status, typed persisted one-device jobs, WinGet jobs, install/uninstall confirmation, progress/results, inventory verification and reconnect/deduplication. Inventory freshness treats PARTIAL as a successful snapshot while keeping last attempt, last successful, and last complete timestamps distinct. Registry view no longer determines app architecture; duplicate registry representations are normalized.
 - v0.7 centralized WinGet discovery: the server detects its WinGet executable/version and execution identity, lists configured source names, searches repository packages, retrieves metadata for exact package IDs, and adds selected results as deduplicated PENDING catalog entries. Super Admin review/approval and existing individual deployment jobs remain the authority. Clients continue collecting local installed-software inventory and executing jobs. Chocolatey was unchanged at that milestone and was retired on 2026-12-10.
 
-Do not implement telemetry expansion, bulk deployment, remote desktop, process termination, USB control or software auto-update as part of a v0.6 continuation. Remote terminal is authorized only as the separate, SUPER_ADMIN-only milestone above; its commands remain outside the v0.6 job system. Physical enablement can be added later.
+Telemetry expansion, bulk software deployment, process termination and USB control remain out of scope. Client OTA is implemented as a separate SUPER_ADMIN-only file-delivery purpose; the first updater-capable release is client 0.1.1, and older clients need one manual wheel install. Remote terminal is authorized only as the separate, SUPER_ADMIN-only milestone above; its commands remain outside the v0.6 job system. Physical enablement can be added later.
 
 ## v0.6 catalog, security, and job flow
 
@@ -84,7 +84,7 @@ The job database record is committed before dispatch. Offline requests stay PEND
 
 v0.7.1 stabilized WinGet execution context. At that milestone, MACHINE jobs required the LocalSystem Windows Service in Session 0; foreground agents returned `privileged_service_unavailable`, even when elevated. The client read the Windows process token's elevation state and compared the token SID to the LocalSystem SID, failing closed on access errors. USER-scope WinGet was supported from a foreground interactive agent and rejected from the service. The service logged its account, System SID status, elevation, and session at startup. WinGet process-creation access failures reported scope-specific permission-denied codes. The active-user uninstall broker was added later; see the 2026-11-11 handoff entry. Chocolatey may not remove the underlying native application for every package; the post-operation inventory check prevents reporting success based only on Chocolatey's exit code.
 
-The final release contains one squashed Alembic baseline, `0026_live_system_inventory`, which creates the persistent schema and omits session-only telemetry, peripheral, and installed-software inventory tables. Databases already stamped at revision 0026 remain current. Upgrade databases on an earlier revision with the prior release before using this squashed migration bundle. The app does not create schema on startup; apply `alembic upgrade head` before deployment.
+The squashed Alembic baseline is `0026_live_system_inventory`; revisions `0027` through `0029` add post-baseline features, including OTA delivery metadata. The baseline omits session-only telemetry, peripheral, and installed-software inventory tables. Upgrade databases on an earlier revision with the prior release before using this migration bundle. The app does not create schema on startup; apply `alembic upgrade head` before deployment.
 
 ## v0.6 inventory corrections
 
@@ -108,7 +108,7 @@ Recorded on 2026-11-06 after implementation:
 - Dashboard: `npm test -- --run` — **12 passed** in 6 test files.
 - Dashboard `npm run typecheck` — passed.
 - Dashboard `npm run build` — passed; Vite warned the main JavaScript chunk is above 500 kB.
-- Alembic `history` — final-release head is the single baseline `0026_live_system_inventory`.
+- Alembic `history` — current head includes `0029_agent_update_delivery` on top of baseline `0026_live_system_inventory`.
 - The SQLite migration result above described the previous multi-revision chain; it does not verify the final squashed baseline.
 - `git diff --check` — passed at the time of the final implementation review.
 

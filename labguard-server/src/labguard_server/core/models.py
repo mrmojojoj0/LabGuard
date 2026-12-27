@@ -566,6 +566,7 @@ class FileUpload(Base):
     stored_filename: Mapped[str] = mapped_column(String(64), unique=True)
     file_size: Mapped[int] = mapped_column(BigInteger)
     sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    agent_version: Mapped[str | None] = mapped_column(String(50), nullable=True)
     uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     uploaded_by: Mapped[UUID | None] = mapped_column(ForeignKey("administrators.id", ondelete="SET NULL"), index=True)
@@ -579,6 +580,7 @@ class FileDelivery(Base):
         Index("ix_file_deliveries_upload_created", "file_upload_id", "created_at"),
         CheckConstraint("status IN ('PENDING', 'TRANSFERRING', 'DELIVERED', 'FAILED', 'EXPIRED')",
                         name="ck_file_deliveries_status"),
+        CheckConstraint("purpose IN ('FILE', 'AGENT_UPDATE')", name="ck_file_deliveries_purpose"),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     file_upload_id: Mapped[UUID] = mapped_column(ForeignKey("file_uploads.id", ondelete="CASCADE"), index=True)
@@ -586,6 +588,8 @@ class FileDelivery(Base):
     requested_by: Mapped[UUID | None] = mapped_column(ForeignKey("administrators.id", ondelete="SET NULL"))
     software_job_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("software_jobs.id", ondelete="SET NULL"), index=True)
+    purpose: Mapped[str] = mapped_column(String(20), default="FILE", server_default="FILE")
+    target_version: Mapped[str | None] = mapped_column(String(50))
     capability_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
     status: Mapped[str] = mapped_column(String(20), default="PENDING")
     attempts: Mapped[int] = mapped_column(Integer, default=0)

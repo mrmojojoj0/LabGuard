@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, FileArchive, FileUp, RotateCcw, Send, Trash2 } from "lucide-react";
+import { Download, FileArchive, FileUp, RotateCcw, Send, ShieldCheck, Trash2 } from "lucide-react";
 import { Button, Empty, PageHeader, Panel, QueryError, Skeleton, StatusBadge } from "../../components/ui";
 import { useToast } from "../../components/Toast";
 import { canManageLabs } from "../auth/api";
@@ -11,6 +11,7 @@ import type { FileDeliveryRecord, FileUploadRecord } from "../../lib/types";
 
 type QueuedFile = { key: string; file: File; error?: string };
 const ACCEPTED_FILES = ".exe,.msi,.msix,.appx,.zip";
+const ACCEPTED_FILES_WITH_WHEELS = `${ACCEPTED_FILES},.whl`;
 const MAX_BATCH_FILES = 50;
 let nextQueueFileId = 0;
 
@@ -39,6 +40,7 @@ export function FilesPage() {
   const [progress, setProgress] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [deliveryFile, setDeliveryFile] = useState<FileUploadRecord | null>(null);
+  const [deliveryPurpose, setDeliveryPurpose] = useState<"FILE" | "AGENT_UPDATE">("FILE");
   const [selectedDeviceIds, setSelectedDeviceIds] = useState<string[]>([]);
   const uploads = useQuery({ queryKey: ["files"], queryFn: filesApi.list });
   const devices = useQuery({ queryKey: ["devices"], queryFn: devicesApi.list, enabled: !!deliveryFile });
@@ -96,17 +98,22 @@ export function FilesPage() {
     onError: (error: Error) => toast(`File could not be downloaded. ${error.message}`, "error"),
   });
   const sendToDevices = useMutation({
-    mutationFn: ({ file, deviceIds }: { file: FileUploadRecord; deviceIds: string[] }) =>
-      filesApi.sendToDevices(file.id, deviceIds),
-    onSuccess: async (records, { file }) => {
+    mutationFn: ({ file, deviceIds, purpose }: { file: FileUploadRecord; deviceIds: string[]; purpose: "FILE" | "AGENT_UPDATE" }) =>
+      filesApi.sendToDevices(file.id, deviceIds, purpose),
+    onSuccess: async (records, { file, purpose }) => {
       await queryClient.invalidateQueries({ queryKey: ["file-deliveries", file.id] });
-      toast(`Delivery queued for ${records.length} device${records.length === 1 ? "" : "s"}.`);
+      toast(`${purpose === "AGENT_UPDATE" ? "Client update" : "File delivery"} queued for ${records.length} device${records.length === 1 ? "" : "s"}.`);
     },
     onError: (error: Error) => toast(`Could not send file to devices. ${error.message}`, "error"),
   });
 
   const addFiles = (selected: FileList | File[]) => {
-    const incoming = Array.from(selected);
+    let incoming = Array.from(selected);
+    if (admin?.role !== "SUPER_ADMIN" && incoming.some((file) => file.name.toLowerCase().endsWith(".whl"))) {
+      toast("Only a Super Admin can upload client update wheels.", "error");
+      incoming = incoming.filter((file) => !file.name.toLowerCase().endsWith(".whl"));
+    }
+    if (!incoming.length) return;
     if (queue.length + incoming.length > MAX_BATCH_FILES) {
       toast(`Select up to ${MAX_BATCH_FILES} files per batch.`, "error");
       return;
@@ -139,8 +146,8 @@ export function FilesPage() {
       >
         <FileUp className="mx-auto mb-2 text-[var(--color-primary)]" size={24} />
         <p className="mb-1 text-[11px] font-semibold text-[var(--color-foreground)]">Choose files or drag them here</p>
-        <p className="mb-3 text-[12px] text-[var(--color-muted)]">EXE, MSI, MSIX, APPX, ZIP · up to {MAX_BATCH_FILES} files per batch</p>
-        <input ref={inputRef} className="hidden" type="file" multiple accept={ACCEPTED_FILES}
+        <p className="mb-3 text-[12px] text-[var(--color-muted)]">EXE, MSI, MSIX, APPX, ZIP{admin?.role === "SUPER_ADMIN" ? ", or a LabGuard client WHL for OTA updates" : ""} · up to {MAX_BATCH_FILES} files per batch</p>
+        <input ref={inputRef} className="hidden" type="file" multiple accept={admin?.role === "SUPER_ADMIN" ? ACCEPTED_FILES_WITH_WHEELS : ACCEPTED_FILES}
           onChange={(event) => { if (event.target.files) addFiles(event.target.files); event.target.value = ""; }} />
         <Button disabled={upload.isPending} onClick={() => inputRef.current?.click()}>
           <FileArchive size={14} /> Select files
@@ -175,14 +182,15 @@ export function FilesPage() {
           <table className="w-full min-w-[760px] border-collapse">
             <thead><tr>{["File name", "Size", "Uploaded", "Expires", "Status", "Actions"].map((label) => <th key={label} className="border-b border-[var(--color-border)] px-3 py-2 text-left text-[12px] font-semibold text-[var(--color-muted)]">{label}</th>)}</tr></thead>
             <tbody>{uploads.data.map((file) => <tr key={file.id}>
-              <td className="max-w-[280px] truncate border-b border-[var(--color-border)] px-3 py-2.5 text-[12px]" title={file.original_filename}>{file.original_filename}</td>
+              <td className="max-w-[280px] truncate border-b border-[var(--color-border)] px-3 py-2.5 text-[12px]" title={file.original_filename}>{file.original_filename}{file.agent_version && <span className="ml-2 inline-flex rounded bg-[var(--color-primary-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--color-primary)]">Client v{file.agent_version}</span>}</td>
               <td className="border-b border-[var(--color-border)] px-3 py-2.5 text-[12px] text-[var(--color-muted)]">{formatSize(file.file_size)}</td>
               <td className="border-b border-[var(--color-border)] px-3 py-2.5 text-[12px] text-[var(--color-muted)]">{formatDate(file.uploaded_at)}</td>
               <td className="border-b border-[var(--color-border)] px-3 py-2.5 text-[12px] text-[var(--color-muted)]">{formatDate(file.expires_at)}</td>
               <td className="border-b border-[var(--color-border)] px-3 py-2.5"><StatusBadge value={file.status} /></td>
               <td className="border-b border-[var(--color-border)] px-3 py-2.5"><div className="flex gap-1">
                 {file.status === "UPLOADED" && <Button disabled={download.isPending} aria-label={`Download ${file.original_filename}`} onClick={() => download.mutate(file)}><Download size={13} /></Button>}
-                {file.status === "UPLOADED" && <Button aria-label={`Send ${file.original_filename} to devices`} onClick={() => { setDeliveryFile(file); setSelectedDeviceIds([]); }}><Send size={13} /> Send</Button>}
+                {file.status === "UPLOADED" && !file.agent_version && <Button aria-label={`Send ${file.original_filename} to devices`} onClick={() => { setDeliveryFile(file); setDeliveryPurpose("FILE"); setSelectedDeviceIds([]); }}><Send size={13} /> Send</Button>}
+                {file.status === "UPLOADED" && file.agent_version && admin?.role === "SUPER_ADMIN" && <Button aria-label={`Deploy LabGuard client ${file.agent_version}`} onClick={() => { setDeliveryFile(file); setDeliveryPurpose("AGENT_UPDATE"); setSelectedDeviceIds([]); }}><ShieldCheck size={13} /> Deploy update</Button>}
                 {file.status !== "DELETED" && <Button disabled={remove.isPending} aria-label={`Delete ${file.original_filename}`} className="text-red-700" onClick={() => { if (window.confirm(`Delete ${file.original_filename}?`)) remove.mutate(file.id); }}><Trash2 size={13} /></Button>}
               </div></td>
             </tr>)}</tbody>
@@ -193,9 +201,9 @@ export function FilesPage() {
 
     {deliveryFile && <Panel>
       <div className="mb-3 flex items-center justify-between gap-3">
-        <div><h2 className="m-0 text-[13px] font-bold">Send {deliveryFile.original_filename} to devices</h2>
-          <p className="mb-0 mt-1 text-[12px] text-[var(--color-muted)]">Files are saved as uploaded to the active user's Downloads\LabGuard folder. If no user is signed in, they go to the agent service account's profile. Files are not executed.</p></div>
-        <Button onClick={() => { setDeliveryFile(null); setSelectedDeviceIds([]); }}>Close</Button>
+        <div><h2 className="m-0 text-[13px] font-bold">{deliveryPurpose === "AGENT_UPDATE" ? `Deploy LabGuard Agent ${deliveryFile.agent_version}` : `Send ${deliveryFile.original_filename} to devices`}</h2>
+          <p className="mb-0 mt-1 text-[12px] text-[var(--color-muted)]">{deliveryPurpose === "AGENT_UPDATE" ? "The service downloads the verified wheel, installs it as LocalSystem, then restarts. Only updater-capable clients can receive OTA updates." : "Files are saved as uploaded to the active user's Downloads\\LabGuard folder. If no user is signed in, they go to the agent service account's profile. Files are not executed."}</p></div>
+        <Button onClick={() => { setDeliveryFile(null); setDeliveryPurpose("FILE"); setSelectedDeviceIds([]); }}>Close</Button>
       </div>
       {devices.isError && <QueryError error={devices.error} />}
       {devices.isLoading ? <Skeleton rows={3} /> : (devices.data ?? []).filter((device) => device.enabled && device.enrollment_state === "APPROVED").length ?
@@ -204,13 +212,16 @@ export function FilesPage() {
             const checked = selectedDeviceIds.includes(device.id);
             return <label key={device.id} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[12px] hover:bg-[var(--color-surface-subtle)]">
               <input type="checkbox" checked={checked} onChange={() => setSelectedDeviceIds((current) => checked ? current.filter((id) => id !== device.id) : [...current, device.id])} />
-              <span>{device.assigned_name || device.hostname}</span>
+              <span>{device.assigned_name || device.hostname}{deliveryPurpose === "AGENT_UPDATE" && <span className="ml-1 text-[var(--color-muted)]">(v{device.agent_version ?? "unknown"})</span>}</span>
             </label>;
           })}
         </div> : <Empty title="No approved devices" detail="Only approved and enabled devices can receive files." />}
       <div className="mt-3"><Button disabled={!selectedDeviceIds.length || sendToDevices.isPending || selectedDeviceIds.length > 50}
-        onClick={() => sendToDevices.mutate({ file: deliveryFile, deviceIds: selectedDeviceIds })}>
-        <Send size={13} /> Send to {selectedDeviceIds.length} device{selectedDeviceIds.length === 1 ? "" : "s"}
+        onClick={() => {
+          if (deliveryPurpose === "AGENT_UPDATE" && !window.confirm(`Deploy LabGuard Agent ${deliveryFile.agent_version} to ${selectedDeviceIds.length} device${selectedDeviceIds.length === 1 ? "" : "s"}? Each selected service will restart.`)) return;
+          sendToDevices.mutate({ file: deliveryFile, deviceIds: selectedDeviceIds, purpose: deliveryPurpose });
+        }}>
+        <Send size={13} /> {deliveryPurpose === "AGENT_UPDATE" ? "Deploy update" : "Send"} to {selectedDeviceIds.length} device{selectedDeviceIds.length === 1 ? "" : "s"}
       </Button><span className="ml-2 text-[12px] text-[var(--color-muted)]">Select up to 50. Offline devices receive the file when they reconnect.</span></div>
       <div className="mt-4 border-t border-[var(--color-border)] pt-3">
         <h3 className="mb-2 mt-0 text-[11px] font-bold">Delivery status</h3>

@@ -1279,6 +1279,12 @@ def upload_files(request: Request, files: list[UploadFile] = File(...),
                  admin=Depends(require_role("LAB_ADMIN", csrf=True)), db: Session = Depends(get_db)):
     if len(files) > MAX_BULK_FILES:
         raise HTTPException(status_code=413, detail={"code": "too_many_files", "message": f"Upload up to {MAX_BULK_FILES} files at a time."})
+    if admin.role != "SUPER_ADMIN" and any(
+            (upload.filename or "").casefold().endswith(".whl") for upload in files):
+        raise HTTPException(status_code=403, detail={
+            "code": "super_admin_required",
+            "message": "Only a Super Admin can upload LabGuard client wheels.",
+        })
     return [store_upload(db, request.app.state.settings, upload, admin.id) for upload in files]
 
 
@@ -1309,7 +1315,12 @@ def get_file_deliveries(file_id: UUID, _admin=Depends(require_role("LAB_ADMIN"))
 @router.post("/files/{file_id}/deliveries", response_model=list[FileDeliveryOut], status_code=201)
 async def post_file_deliveries(file_id: UUID, body: FileDeliveryCreate, request: Request,
                                admin=Depends(require_role("LAB_ADMIN", csrf=True)), db: Session = Depends(get_db)):
-    rows = create_deliveries(db, file_id, body.device_ids, admin.id)
+    if body.purpose == "AGENT_UPDATE" and admin.role != "SUPER_ADMIN":
+        raise HTTPException(status_code=403, detail={
+            "code": "super_admin_required",
+            "message": "Only a Super Admin can deploy LabGuard client updates.",
+        })
+    rows = create_deliveries(db, file_id, body.device_ids, admin.id, body.purpose)
     await dispatch_deliveries(request.app, [row.id for row in rows])
     with request.app.state.session_factory() as result_db:
         return list_deliveries(result_db, file_id, [row.id for row in rows])

@@ -8,6 +8,7 @@ export interface UploadFileResult {
   uploaded_at: string | null;
   expires_at: string | null;
   uploaded_by?: string | null;
+  agent_version: string | null;
   status: "UPLOADED" | "FAILED" | "EXPIRED" | "DELETED";
   error_code: string | null;
   message: string | null;
@@ -17,9 +18,9 @@ export const filesApi = {
   list: () => api<FileUploadRecord[]>("/files"),
   remove: (id: string) => api<void>(`/files/${id}`, { method: "DELETE" }),
   deliveries: (id: string) => api<FileDeliveryRecord[]>(`/files/${id}/deliveries`),
-  sendToDevices: (id: string, device_ids: string[]) =>
+  sendToDevices: (id: string, device_ids: string[], purpose: "FILE" | "AGENT_UPDATE" = "FILE") =>
     api<FileDeliveryRecord[]>(`/files/${id}/deliveries`, {
-      method: "POST", body: JSON.stringify({ device_ids }),
+      method: "POST", body: JSON.stringify({ device_ids, purpose }),
     }),
   download: async (id: string) => {
     const response = await fetch(`${apiBaseUrl}/api/v1/files/${id}/download`, {

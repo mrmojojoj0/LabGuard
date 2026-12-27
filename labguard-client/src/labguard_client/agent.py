@@ -7,6 +7,7 @@ import concurrent.futures
 import functools
 import hashlib
 import hmac
+from importlib.metadata import PackageNotFoundError, version as installed_version
 import json
 import logging
 from logging.handlers import RotatingFileHandler
@@ -71,6 +72,11 @@ from labguard_client.features.remote_desktop.capture import (
 from labguard_client.features.remote_desktop.session import run_remote_desktop_loop
 from labguard_client.features.screenshots.capture import capture_screenshot
 from labguard_client.features.files.delivery import receive_file_delivery
+from labguard_client.features.updates.agent_update import (
+    AgentUpdateError,
+    load_update_result,
+    schedule_agent_update,
+)
 from labguard_client.features.network.events import WfpEventReader
 from labguard_client.features.storage.operations import (
     MAX_STORAGE_DOWNLOAD_BYTES,
@@ -296,8 +302,15 @@ def _restore_known_edit_values(known_values: dict[tuple[str, int], str],
             component["value"] = known_values[key]
 
 
+def _agent_package_version() -> str:
+    try:
+        return installed_version("labguard-client")
+    except PackageNotFoundError:
+        return "0.1.0"
+
+
 class AgentClient:
-    def __init__(self, server_url: str, identity: DeviceIdentity, *, agent_version: str = "0.1.0",
+    def __init__(self, server_url: str, identity: DeviceIdentity, *, agent_version: str | None = None,
                  heartbeat_interval: float = 10.0, telemetry_interval_seconds: float = 10.0,
                  software_inventory_interval_seconds: float = 6 * 60 * 60,
                  timeout: float = 15.0, allow_insecure_dev: bool = False):
@@ -308,7 +321,7 @@ class AgentClient:
             raise ValueError("Server URL must be a valid HTTP or HTTPS URL without credentials, query, or fragment")
         self.server_url = server_url.rstrip("/")
         self.identity = identity
-        self.agent_version = agent_version
+        self.agent_version = agent_version or _agent_package_version()
         self.heartbeat_interval = heartbeat_interval
         if not 10 <= telemetry_interval_seconds <= 3600:
             raise ValueError("Telemetry interval must be between 10 and 3600 seconds")
@@ -1162,13 +1175,34 @@ class AgentClient:
                 payload = await file_deliveries.get()
                 try:
                     delivery_id = str(UUID(payload.get("delivery_id", ""))) if isinstance(payload, dict) else ""
-                    try:
-                        result = await asyncio.to_thread(receive_file_delivery,
-                            self.server_url, self.ssl_context, payload)
-                        result_code = result["result_code"]
-                        target_path = result["target_path"]
-                    except (OSError, ValueError, urllib.error.URLError) as exc:
-                        result, result_code, target_path = {"status": "FAILED"}, type(exc).__name__.lower(), None
+                    purpose = payload.get("purpose", "FILE") if isinstance(payload, dict) else ""
+                    if purpose == "AGENT_UPDATE":
+                        if active_job_cancellations:
+                            result = {"status": "FAILED", "result_code": "agent_busy", "target_path": None}
+                        elif getattr(self.identity, "state_file", None) is None:
+                            result = {"status": "FAILED", "result_code": "persistent_state_required", "target_path": None}
+                        else:
+                            try:
+                                result = await asyncio.to_thread(schedule_agent_update,
+                                    self.server_url, self.ssl_context, payload,
+                                    Path(self.identity.state_file).parent)
+                            except AgentUpdateError as exc:
+                                result = {"status": "FAILED", "result_code": exc.code, "target_path": None}
+                            except (OSError, ValueError, urllib.error.URLError) as exc:
+                                result = {"status": "FAILED", "result_code": type(exc).__name__.lower(), "target_path": None}
+                        if result["status"] == "SCHEDULED":
+                            logger.info("Client OTA scheduled delivery_id=%s", delivery_id)
+                            continue
+                    elif purpose == "FILE":
+                        try:
+                            result = await asyncio.to_thread(receive_file_delivery,
+                                self.server_url, self.ssl_context, payload)
+                        except (OSError, ValueError, urllib.error.URLError) as exc:
+                            result = {"status": "FAILED", "result_code": type(exc).__name__.lower(), "target_path": None}
+                    else:
+                        result = {"status": "FAILED", "result_code": "unsupported_delivery_purpose", "target_path": None}
+                    result_code = result["result_code"]
+                    target_path = result["target_path"]
                     ack = await self._send_session_event(ws, "client.file.delivery.result", {
                         "delivery_id": delivery_id, "status": result["status"],
                         "result_code": result_code, "target_path": target_path,
@@ -1179,6 +1213,30 @@ class AgentClient:
                     raise
                 except Exception as exc:
                     logger.exception("File delivery failed (%s)", type(exc).__name__)
+
+        async def agent_update_result_loop():
+            state_file = getattr(self.identity, "state_file", None)
+            if state_file is None:
+                return
+            state_dir = Path(state_file).parent
+            while not stop.is_set():
+                pending_result = load_update_result(state_dir)
+                if pending_result is not None:
+                    result_path, result = pending_result
+                    try:
+                        ack = await self._send_session_event(
+                            ws, "client.file.delivery.result", result, pending, send_lock)
+                        if ack.get("accepted") or ack.get("reason") == "file_delivery_not_found":
+                            result_path.unlink(missing_ok=True)
+                        elif not ack.get("accepted"):
+                            logger.warning("Client OTA result was rejected by server (%s)",
+                                           ack.get("reason", "unknown"))
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as exc:
+                        logger.warning("Could not report client OTA result (%s)", type(exc).__name__)
+                if await self._wait_or_stop(stop, 5):
+                    break
 
         async def screenshot_request_loop():
             capture_limit = asyncio.Semaphore(4)
@@ -1450,6 +1508,7 @@ class AgentClient:
         tasks.append(asyncio.create_task(exam_browser_scan_loop()))
         tasks.append(asyncio.create_task(storage_request_loop()))
         tasks.append(asyncio.create_task(terminal_command_loop()))
+        tasks.append(asyncio.create_task(agent_update_result_loop()))
         try:
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             if tasks[8] in done:

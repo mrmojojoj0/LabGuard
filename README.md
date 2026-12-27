@@ -15,4 +15,4 @@ For a fresh coding-agent handoff, start with [Development State](docs/LabGuard_D
 - `deprecated/` — archived implementations that are not part of the current projects.
 - `labguard-client/tools/` — GUI capture and software diagnostics for the client.
 - `labguard-client/tests/` — client unit tests, including GUI extractor checks.
-- `scripts/` — Windows launchers and the client build/restart helper.
+- `scripts/` — Windows launchers, the client build/restart helper, and the wheel installer TUI.

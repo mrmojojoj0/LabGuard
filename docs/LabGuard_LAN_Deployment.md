@@ -55,6 +55,12 @@ $env:LABGUARD_ALLOW_INSECURE_DEV = '1'
 
 After admin approval, start the agent with `.\scripts\Start-LabGuard-Client.bat`. The agent uses HTTPS/WSS with certificate verification by default. Plain HTTP/WS is accepted only when `LABGUARD_ALLOW_INSECURE_DEV=1` is explicitly set; do not use that mode on an untrusted network. A safer LAN setup uses HTTPS and WSS with a certificate whose name matches the server URL and whose issuing CA is trusted by each PC.
 
+### Roll out a client update
+
+The OTA flow requires a client wheel at version 0.1.1 or later, because that release adds the updater. Install that first version manually on existing endpoints with `scripts\Install-LabGuard-Client-Wheel.bat`; the device identity is retained. Build a newer wheel from `labguard-client` and upload it in the dashboard's Files page while signed in as a Super Admin. Choose **Deploy update**, select approved devices, and confirm the service restart. Devices need to be online to begin delivery; pending deliveries are offered when they reconnect. The dashboard reports each delivery result.
+
+Apply server migrations with `alembic upgrade head` before enabling OTA. Start with one test endpoint, confirm it reconnects and reports the target version, then deploy to the remaining devices. Updates use the configured HTTPS/WSS server URL and wheel SHA-256; keep certificate verification enabled outside isolated development.
+
 The dashboard's administrator event stream uses the authenticated session cookie over its same-origin `/api/v1/admin/events` endpoint. The device-agent WebSocket remains a separate protocol and is never used to authenticate administrators.
 
 ## Production preparation

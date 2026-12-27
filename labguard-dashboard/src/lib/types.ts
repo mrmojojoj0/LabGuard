@@ -208,6 +208,7 @@ export interface FileUploadRecord {
   uploaded_at: string;
   expires_at: string;
   uploaded_by: string | null;
+  agent_version: string | null;
   status: "UPLOADED" | "EXPIRED" | "DELETED";
   error_code: string | null;
   message: string | null;
@@ -217,6 +218,8 @@ export interface FileDeliveryRecord {
   file_upload_id: string;
   device_id: string;
   device_name: string;
+  purpose: "FILE" | "AGENT_UPDATE";
+  target_version: string | null;
   status: "PENDING" | "TRANSFERRING" | "DELIVERED" | "FAILED" | "EXPIRED";
   attempts: number;
   result_code: string | null;

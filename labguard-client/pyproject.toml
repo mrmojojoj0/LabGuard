@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "labguard-client"
-version = "0.1.0"
+version = "0.1.1"
 description = "LabGuard Windows endpoint agent"
 requires-python = ">=3.12"
 dependencies = [
@@ -13,6 +13,7 @@ dependencies = [
   "aiortc>=1.13,<2",
   "psutil>=6,<8",
   "Pillow>=10,<13",
+  "packaging>=24,<27",
   "setuptools",
 ]
 
