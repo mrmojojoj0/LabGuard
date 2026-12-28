@@ -58,6 +58,35 @@
   }
 }
 
+@keyframes room-screen-backdrop-reveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes room-screen-modal-pop {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .room-screen-modal-backdrop {
+    animation: room-screen-backdrop-reveal 180ms ease-out both;
+  }
+  .room-screen-modal-pop {
+    animation: room-screen-modal-pop 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+}
+
 :root {
   font-family:
     system-ui,

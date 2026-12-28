@@ -52,6 +52,9 @@ def current_admin(request: Request, db: Session = Depends(get_db)):
     if admin is None or not admin.enabled:
         raise HTTPException(status_code=401, detail={"code": "invalid_session", "message": "Session is unavailable"})
     session_row.last_used_at = now
+    # Authenticated EventSource requests can stay open indefinitely. Commit the
+    # auth touch now so their request-scoped Session does not pin a pool connection.
+    db.commit()
     return admin, session_row
 
 

@@ -107,7 +107,7 @@ export const devicesApi = {
   stopScreenStream: (deviceId: string, streamId: string) =>
     api<void>(
       `/devices/${deviceId}/screen-stream/${encodeURIComponent(streamId)}/stop`,
-      { method: "POST", body: "{}" },
+      { method: "POST", body: "{}", keepalive: true },
     ),
   startRemoteDesktop: (
     deviceId: string,

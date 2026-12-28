@@ -90,6 +90,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         application.state.active_devices = {}
         application.state.active_device_send_locks = {}
         application.state.screen_streams = {}
+        application.state.screen_stream_start_locks = {}
         application.state.remote_desktop_sessions = {}
         application.state.remote_desktop_session_lock = asyncio.Lock()
         application.state.terminal_sessions = {}

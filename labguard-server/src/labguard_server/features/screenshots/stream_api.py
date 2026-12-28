@@ -99,11 +99,40 @@ async def start_screen_stream(
     admin=Depends(require_role("LAB_ADMIN", csrf=True)),
     db: Session = Depends(get_db),
 ):
+    locks = request.app.state.screen_stream_start_locks
+    lock = locks.setdefault(device_id, asyncio.Lock())
+    async with lock:
+        return await _start_screen_stream_locked(
+            device_id, request, settings, admin, db,
+        )
+
+
+async def _start_screen_stream_locked(
+    device_id: UUID,
+    request: Request,
+    settings: ScreenStreamStart,
+    admin,
+    db: Session,
+):
     streams = request.app.state.screen_streams
-    if device_id in streams:
+    existing = streams.get(device_id)
+    if existing is not None and existing.administrator_id != admin.id:
         raise HTTPException(
             status_code=409,
-            detail={"code": "screen_stream_active", "message": "A screen preview is already active for this device."},
+            detail={
+                "code": "screen_stream_active",
+                "message": (
+                    "A screen preview is active for this device in another "
+                    "administrator session. Stop it there before retrying."
+                ),
+            },
+        )
+    if existing is not None:
+        await _stop_stream(
+            request.app,
+            device_id,
+            existing.id,
+            "replaced_by_new_preview",
         )
     if len(streams) >= MAX_ACTIVE_SCREEN_STREAMS:
         raise HTTPException(

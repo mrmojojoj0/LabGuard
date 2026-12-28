@@ -30,6 +30,7 @@ import {
   X,
 } from "lucide-react";
 import { roomsApi } from "./api";
+import { RoomScreenMonitor } from "./RoomScreenMonitor";
 import { devicesApi } from "../devices/api";
 import {
   Button,
@@ -129,7 +130,7 @@ function DeviceCard({
   const displayName = device.assigned_name || device.hostname;
   const showHostname = Boolean(device.assigned_name) && device.assigned_name !== device.hostname;
   const disabledReason = !editable
-    ? "You need lab-admin access to move computers"
+    ? undefined
     : !device.enabled
       ? "This device is disabled"
       : device.enrollment_state !== "APPROVED"
@@ -564,10 +565,14 @@ function isValidLayout(layout: Layout) {
   return true;
 }
 
+type DiscardIntent =
+  | { kind: "switch-room"; roomId: string }
+  | { kind: "exit-edit" };
+
 export function RoomsPage() {
   const { admin } = useAuth();
   const toast = useToast();
-  const editable = canManageLabs(admin?.role);
+  const canManage = canManageLabs(admin?.role);
   const qc = useQueryClient();
   const rooms = useQuery({ queryKey: ["rooms"], queryFn: roomsApi.list });
   const devices = useQuery({ queryKey: ["devices"], queryFn: devicesApi.list });
@@ -595,7 +600,12 @@ export function RoomsPage() {
   const [editingRoom, setEditingRoom] = useState<Room | null>(null);
   const [creatingRoom, setCreatingRoom] = useState(false);
   const [notice, setNotice] = useState("");
-  const [pendingRoomSwitch, setPendingRoomSwitch] = useState<string | null>(null);
+  const [layoutEditing, setLayoutEditing] = useState(false);
+  const [monitoring, setMonitoring] = useState(false);
+  const [pendingDiscard, setPendingDiscard] = useState<DiscardIntent | null>(
+    null,
+  );
+  const editable = canManage && layoutEditing;
   const layout = useQuery({
     queryKey: ["room-layout", selectedRoomId],
     queryFn: () => roomsApi.layout(selectedRoomId),
@@ -650,13 +660,13 @@ export function RoomsPage() {
   }, [qc]);
 
   useEffect(() => {
-    if (!pendingRoomSwitch) return;
+    if (!pendingDiscard) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setPendingRoomSwitch(null);
+      if (event.key === "Escape") setPendingDiscard(null);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [pendingRoomSwitch]);
+  }, [pendingDiscard]);
 
   useEffect(() => {
     if (!selectedRoomId && rooms.data?.length)
@@ -704,6 +714,7 @@ export function RoomsPage() {
       qc.setQueryData(["room-layout", result.room.id], result);
       void qc.invalidateQueries({ queryKey: ["room-layout"] });
       void qc.invalidateQueries({ queryKey: ["rooms"] });
+      setLayoutEditing(false);
       setNotice("Floor plan saved.");
       toast("Floor plan saved.");
     },
@@ -797,6 +808,19 @@ export function RoomsPage() {
     (item) => statusById.get(item.device.id)?.agent_state === "QUARANTINED",
   );
   const totalSeats = draft ? draft.room.grid_rows * draft.room.grid_columns : 0;
+  const monitoredDevices = [...assignedDevices]
+    .sort(
+      (a, b) =>
+        a.assignment.row - b.assignment.row ||
+        a.assignment.column - b.assignment.column,
+    )
+    .map(({ assignment, device }) => ({
+      device,
+      status: statusById.get(device.id) ?? null,
+      coordinate: `R${assignment.row + 1} · C${assignment.column + 1}`,
+      row: assignment.row,
+      column: assignment.column,
+    }));
   const inspectorStatus = selectedDevice
     ? (statusById.get(selectedDevice.id) ?? null)
     : null;
@@ -818,15 +842,34 @@ export function RoomsPage() {
     setDraft(null);
     setSelectedDevice(null);
     setNotice("");
-    setPendingRoomSwitch(null);
+    setLayoutEditing(false);
+    setMonitoring(false);
+    setPendingDiscard(null);
   };
   const setRoom = (roomId: string) => {
     if (roomId === selectedRoomId) return;
-    if (isDirty) {
-      setPendingRoomSwitch(roomId);
+    if (editable && isDirty) {
+      setPendingDiscard({ kind: "switch-room", roomId });
       return;
     }
     switchRoom(roomId);
+  };
+  const stopLayoutEditing = () => {
+    setDraft(savedLayout ? structuredClone(savedLayout) : null);
+    setLayoutEditing(false);
+  };
+  const requestStopLayoutEditing = () => {
+    if (isDirty) {
+      setPendingDiscard({ kind: "exit-edit" });
+      return;
+    }
+    stopLayoutEditing();
+  };
+  const startMonitoring = () => {
+    setLayoutEditing(false);
+    setEditingRoom(null);
+    setCreatingRoom(false);
+    setMonitoring(true);
   };
   const handleDrop = (
     event: Parameters<
@@ -835,6 +878,7 @@ export function RoomsPage() {
   ) => {
     if (!draft || !editable || event.canceled || !event.operation.target)
       return;
+    // Layout dragging is only enabled while the explicit edit mode is active.
     const sourceId = event.operation.source?.id;
     if (sourceId === undefined || sourceId === null) return;
     const source = String(sourceId);
@@ -921,9 +965,9 @@ export function RoomsPage() {
       <PageHeader
         eyebrow="LAB ORGANIZATION"
         title="Rooms & labs"
-        description="Arrange lab computers on an interactive floor plan."
+        description="View room layouts, edit floor plans, and monitor lab screens."
         action={
-          editable ? (
+          canManage ? (
             <Button
               className="min-h-11 w-full bg-[var(--color-primary)] text-white hover:brightness-110 sm:min-h-0 sm:w-auto"
               onClick={() => {
@@ -956,7 +1000,7 @@ export function RoomsPage() {
                   className={`flex min-h-11 shrink-0 snap-start items-center gap-2 whitespace-nowrap rounded-xl px-3 text-[12px] outline-none transition motion-safe:duration-150 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-primary)] sm:min-h-10 sm:px-3.5 ${active ? "bg-[var(--color-surface)] font-semibold text-[var(--color-foreground)] shadow-sm ring-1 ring-[var(--color-border)]" : "text-[var(--color-muted)] hover:bg-[var(--color-surface)] hover:text-[var(--color-foreground)]"}`}
                 >
                   {room.name}
-                  {active && isDirty && (
+                  {active && editable && isDirty && (
                     <span
                       className="h-2 w-2 rounded-full bg-amber-500"
                       title="Unsaved changes"
@@ -1118,34 +1162,82 @@ export function RoomsPage() {
       ) : (
         selectedRoom && (
           <>
-            {editingRoom === null && (
-              <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                <div className="min-w-0">
-                  <span className="text-[12px] font-bold tracking-[1.3px] text-[var(--color-muted)]">
-                    FLOOR PLAN
-                  </span>
-                  <h2 className="my-1 break-words text-[19px] font-bold tracking-tight text-[var(--color-foreground)]">
-                    {selectedRoom.name}
-                  </h2>
-                  <p className="m-0 break-words text-[12px] text-[var(--color-muted)]">
-                    {selectedRoom.description ||
-                      "Computer workstations and room status"}
-                  </p>
-                </div>
-                {editable && (
-                  <Button
-                    className="min-h-11 w-full shrink-0 sm:min-h-0 sm:w-auto"
-                    onClick={() => {
-                      setEditingRoom({ ...selectedRoom });
-                      setCreatingRoom(false);
-                    }}
-                  >
-                    <Pencil size={15} /> Edit room
-                  </Button>
+            {monitoring ? (
+              <RoomScreenMonitor
+                roomName={selectedRoom.name}
+                gridRows={selectedRoom.grid_rows}
+                gridColumns={selectedRoom.grid_columns}
+                items={monitoredDevices}
+                statusesLoading={statuses.isLoading}
+                onExit={() => setMonitoring(false)}
+              />
+            ) : (
+              <>
+                {editingRoom === null && (
+                  <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                    <div className="min-w-0">
+                      <span className="text-[12px] font-bold tracking-[1.3px] text-[var(--color-muted)]">
+                        FLOOR PLAN
+                      </span>
+                      <h2 className="my-1 break-words text-[19px] font-bold tracking-tight text-[var(--color-foreground)]">
+                        {selectedRoom.name}
+                      </h2>
+                      <p className="m-0 break-words text-[12px] text-[var(--color-muted)]">
+                        {selectedRoom.description ||
+                          "Computer workstations and room status"}
+                      </p>
+                    </div>
+                    {canManage && (
+                      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+                        {!layoutEditing && (
+                          <Button
+                            className="min-h-11 w-full shrink-0 bg-[var(--color-primary)] text-white hover:brightness-110 sm:min-h-0 sm:w-auto"
+                            disabled={!draft || assignedDevices.length === 0}
+                            title={
+                              draft && assignedDevices.length > 0
+                                ? "Start live screen monitoring for this room"
+                                : "Assign at least one computer to this room first"
+                            }
+                            onClick={startMonitoring}
+                          >
+                            <Monitor size={15} /> Screen monitor
+                          </Button>
+                        )}
+                        <Button
+                          className="min-h-11 w-full shrink-0 sm:min-h-0 sm:w-auto"
+                          onClick={() => {
+                            if (layoutEditing) {
+                              requestStopLayoutEditing();
+                            } else {
+                              setEditingRoom(null);
+                              setCreatingRoom(false);
+                              setLayoutEditing(true);
+                            }
+                          }}
+                        >
+                          {layoutEditing ? (
+                            <Check size={15} />
+                          ) : (
+                            <LayoutGrid size={15} />
+                          )}
+                          {layoutEditing ? "Done editing" : "Edit layout"}
+                        </Button>
+                        {!layoutEditing && (
+                          <Button
+                            className="min-h-11 w-full shrink-0 sm:min-h-0 sm:w-auto"
+                            onClick={() => {
+                              setEditingRoom({ ...selectedRoom });
+                              setCreatingRoom(false);
+                            }}
+                          >
+                            <Pencil size={15} /> Edit room
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 )}
-              </div>
-            )}
-            {layout.isLoading && (
+                {layout.isLoading && (
               <Panel className="p-3.5">
                 <Skeleton rows={7} />
               </Panel>
@@ -1163,7 +1255,13 @@ export function RoomsPage() {
             )}
             {draft && savedLayout && (
               <DragDropProvider onDragEnd={handleDrop}>
-                <div className="grid items-start gap-3.5 min-[1121px]:grid-cols-[minmax(0,1fr)_285px]">
+                <div
+                  className={
+                    editable
+                      ? "grid items-start gap-3.5 min-[1121px]:grid-cols-[minmax(0,1fr)_285px]"
+                      : "grid items-start gap-3.5"
+                  }
+                >
                   <div className="min-w-0">
                     <Panel className="overflow-hidden p-0">
                       <div className="flex flex-col gap-3 border-b border-[var(--color-border)] p-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:p-4">
@@ -1172,9 +1270,16 @@ export function RoomsPage() {
                             <LayoutGrid size={18} aria-hidden="true" />
                           </span>
                           <div className="flex min-w-0 flex-col gap-1">
-                            <strong className="truncate text-[12px] text-[var(--color-foreground)]">
-                              {selectedRoom.name} floor plan
-                            </strong>
+                            <span className="flex min-w-0 items-center gap-2">
+                              <strong className="truncate text-[12px] text-[var(--color-foreground)]">
+                                {selectedRoom.name} floor plan
+                              </strong>
+                              {editable && (
+                                <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-amber-700 ring-1 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-900">
+                                  Editing
+                                </span>
+                              )}
+                            </span>
                             <span className="text-[12px] text-[var(--color-muted)]">
                               {draft.room.grid_rows} rows ×{" "}
                               {draft.room.grid_columns} columns
@@ -1407,13 +1512,15 @@ export function RoomsPage() {
                       </div>
                     )}
                   </div>
-                  <UnassignedRail
-                    devices={unassigned}
-                    editable={editable}
-                    loadingAssignments={roomAssignmentsLoading}
-                    assignmentsAvailable={roomAssignmentsAvailable}
-                    onInspect={setSelectedDevice}
-                  />
+                  {editable && (
+                    <UnassignedRail
+                      devices={unassigned}
+                      editable={editable}
+                      loadingAssignments={roomAssignmentsLoading}
+                      assignmentsAvailable={roomAssignmentsAvailable}
+                      onInspect={setSelectedDevice}
+                    />
+                  )}
                 </div>
                 {pending.length > 0 && (
                   <div className="mt-2.5 flex items-start gap-2 text-[12px] text-[var(--color-muted)]">
@@ -1440,16 +1547,18 @@ export function RoomsPage() {
                 )}
               </DragDropProvider>
             )}
+              </>
+            )}
           </>
         )
       )}
 
-      {pendingRoomSwitch && (
+      {pendingDiscard && (
         <div
           className="fixed inset-0 z-[110] grid place-items-end bg-slate-950/40 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-[2px] sm:place-items-center sm:p-4"
           role="presentation"
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setPendingRoomSwitch(null);
+            if (event.target === event.currentTarget) setPendingDiscard(null);
           }}
         >
           <section
@@ -1470,21 +1579,33 @@ export function RoomsPage() {
               className="my-3 text-[13px] leading-relaxed text-[var(--color-muted)]"
             >
               You have {changedCount} unsaved floor plan change
-              {changedCount === 1 ? "" : "s"}. Switching rooms will discard
-              them.
+              {changedCount === 1 ? "" : "s"}.{" "}
+              {pendingDiscard.kind === "switch-room"
+                ? "Switching rooms will discard them."
+                : "Leaving edit mode will discard them."}
             </p>
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <Button
                 className="min-h-11 w-full sm:min-h-0 sm:w-auto"
-                onClick={() => setPendingRoomSwitch(null)}
+                onClick={() => setPendingDiscard(null)}
               >
                 Keep editing
               </Button>
               <Button
                 className="min-h-11 w-full bg-[var(--color-danger)] text-white hover:brightness-110 sm:min-h-0 sm:w-auto"
-                onClick={() => switchRoom(pendingRoomSwitch)}
+                onClick={() => {
+                  if (pendingDiscard.kind === "switch-room") {
+                    switchRoom(pendingDiscard.roomId);
+                    return;
+                  }
+                  stopLayoutEditing();
+                  setNotice("Unsaved changes discarded.");
+                  setPendingDiscard(null);
+                }}
               >
-                Discard and switch
+                {pendingDiscard.kind === "switch-room"
+                  ? "Discard and switch"
+                  : "Discard and exit"}
               </Button>
             </div>
           </section>
