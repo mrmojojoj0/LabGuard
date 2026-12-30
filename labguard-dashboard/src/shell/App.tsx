@@ -19,7 +19,9 @@ import {
   Activity,
   ArrowRight,
   Camera,
+  Check,
   CornerDownLeft,
+  Copy,
   Cpu,
   FileClock,
   FileUp,
@@ -116,6 +118,9 @@ const bottomNav: Nav[] = [
   { label: "Enrollment", path: "/enrollment", icon: UserRoundCheck, subtitle: "" },
 ];
 
+const WINDOWS_SERVICE_DIAGNOSTIC_COMMAND = String.raw`sc.exe queryex LabGuardAgent; sc.exe qc LabGuardAgent; @(Get-WinEvent -FilterHashtable @{LogName='System';StartTime=(Get-Date).AddMinutes(-30)} -ErrorAction SilentlyContinue; Get-WinEvent -FilterHashtable @{LogName='Application';StartTime=(Get-Date).AddMinutes(-30)} -ErrorAction SilentlyContinue) | Where-Object { $_.Message -match 'LabGuardAgent|pythonservice' -or $_.ProviderName -match 'Python|Application Error|Windows Error Reporting' } | Select-Object -First 20 TimeCreated,ProviderName,Id,LevelDisplayName,Message | Format-List; if (Test-Path "$env:ProgramData\LabGuard\labguard-agent.log") { Get-Content "$env:ProgramData\LabGuard\labguard-agent.log" -Tail 80 } else { Write-Output 'No LabGuard agent log was created.' }`;
+const PYWIN32_SERVICE_DEBUG_COMMAND = String.raw`& "C:\Program Files\Python312\pythonservice.exe" -debug LabGuardAgent; Write-Output "pythonservice exit code: $LASTEXITCODE"`;
+
 function roleLabel(role: string | undefined) {
   if (!role) return "";
   return role
@@ -167,6 +172,8 @@ function Shell({ children }: { children: ReactNode }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [highlight, setHighlight] = useState(0);
+  const [diagnosticCopyStatus, setDiagnosticCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
+  const [serviceDebugCopyStatus, setServiceDebugCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
   const searchRef = useRef<HTMLInputElement>(null);
 
   // Same query key as Dashboard/Enrollment, so the badge shares their cache.
@@ -263,6 +270,24 @@ function Shell({ children }: { children: ReactNode }) {
     navigate(
       `/devices${deviceSearch.trim() ? `?search=${encodeURIComponent(deviceSearch.trim())}` : ""}`,
     );
+  };
+
+  const copyServiceDiagnosticCommand = async () => {
+    try {
+      await navigator.clipboard.writeText(WINDOWS_SERVICE_DIAGNOSTIC_COMMAND);
+      setDiagnosticCopyStatus("copied");
+    } catch {
+      setDiagnosticCopyStatus("failed");
+    }
+  };
+
+  const copyServiceDebugCommand = async () => {
+    try {
+      await navigator.clipboard.writeText(PYWIN32_SERVICE_DEBUG_COMMAND);
+      setServiceDebugCopyStatus("copied");
+    } catch {
+      setServiceDebugCopyStatus("failed");
+    }
   };
 
   return (
@@ -680,8 +705,73 @@ function Shell({ children }: { children: ReactNode }) {
         <div className="mx-auto w-full max-w-[1440px] flex-1 px-6 max-[1100px]:px-4 max-[720px]:px-3">
           <div className="py-6 max-[720px]:py-4 max-[720px]:pb-28">{children}</div>
         </div>
-        <footer className="mx-auto w-full max-w-[1440px] px-6 pb-5 text-[12px] text-[var(--color-muted)] max-[1100px]:px-4 max-[720px]:hidden">
-          LabGuard Admin Console <span className="px-1">·</span> Live fleet operations
+        <footer className="mx-auto w-full max-w-[1440px] px-6 pb-28 text-[12px] text-[var(--color-muted)] max-[1100px]:px-4 min-[721px]:pb-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span>
+              LabGuard Admin Console <span className="px-1">·</span> Live fleet operations
+            </span>
+            <details className="group relative">
+              <summary className="cursor-pointer list-none rounded-md px-2 py-1 font-medium text-[var(--color-foreground)] outline-none hover:bg-[var(--color-surface-subtle)] focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]">
+                Windows service diagnostics
+              </summary>
+              <div className="absolute bottom-full right-0 z-20 mb-2 w-[min(720px,calc(100vw-2rem))] rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-xl">
+                <p className="mb-2 text-[12px] leading-relaxed">
+                  Run this in PowerShell on the Windows PC where LabGuard Agent failed to start. It includes service configuration and recent Windows events in case the agent log was never created.
+                </p>
+                <code className="block max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-[var(--color-surface-subtle)] p-3 font-mono text-[11px] leading-relaxed text-[var(--color-foreground)] select-all">
+                  {WINDOWS_SERVICE_DIAGNOSTIC_COMMAND}
+                </code>
+                <div className="mt-3 flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => void copyServiceDiagnosticCommand()}
+                    className="inline-flex items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-[12px] font-semibold text-[var(--color-foreground)] outline-none hover:bg-[var(--color-surface-subtle)] focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+                  >
+                    {diagnosticCopyStatus === "copied" ? (
+                      <Check size={14} aria-hidden="true" />
+                    ) : (
+                      <Copy size={14} aria-hidden="true" />
+                    )}
+                    {diagnosticCopyStatus === "copied" ? "Copied" : "Copy command"}
+                  </button>
+                  <span className="text-[11px]" role="status" aria-live="polite">
+                    {diagnosticCopyStatus === "failed"
+                      ? "Clipboard access failed. Select the command above to copy it."
+                      : diagnosticCopyStatus === "copied"
+                        ? "Paste it into PowerShell on the affected PC."
+                        : ""}
+                  </span>
+                </div>
+                <p className="mb-2 mt-4 text-[12px] leading-relaxed">
+                  To show pywin32 host startup errors, run this in Administrator PowerShell. It may stay quiet while the agent runs; press Ctrl+C to stop it and print the host exit code.
+                </p>
+                <code className="block overflow-x-auto whitespace-pre rounded-lg bg-[var(--color-surface-subtle)] p-3 font-mono text-[11px] leading-relaxed text-[var(--color-foreground)] select-all">
+                  {PYWIN32_SERVICE_DEBUG_COMMAND}
+                </code>
+                <div className="mt-3 flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => void copyServiceDebugCommand()}
+                    className="inline-flex items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-[12px] font-semibold text-[var(--color-foreground)] outline-none hover:bg-[var(--color-surface-subtle)] focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+                  >
+                    {serviceDebugCopyStatus === "copied" ? (
+                      <Check size={14} aria-hidden="true" />
+                    ) : (
+                      <Copy size={14} aria-hidden="true" />
+                    )}
+                    {serviceDebugCopyStatus === "copied" ? "Copied debug command" : "Copy debug command"}
+                  </button>
+                  <span className="text-[11px]" role="status" aria-live="polite">
+                    {serviceDebugCopyStatus === "failed"
+                      ? "Clipboard access failed. Select the command above to copy it."
+                      : serviceDebugCopyStatus === "copied"
+                        ? "Run it in Administrator PowerShell on the affected PC."
+                        : ""}
+                  </span>
+                </div>
+              </div>
+            </details>
+          </div>
         </footer>
       </main>
 

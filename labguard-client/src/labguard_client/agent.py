@@ -314,6 +314,10 @@ class AgentClient:
                  software_inventory_interval_seconds: float = 6 * 60 * 60,
                  timeout: float = 15.0, allow_insecure_dev: bool = False):
         parsed_server_url = urlsplit(server_url)
+        if parsed_server_url.path.startswith("//"):
+            raise ValueError(
+                "Server URL contains a malformed nested URL; enter one complete HTTP or HTTPS URL"
+            )
         if (parsed_server_url.scheme not in {"http", "https"} or not parsed_server_url.hostname
                 or parsed_server_url.username or parsed_server_url.password
                 or parsed_server_url.query or parsed_server_url.fragment):

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import filecmp
 import logging
 from logging.handlers import RotatingFileHandler
 import os
@@ -80,16 +81,17 @@ def service_command(action: str, *, insecure_dev: bool = False) -> str:
                 "Could not enable Windows Filtering Platform connection auditing. "
                 "Run client installation as Administrator and ensure local audit policy is not blocked by Group Policy."
             ) from exc
-        service_host = _service_host_executable(win32service)
         try:
             existing_status = win32serviceutil.QueryServiceStatus(SERVICE_NAME)
         except Exception:
             existing_status = None
         else:
-            if service_host is None:
-                return f"Service {SERVICE_NAME} is already installed; Windows connection auditing is enabled"
             if existing_status[1] != win32service.SERVICE_STOPPED:
                 raise RuntimeError(f"Stop {SERVICE_NAME} before updating its Python Service host path")
+        service_host = _service_host_executable(win32service)
+        if existing_status is not None:
+            if service_host is None:
+                return f"Service {SERVICE_NAME} is already installed; Windows connection auditing is enabled"
             win32serviceutil.ChangeServiceConfig(
                 "labguard_client.platform.windows.service.LabGuardWindowsService", SERVICE_NAME,
                 exeName=str(service_host), description=SERVICE_DESCRIPTION,
@@ -148,19 +150,48 @@ def create_service_client(config: AgentConfig, identity: DeviceIdentity) -> Agen
                        allow_insecure_dev=config.allow_insecure_dev)
 
 
-def _stage_venv_service_host(venv_root: Path, host_source: Path, python_dll: Path,
-                             pywin32_dll_dir: Path, version_suffix: str) -> Path:
-    """Stage pywin32's host where CPython detects the venv and bundle runtime DLLs."""
-    scripts_dir = venv_root / "Scripts"
-    scripts_dir.mkdir(parents=True, exist_ok=True)
-    host_target = scripts_dir / "pythonservice.exe"
-    shutil.copy2(host_source, host_target)
+def _stage_service_host(host_dir: Path, host_source: Path, python_dll: Path,
+                        pywin32_dll_dir: Path, version_suffix: str) -> Path:
+    """Stage pywin32's host and all runtime DLLs in one directory."""
+    host_dir.mkdir(parents=True, exist_ok=True)
+    host_target = host_dir / "pythonservice.exe"
+    if not _same_file_contents(host_source, host_target):
+        try:
+            shutil.copy2(host_source, host_target)
+        except PermissionError as exc:
+            raise PermissionError(
+                f"Cannot stage {host_source} to {host_target}; stop {SERVICE_NAME} and retry the install."
+            ) from exc
     for dll_name in (python_dll.name, f"pywintypes{version_suffix}.dll", f"pythoncom{version_suffix}.dll"):
         dll_source = python_dll if dll_name == python_dll.name else pywin32_dll_dir / dll_name
         if not dll_source.is_file():
             raise FileNotFoundError(f"Required pywin32 service runtime file is missing: {dll_source}")
-        shutil.copy2(dll_source, scripts_dir / dll_name)
+        dll_target = host_dir / dll_name
+        if not _same_file_contents(dll_source, dll_target):
+            try:
+                shutil.copy2(dll_source, dll_target)
+            except PermissionError as exc:
+                raise PermissionError(
+                    f"Cannot stage {dll_source} to {dll_target}; stop {SERVICE_NAME} and retry the install."
+                ) from exc
     return host_target
+
+
+def _same_file_contents(source: Path, target: Path) -> bool:
+    """Avoid replacing an identical DLL that the current process may have loaded."""
+    if source.resolve() == target.resolve():
+        return True
+    try:
+        return target.is_file() and filecmp.cmp(source, target, shallow=False)
+    except OSError:
+        return False
+
+
+def _stage_venv_service_host(venv_root: Path, host_source: Path, python_dll: Path,
+                             pywin32_dll_dir: Path, version_suffix: str) -> Path:
+    """Stage pywin32's host where CPython detects the venv and bundle runtime DLLs."""
+    return _stage_service_host(venv_root / "Scripts", host_source, python_dll,
+                               pywin32_dll_dir, version_suffix)
 
 
 def _service_host_executable(win32service) -> Path | None:
@@ -178,7 +209,15 @@ def _service_host_executable(win32service) -> Path | None:
     if host_source is None:
         raise FileNotFoundError("Could not locate pywin32 pythonservice.exe in the active Python installation")
     if venv_root is None:
-        return host_source
+        # The copy shipped inside site-packages\win32 cannot reliably locate
+        # the Python and pywin32 runtime DLLs when Windows starts it as a
+        # service. Keep the host and its DLLs beside the system interpreter.
+        import win32api
+        python_dll = Path(win32api.GetModuleFileName(sys.dllhandle))
+        pywin32_dll_dir = Path(win32service.__file__).resolve().parent.parent / "pywin32_system32"
+        version_suffix = f"{sys.version_info.major}{sys.version_info.minor}"
+        return _stage_service_host(Path(sys.exec_prefix), host_source, python_dll,
+                                   pywin32_dll_dir, version_suffix)
     import win32api
     python_dll = Path(win32api.GetModuleFileName(sys.dllhandle))
     pywin32_dll_dir = Path(win32service.__file__).resolve().parent.parent / "pywin32_system32"

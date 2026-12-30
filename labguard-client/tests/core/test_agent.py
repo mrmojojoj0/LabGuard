@@ -478,7 +478,8 @@ def test_service_install_accepts_http_config_without_special_flag(tmp_path, monk
     assert install_calls[0][1]["exeName"] == str(staged_host)
 
 
-def test_system_python_service_host_is_not_staged_from_a_venv(tmp_path, monkeypatch):
+def test_system_python_service_host_is_staged_beside_interpreter(tmp_path, monkeypatch):
+    import sys as runtime_sys
     from types import SimpleNamespace
     from labguard_client import windows_service
     from labguard_client.platform.windows.service import _service_host_executable
@@ -487,12 +488,32 @@ def test_system_python_service_host_is_not_staged_from_a_venv(tmp_path, monkeypa
     host_dir.mkdir()
     host = host_dir / "pythonservice.exe"
     host.write_bytes(b"host")
+    pywin32_dll_dir = tmp_path / "pywin32_system32"
+    pywin32_dll_dir.mkdir()
+    suffix = f"{runtime_sys.version_info.major}{runtime_sys.version_info.minor}"
+    pywintypes_dll = pywin32_dll_dir / f"pywintypes{suffix}.dll"
+    pythoncom_dll = pywin32_dll_dir / f"pythoncom{suffix}.dll"
+    pywintypes_dll.write_bytes(b"pywintypes")
+    pythoncom_dll.write_bytes(b"pythoncom")
+    runtime_dir = tmp_path / "runtime"
+    runtime_dir.mkdir()
+    python_dll = runtime_dir / f"python{suffix}.dll"
+    python_dll.write_bytes(b"python")
+    monkeypatch.setitem(runtime_sys.modules, "win32api",
+                        SimpleNamespace(GetModuleFileName=lambda _handle: str(python_dll)))
+    monkeypatch.setattr(runtime_sys, "dllhandle", 1, raising=False)
     monkeypatch.setattr(windows_service.sys, "prefix", str(tmp_path))
     monkeypatch.setattr(windows_service.sys, "base_prefix", str(tmp_path))
+    monkeypatch.setattr(windows_service.sys, "exec_prefix", str(tmp_path))
 
     result = _service_host_executable(SimpleNamespace(__file__=str(host_dir / "win32service.py")))
 
-    assert result == host
+    expected_host = tmp_path / "pythonservice.exe"
+    assert result == expected_host
+    assert expected_host.read_bytes() == b"host"
+    assert (tmp_path / python_dll.name).read_bytes() == b"python"
+    assert (tmp_path / pywintypes_dll.name).read_bytes() == b"pywintypes"
+    assert (tmp_path / pythoncom_dll.name).read_bytes() == b"pythoncom"
 
 
 def test_python_runtime_resolves_system_python_from_pythonservice_host(tmp_path, monkeypatch):

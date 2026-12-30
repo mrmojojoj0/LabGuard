@@ -17,6 +17,10 @@ class AgentConfig:
 
     def __post_init__(self):
         parsed = urlsplit(self.server_url)
+        if parsed.path.startswith("//"):
+            raise ValueError(
+                "Service server_url contains a malformed nested URL; enter one complete HTTP or HTTPS URL"
+            )
         if not isinstance(self.allow_insecure_dev, bool):
             raise ValueError("allow_insecure_dev must be a boolean")
         if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
