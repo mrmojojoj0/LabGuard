@@ -827,6 +827,12 @@ class FileUploadOut(BaseModel):
     message: str | None = None
 
 
+class FileUploadSessionCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    filename: StrictStr = Field(min_length=1, max_length=255)
+    file_size: StrictInt = Field(ge=0, le=2**63 - 1)
+
+
 class FileDeliveryCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     device_ids: list[UUID] = Field(min_length=1, max_length=50)

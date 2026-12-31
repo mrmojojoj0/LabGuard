@@ -63,6 +63,8 @@ Apply server migrations with `alembic upgrade head` before enabling OTA. Start w
 
 The dashboard's administrator event stream uses the authenticated session cookie over its same-origin `/api/v1/admin/events` endpoint. The device-agent WebSocket remains a separate protocol and is never used to authenticate administrators.
 
+Dashboard file uploads are sent as ordered 8 MiB requests, so a large file does not have to fit inside a single Cloudflare or reverse-proxy request-body limit. The total file size is still bounded by the server's `FILE_UPLOAD_MAX_SIZE_MB` setting, and incomplete upload sessions are removed after 24 hours.
+
 ## Production preparation
 
 Before production, terminate HTTPS/WSS at a trusted ingress using a valid, monitored certificate; keep `SESSION_COOKIE_SECURE=true`; use PostgreSQL with least-privilege credentials; bind the API behind the ingress; restrict firewall access to required sources and ports; use unique administrator credentials; back up PostgreSQL and test restore; define retention and privacy rules; and test service restart, certificate renewal, backup restore, and client reconnect on the deployment platform. The current app is a single instance and the admin event fan-out is in-process; multi-instance operation requires a shared event broker and is not implemented or verified.

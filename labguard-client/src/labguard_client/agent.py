@@ -2687,10 +2687,6 @@ class AgentClient:
             jobs[offer.job_id] = cancelled
             self._save_job_journal(jobs)
             return
-        expires = datetime.fromisoformat(offer.expires_at.replace("Z", "+00:00"))
-        if current is None and expires.astimezone(UTC) <= datetime.now(UTC):
-            logger.info("Ignored expired software job offer id=%s", offer.job_id)
-            return
         if current and current.get("status") in {"SUCCEEDED", "FAILED", "CANCELLED", "EXPIRED"}:
             if current.get("status") in {"SUCCEEDED", "FAILED"}:
                 await self._send_job_terminal(offer.job_id, current, ws, pending, send_lock)
@@ -2710,6 +2706,10 @@ class AgentClient:
         accepted = await self._send_session_event(ws, "client.job.accepted", {"job_id": offer.job_id},
                                                   pending, send_lock)
         if not accepted.get("accepted"):
+            if accepted.get("status") == "EXPIRED" or accepted.get("reason") == "job_expired":
+                logger.info("Server confirmed software job offer expired id=%s", offer.job_id)
+                jobs[offer.job_id] = {"status": "EXPIRED"}
+                self._save_job_journal(jobs)
             if cancellation_event.is_set() or accepted.get("status") == "CANCELLED":
                 jobs[offer.job_id] = {
                     "status": "CANCELLED", "result_code": "cancelled_by_admin",

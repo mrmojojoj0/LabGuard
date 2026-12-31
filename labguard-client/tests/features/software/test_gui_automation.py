@@ -1,6 +1,28 @@
 from labguard_client.features.software import gui_automation as gui
 
 
+def test_capture_import_failure_logs_missing_dependency(monkeypatch, caplog):
+    import builtins
+
+    original_import = builtins.__import__
+
+    def failing_import(name, *args, **kwargs):
+        if name == "pywinauto":
+            raise ModuleNotFoundError("No module named 'comtypes'", name="comtypes")
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", failing_import)
+
+    try:
+        gui.capture_installer_ui(1, {})
+    except gui.GuiAutomationError as exc:
+        assert str(exc) == "pywinauto_unavailable"
+    else:
+        raise AssertionError("Expected missing GUI automation dependency to fail")
+
+    assert "module=comtypes exception=ModuleNotFoundError" in caplog.text
+
+
 def test_edit_capture_includes_values_regardless_of_password_metadata():
     from types import SimpleNamespace
 

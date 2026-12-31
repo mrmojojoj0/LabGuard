@@ -44,6 +44,8 @@ Create the database and a least-privilege PostgreSQL user using your site's Post
 alembic upgrade head
 ~~~
 
+On Windows, run `scripts\Setup-LabGuard-PostgreSQL.bat` from the repository root to create a local LabGuard database and non-superuser PostgreSQL role, update `labguard-server\.env`, apply migrations, and optionally create a LabGuard administrator. PostgreSQL must already be installed and running locally, and the server virtual environment must be set up first. The script prompts for the PostgreSQL administrator and application-role passwords; it does not install PostgreSQL or remove existing databases.
+
 Create the first administrator interactively (password is prompted and hashed with Argon2id):
 
 ~~~powershell

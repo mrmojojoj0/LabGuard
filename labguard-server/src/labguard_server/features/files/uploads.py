@@ -4,13 +4,17 @@ from __future__ import annotations
 import os
 import re
 import hashlib
+import json
+import shutil
+import threading
 import zlib
 import zipfile
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from email.parser import Parser
 from packaging.utils import InvalidWheelFilename, canonicalize_name, parse_wheel_filename
 from packaging.version import InvalidVersion, Version
 from pathlib import Path
+from typing import Iterable
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException, UploadFile
@@ -23,9 +27,13 @@ from labguard_server.core.services import audit
 ALLOWED_EXTENSIONS = {".exe", ".msi", ".msix", ".appx", ".zip", ".whl"}
 MAX_BULK_FILES = 50
 RETENTION = timedelta(hours=24)
-CHUNK_SIZE = 1024 * 1024
+CHUNK_SIZE = 8 * 1024 * 1024
+UPLOAD_SESSION_RETENTION = timedelta(hours=24)
 _STORED_FILENAME = re.compile(r"^[0-9a-f]{32}\.(?:exe|msi|msix|appx|zip)$")
 _UPLOAD_DIRECTORY = re.compile(r"^[0-9a-f]{32}$")
+_UPLOAD_SESSIONS_DIRECTORY = ".upload-sessions"
+_upload_session_locks: dict[str, threading.Lock] = {}
+_upload_session_locks_guard = threading.Lock()
 
 
 def storage_root() -> Path:
@@ -63,6 +71,211 @@ def _remove_stored_path(path: Path) -> None:
         path.parent.rmdir()
 
 
+def _upload_session_root() -> Path:
+    storage = storage_root()
+    root = storage / _UPLOAD_SESSIONS_DIRECTORY
+    if root.is_symlink():
+        raise OSError("Upload session storage cannot be a symbolic link")
+    root.mkdir(exist_ok=True)
+    if root.resolve().parent != storage:
+        raise OSError("Invalid upload session storage path")
+    return root
+
+
+def _upload_session_path(session_id: UUID) -> Path:
+    root = _upload_session_root()
+    directory = root / session_id.hex
+    if directory.parent != root or directory.is_symlink():
+        raise ValueError("Invalid upload session path")
+    return directory
+
+
+def _upload_session_lock(session_id: UUID) -> threading.Lock:
+    key = session_id.hex
+    with _upload_session_locks_guard:
+        return _upload_session_locks.setdefault(key, threading.Lock())
+
+
+def _write_upload_session_metadata(path: Path, metadata: dict) -> None:
+    temporary = path / "metadata.tmp"
+    with temporary.open("w", encoding="utf-8", newline="\n") as stream:
+        json.dump(metadata, stream, separators=(",", ":"))
+        stream.flush()
+        os.fsync(stream.fileno())
+    temporary.replace(path / "metadata.json")
+
+
+def _read_upload_session(session_id: UUID, admin_id: UUID) -> tuple[Path, dict]:
+    try:
+        path = _upload_session_path(session_id)
+        metadata_path = path / "metadata.json"
+        if path.is_symlink() or not path.is_dir() or metadata_path.is_symlink():
+            raise ValueError("Invalid upload session path")
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        if not isinstance(metadata, dict):
+            raise ValueError("Invalid upload session metadata")
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=404, detail={
+            "code": "upload_session_not_found", "message": "Upload session not found."
+        }) from exc
+    if metadata.get("admin_id") != str(admin_id):
+        raise HTTPException(status_code=404, detail={
+            "code": "upload_session_not_found", "message": "Upload session not found."
+        })
+    try:
+        expires_at = datetime.fromisoformat(metadata["expires_at"])
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(status_code=404, detail={
+            "code": "upload_session_not_found", "message": "Upload session not found."
+        }) from exc
+    if expires_at <= now_utc():
+        _remove_upload_session(session_id)
+        raise HTTPException(status_code=410, detail={
+            "code": "upload_session_expired", "message": "The upload session expired."
+        })
+    return path, metadata
+
+
+def _remove_upload_session(session_id: UUID) -> None:
+    try:
+        path = _upload_session_path(session_id)
+        if path.exists() and not path.is_symlink() and path.parent == _upload_session_root():
+            shutil.rmtree(path)
+    finally:
+        with _upload_session_locks_guard:
+            _upload_session_locks.pop(session_id.hex, None)
+
+
+def create_upload_session(settings, filename: str, file_size: int, admin_id: UUID) -> dict:
+    invalid = _filename_error(filename)
+    if invalid:
+        return _upload_result(filename=filename or "Unnamed file", status="FAILED",
+                              error_code=invalid[0], message=invalid[1])
+    if file_size == 0:
+        return _upload_result(filename=filename, status="FAILED",
+                              error_code="empty_file", message="Empty files cannot be uploaded.")
+    if file_size > settings.file_upload_max_size_mb * 1024 * 1024:
+        return _upload_result(filename=filename, status="FAILED",
+            error_code="file_too_large",
+            message=f"The file exceeds the {settings.file_upload_max_size_mb} MiB limit.")
+
+    session_id = uuid4()
+    try:
+        path = _upload_session_path(session_id)
+        path.mkdir()
+        _write_upload_session_metadata(path, {
+            "admin_id": str(admin_id),
+            "filename": filename,
+            "file_size": file_size,
+            "next_chunk_index": 0,
+            "created_at": now_utc().isoformat(),
+            "expires_at": (now_utc() + UPLOAD_SESSION_RETENTION).isoformat(),
+        })
+    except OSError as exc:
+        if "path" in locals() and path.exists() and not path.is_symlink():
+            shutil.rmtree(path, ignore_errors=True)
+        raise HTTPException(status_code=500, detail={
+            "code": "upload_session_create_failed",
+            "message": "The server could not start this upload.",
+        }) from exc
+    return {"upload_id": str(session_id), "chunk_size": CHUNK_SIZE}
+
+
+def accept_upload_chunk(session_id: UUID, admin_id: UUID, chunk_index: int, chunk: bytes) -> dict:
+    with _upload_session_lock(session_id):
+        path, metadata = _read_upload_session(session_id, admin_id)
+        file_size = metadata.get("file_size")
+        next_chunk_index = metadata.get("next_chunk_index")
+        if (not isinstance(file_size, int) or isinstance(file_size, bool)
+                or not isinstance(next_chunk_index, int) or isinstance(next_chunk_index, bool)):
+            raise HTTPException(status_code=404, detail={
+                "code": "upload_session_not_found", "message": "Upload session not found."
+            })
+        chunk_count = (file_size + CHUNK_SIZE - 1) // CHUNK_SIZE
+        if chunk_index < 0 or chunk_index >= chunk_count:
+            raise HTTPException(status_code=400, detail={
+                "code": "upload_chunk_index_invalid", "message": "The upload chunk index is invalid."
+            })
+        expected_size = min(CHUNK_SIZE, file_size - chunk_index * CHUNK_SIZE)
+        if len(chunk) != expected_size:
+            raise HTTPException(status_code=400, detail={
+                "code": "upload_chunk_size_invalid", "message": "The upload chunk has an unexpected size."
+            })
+        chunk_path = path / f"chunk-{chunk_index:08d}.part"
+        if chunk_index < next_chunk_index:
+            try:
+                duplicate_matches = (
+                    not chunk_path.is_symlink()
+                    and chunk_path.is_file()
+                    and chunk_path.read_bytes() == chunk
+                )
+            except OSError:
+                duplicate_matches = False
+            if not duplicate_matches:
+                raise HTTPException(status_code=409, detail={
+                    "code": "upload_chunk_conflict", "message": "This upload chunk was already received with different data."
+                })
+            return {"accepted": True, "next_chunk_index": next_chunk_index, "duplicate": True}
+        if chunk_index != next_chunk_index:
+            raise HTTPException(status_code=409, detail={
+                "code": "upload_chunk_out_of_order", "message": "Upload chunks must be sent in order."
+            })
+        if chunk_path.exists():
+            try:
+                duplicate_matches = not chunk_path.is_symlink() and chunk_path.read_bytes() == chunk
+            except OSError:
+                duplicate_matches = False
+            if not duplicate_matches:
+                raise HTTPException(status_code=409, detail={
+                    "code": "upload_chunk_conflict", "message": "This upload chunk was already received with different data."
+                })
+            metadata["next_chunk_index"] = chunk_index + 1
+            metadata["expires_at"] = (now_utc() + UPLOAD_SESSION_RETENTION).isoformat()
+            _write_upload_session_metadata(path, metadata)
+            return {"accepted": True, "next_chunk_index": chunk_index + 1, "duplicate": True}
+        temporary = path / f"chunk-{chunk_index:08d}.tmp"
+        try:
+            with temporary.open("xb") as stream:
+                stream.write(chunk)
+                stream.flush()
+                os.fsync(stream.fileno())
+            temporary.replace(chunk_path)
+            metadata["next_chunk_index"] = chunk_index + 1
+            metadata["expires_at"] = (now_utc() + UPLOAD_SESSION_RETENTION).isoformat()
+            _write_upload_session_metadata(path, metadata)
+        except OSError as exc:
+            temporary.unlink(missing_ok=True)
+            raise HTTPException(status_code=500, detail={
+                "code": "upload_chunk_store_failed", "message": "The server could not store this upload chunk."
+            }) from exc
+        return {"accepted": True, "next_chunk_index": chunk_index + 1, "duplicate": False}
+
+
+def cleanup_expired_upload_sessions() -> int:
+    root = _upload_session_root()
+    now = now_utc()
+    removed = 0
+    for path in root.iterdir():
+        if (not _UPLOAD_DIRECTORY.fullmatch(path.name) or path.is_symlink()
+                or not path.is_dir() or path.parent != root):
+            continue
+        try:
+            metadata = json.loads((path / "metadata.json").read_text(encoding="utf-8"))
+            expires_at = datetime.fromisoformat(metadata["expires_at"])
+            if expires_at.tzinfo is None:
+                expires_at = expires_at.replace(tzinfo=timezone.utc)
+            if expires_at <= now:
+                shutil.rmtree(path)
+                removed += 1
+                with _upload_session_locks_guard:
+                    _upload_session_locks.pop(path.name, None)
+        except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
+            continue
+    return removed
+
+
 def _filename_error(filename: str | None) -> tuple[str, str] | None:
     if not filename:
         return "invalid_filename", "The file must have a name."
@@ -96,15 +309,14 @@ def _upload_result(*, filename: str, status: str, file_id: UUID | None = None,
     }
 
 
-def store_upload(db: Session, settings, upload: UploadFile, admin_id: UUID) -> dict:
-    filename = upload.filename or ""
+def _store_upload_chunks(db: Session, settings, filename: str, chunks: Iterable[bytes],
+                         admin_id: UUID, file_id: UUID) -> dict:
     invalid = _filename_error(filename)
     if invalid:
         return _upload_result(filename=filename or "Unnamed file", status="FAILED",
                               error_code=invalid[0], message=invalid[1])
 
     max_bytes = settings.file_upload_max_size_mb * 1024 * 1024
-    file_id = uuid4()
     stored_filename = file_id.hex
     target: Path | None = None
     storage_directory_created = False
@@ -115,7 +327,9 @@ def store_upload(db: Session, settings, upload: UploadFile, admin_id: UUID) -> d
         size = 0
         sha256 = hashlib.sha256()
         with target.open("xb") as output:
-            while chunk := upload.file.read(CHUNK_SIZE):
+            for chunk in chunks:
+                if not chunk:
+                    continue
                 size += len(chunk)
                 if size > max_bytes:
                     output.close()
@@ -171,6 +385,67 @@ def store_upload(db: Session, settings, upload: UploadFile, admin_id: UUID) -> d
     return _upload_result(filename=filename, status="UPLOADED", file_id=row.id,
                           size=size, uploaded_at=uploaded_at, expires_at=row.expires_at,
                           agent_version=agent_version)
+
+
+def store_upload(db: Session, settings, upload: UploadFile, admin_id: UUID) -> dict:
+    def chunks():
+        while chunk := upload.file.read(CHUNK_SIZE):
+            yield chunk
+
+    return _store_upload_chunks(db, settings, upload.filename or "", chunks(), admin_id, uuid4())
+
+
+def complete_upload_session(db: Session, settings, session_id: UUID, admin_id: UUID) -> dict:
+    with _upload_session_lock(session_id):
+        stored_filename = session_id.hex
+        existing = db.scalar(select(FileUpload).where(FileUpload.stored_filename == stored_filename))
+        if existing is not None:
+            if existing.uploaded_by != admin_id:
+                raise HTTPException(status_code=404, detail={
+                    "code": "upload_session_not_found", "message": "Upload session not found."
+                })
+            result = _upload_result(filename=existing.original_filename, status=existing.status,
+                file_id=existing.id, size=existing.file_size, uploaded_at=existing.uploaded_at,
+                expires_at=existing.expires_at, agent_version=existing.agent_version)
+            _remove_upload_session(session_id)
+            return result
+        path, metadata = _read_upload_session(session_id, admin_id)
+        filename = metadata.get("filename")
+        file_size = metadata.get("file_size")
+        if (not isinstance(filename, str) or not isinstance(file_size, int)
+                or isinstance(file_size, bool) or file_size <= 0):
+            raise HTTPException(status_code=404, detail={
+                "code": "upload_session_not_found", "message": "Upload session not found."
+            })
+        chunk_count = (file_size + CHUNK_SIZE - 1) // CHUNK_SIZE
+        if metadata.get("next_chunk_index") != chunk_count:
+            raise HTTPException(status_code=409, detail={
+                "code": "upload_incomplete", "message": "The upload is missing one or more chunks."
+            })
+        for chunk_index in range(chunk_count):
+            chunk_path = path / f"chunk-{chunk_index:08d}.part"
+            expected_size = min(CHUNK_SIZE, file_size - chunk_index * CHUNK_SIZE)
+            if (chunk_path.is_symlink() or not chunk_path.is_file()
+                    or chunk_path.stat().st_size != expected_size):
+                raise HTTPException(status_code=409, detail={
+                    "code": "upload_incomplete", "message": "The upload is missing one or more chunks."
+                })
+
+        def chunks():
+            for chunk_index in range(chunk_count):
+                chunk_path = path / f"chunk-{chunk_index:08d}.part"
+                if chunk_path.is_symlink() or not chunk_path.is_file():
+                    raise OSError("Upload chunk is missing")
+                with chunk_path.open("rb") as stream:
+                    while chunk := stream.read(CHUNK_SIZE):
+                        yield chunk
+
+        result = _store_upload_chunks(db, settings, filename, chunks(), admin_id, session_id)
+        if result["status"] == "UPLOADED" or result["error_code"] in {
+            "file_too_large", "empty_file", "invalid_filename", "unsupported_file_type", "invalid_agent_wheel",
+        }:
+            _remove_upload_session(session_id)
+        return result
 
 
 def _agent_wheel_version(path: Path, filename: str) -> str:
@@ -302,6 +577,7 @@ async def file_upload_retention_monitor(application) -> None:
             def cleanup():
                 with application.state.session_factory() as db:
                     cleanup_expired_files(db)
+                cleanup_expired_upload_sessions()
             await asyncio.to_thread(cleanup)
         except Exception:
             logging.getLogger("labguard_server.uploads").exception("Uploaded file cleanup failed")

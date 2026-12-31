@@ -346,6 +346,14 @@ def capture_installer_ui(root_pid: int, installer_identity: dict[str, Any],
     try:
         from pywinauto import Desktop
     except ImportError as exc:
+        missing_module = getattr(exc, "name", None)
+        if not isinstance(missing_module, str) or not re.fullmatch(
+                r"[A-Za-z0-9_.]{1,128}", missing_module):
+            missing_module = "unknown"
+        logging.getLogger("labguard_client").warning(
+            "GUI automation dependency import failed module=%s exception=%s",
+            missing_module, type(exc).__name__,
+        )
         raise GuiAutomationError("pywinauto_unavailable") from exc
 
     pids = set(_process_tree_identities(root_pid, tracked_processes))

@@ -3,11 +3,12 @@ from datetime import timedelta
 from uuid import UUID
 from uuid import uuid4
 from sqlalchemy import select
+from labguard_server.features.files import uploads
 from labguard_server.features.files.uploads import cleanup_expired_files
 from labguard_server.features.files.deliveries import _delivery_offer, record_delivery_result
 from labguard_server.core.models import Device, FileDelivery, FileUpload, now_utc
 
-from .conftest import login
+from tests.conftest import login
 
 
 def _upload(client, csrf, files):
@@ -27,10 +28,11 @@ def test_single_file_upload_stores_bytes_and_metadata(client, monkeypatch, tmp_p
     assert item["file_size"] == len(b"MZ executable bytes")
     assert item["id"]
     assert item["expires_at"]
-    stored_files = list((tmp_path / "profile" / "Downloads" / "LabGuard").iterdir())
-    assert len(stored_files) == 1
-    assert stored_files[0].name != "installer.exe"
-    assert stored_files[0].read_bytes() == b"MZ executable bytes"
+    stored_directories = list((tmp_path / "profile" / "Downloads" / "LabGuard").iterdir())
+    assert len(stored_directories) == 1
+    assert stored_directories[0].is_dir()
+    assert stored_directories[0].name != "installer.exe"
+    assert (stored_directories[0] / "installer.exe").read_bytes() == b"MZ executable bytes"
 
 
 def test_bulk_upload_accepts_multiple_files(client, monkeypatch, tmp_path):
@@ -65,6 +67,53 @@ def test_upload_validation_rejects_bad_names_extensions_and_oversize(client, mon
     storage = tmp_path / "profile" / "Downloads" / "LabGuard"
     assert storage.exists()
     assert list(storage.iterdir()) == []
+
+
+def test_chunked_upload_accepts_retries_and_assembles_file(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "profile"))
+    monkeypatch.setattr(uploads, "CHUNK_SIZE", 4)
+    monkeypatch.setattr("labguard_server.api.rest.CHUNK_SIZE", 4)
+    csrf = login(client)
+    headers = {"X-CSRF-Token": csrf}
+    session = client.post("/api/v1/files/upload-sessions",
+        json={"filename": "large.zip", "file_size": 10}, headers=headers)
+
+    assert session.status_code == 200, session.text
+    upload_id = session.json()["upload_id"]
+    assert session.json()["chunk_size"] == 4
+    first = client.put(f"/api/v1/files/upload-sessions/{upload_id}/chunks/0",
+        content=b"abcd", headers=headers)
+    assert first.status_code == 200, first.text
+    assert first.json()["next_chunk_index"] == 1
+    duplicate = client.put(f"/api/v1/files/upload-sessions/{upload_id}/chunks/0",
+        content=b"abcd", headers=headers)
+    assert duplicate.status_code == 200, duplicate.text
+    assert duplicate.json()["duplicate"] is True
+    conflict = client.put(f"/api/v1/files/upload-sessions/{upload_id}/chunks/0",
+        content=b"wxyz", headers=headers)
+    assert conflict.status_code == 409
+    out_of_order = client.put(f"/api/v1/files/upload-sessions/{upload_id}/chunks/2",
+        content=b"ij", headers=headers)
+    assert out_of_order.status_code == 409
+    second = client.put(f"/api/v1/files/upload-sessions/{upload_id}/chunks/1",
+        content=b"efgh", headers=headers)
+    assert second.status_code == 200, second.text
+    third = client.put(f"/api/v1/files/upload-sessions/{upload_id}/chunks/2",
+        content=b"ij", headers=headers)
+    assert third.status_code == 200, third.text
+
+    complete = client.post(f"/api/v1/files/upload-sessions/{upload_id}/complete",
+        headers=headers)
+    assert complete.status_code == 200, complete.text
+    assert complete.json()["status"] == "UPLOADED"
+    assert complete.json()["file_size"] == 10
+    stored = next((tmp_path / "profile" / "Downloads" / "LabGuard" / upload_id.replace("-", "")).iterdir())
+    assert stored.read_bytes() == b"abcdefghij"
+
+    retry = client.post(f"/api/v1/files/upload-sessions/{upload_id}/complete",
+        headers=headers)
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["id"] == complete.json()["id"]
 
 
 def test_delete_removes_file_and_keeps_deleted_metadata(client, monkeypatch, tmp_path):

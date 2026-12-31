@@ -426,6 +426,24 @@ def test_reconnected_running_job_is_reported_unknown_without_reexecution(tmp_pat
     assert sent[0][0] == "client.job.failed"
 
 
+def test_expired_offer_uses_server_clock_and_does_not_start_when_server_rejects(tmp_path, monkeypatch):
+    identity = DeviceIdentity.ephemeral()
+    identity.state_file = tmp_path / "identity.json"
+    client = AgentClient("https://server.example.test", identity)
+    sent = []
+
+    async def send(_ws, event_type, payload, _pending, _lock):
+        sent.append((event_type, payload))
+        return {"accepted": False, "reason": "job_expired", "status": "EXPIRED"}
+
+    monkeypatch.setattr(client, "_send_session_event", send)
+    event = offer_payload(expires_at=(datetime.now(UTC) - timedelta(minutes=1)).isoformat())
+    asyncio.run(client._run_software_job(event, object(), {}, asyncio.Lock()))
+
+    assert sent == [("client.job.accepted", {"job_id": event["job_id"]})]
+    assert client._load_job_journal()[event["job_id"]] == {"status": "EXPIRED"}
+
+
 def test_job_reports_lifecycle_and_requires_inventory_verification(tmp_path, monkeypatch):
     identity = DeviceIdentity.ephemeral()
     identity.state_file = tmp_path / "identity.json"

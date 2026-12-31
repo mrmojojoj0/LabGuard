@@ -41,14 +41,41 @@ echo.
 echo ================= LabGuard Client =================
 echo 1. Fresh setup from a wheel
 echo 2. Install or update the client wheel
-echo 3. Manage the Windows service
-echo 4. Exit
+echo 3. Build a wheel from source
+echo 4. Reset device identity and set up from scratch
+echo 5. Manage the Windows service
+echo 6. Exit
 echo ===================================================
-choice /C 1234 /N /M "Select an option: "
-if errorlevel 4 goto finished
-if errorlevel 3 goto service_menu
+choice /C 123456 /N /M "Select an option: "
+if errorlevel 6 goto finished
+if errorlevel 5 goto service_menu
+if errorlevel 4 goto reset_identity
+if errorlevel 3 goto build_wheel
 if errorlevel 2 goto package_update
 if errorlevel 1 goto fresh_setup
+
+:build_wheel
+set "CLIENT_ROOT=%SCRIPT_DIR%..\labguard-client"
+if not exist "%CLIENT_ROOT%\pyproject.toml" (
+    echo ERROR: LabGuard client source was not found:
+    echo %CLIENT_ROOT%
+    pause
+    goto main_menu
+)
+if not exist "%CLIENT_ROOT%\dist" mkdir "%CLIENT_ROOT%\dist"
+echo.
+echo Building the LabGuard client wheel...
+"%PYTHON%" -m pip wheel --no-deps --no-build-isolation --wheel-dir "%CLIENT_ROOT%\dist" "%CLIENT_ROOT%"
+if errorlevel 1 (
+    echo ERROR: Wheel build failed.
+    pause
+    goto main_menu
+)
+echo.
+echo Wheel build completed. The wheel is available in:
+echo %CLIENT_ROOT%\dist
+pause
+goto main_menu
 
 :package_update
 call :install_wheel
@@ -58,6 +85,44 @@ echo Client wheel installed. Existing service configuration and device identity 
 pause
 goto main_menu
 
+:reset_identity
+echo.
+echo WARNING: This removes all files under:
+echo %STATE_DIR%
+echo This includes the device identity, service configuration, logs, and other LabGuard data.
+choice /C YN /N /M "Delete this data and enroll this device from scratch? [y/N] "
+if errorlevel 2 goto main_menu
+if not defined ProgramData (
+    echo ERROR: ProgramData is not defined; refusing to remove the state directory.
+    pause
+    goto main_menu
+)
+if /i not "%STATE_DIR%"=="%ProgramData%\LabGuard" (
+    echo ERROR: State directory did not match the expected ProgramData location; refusing removal.
+    pause
+    goto main_menu
+)
+set "KEEP_SERVICE_STOPPED=1"
+call :install_wheel
+if errorlevel 1 (
+    set "KEEP_SERVICE_STOPPED=0"
+    goto main_menu
+)
+echo.
+echo Removing existing LabGuard program data...
+rmdir /s /q "%STATE_DIR%" 2>nul
+if exist "%STATE_DIR%" (
+    echo ERROR: Could not remove all files from %STATE_DIR%.
+    set "KEEP_SERVICE_STOPPED=0"
+    call :restore_service_if_running
+    pause
+    goto main_menu
+)
+echo Existing device data removed. Continuing with fresh setup...
+set "SERVICE_WAS_RUNNING=0"
+set "KEEP_SERVICE_STOPPED=0"
+goto fresh_setup_after_wheel
+
 :fresh_setup
 echo.
 echo Fresh setup installs the wheel and Windows dependencies, enrolls this device
@@ -65,6 +130,8 @@ echo when no identity exists, prepares the service, and installs it.
 set "KEEP_SERVICE_STOPPED=1"
 call :install_wheel
 if errorlevel 1 goto fresh_wheel_failed
+
+:fresh_setup_after_wheel
 set "KEEP_SERVICE_STOPPED=0"
 
 echo.
@@ -238,7 +305,7 @@ echo Installing wheel and resolving its required Python packages...
 "%PYTHON%" -m pip install --upgrade --force-reinstall "%WHEEL%"
 if errorlevel 1 goto wheel_install_failed
 echo Installing Windows service and GUI automation dependencies...
-"%PYTHON%" -m pip install --upgrade "pywin32>=306" "pywinauto>=0.6.9" "pywinpty>=3.1.2,<4"
+"%PYTHON%" -m pip install --upgrade "pywin32>=306,<312" "pywinauto>=0.6.9" "pywinpty>=3.1.2,<4"
 if errorlevel 1 goto wheel_install_failed
 if "%SERVICE_WAS_RUNNING%"=="1" if not "%KEEP_SERVICE_STOPPED%"=="1" (
     echo Restarting LabGuard Agent...

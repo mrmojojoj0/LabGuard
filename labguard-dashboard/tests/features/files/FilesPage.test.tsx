@@ -70,7 +70,26 @@ describe("file uploads", () => {
       target: { files: [file] },
     });
 
-    expect(await screen.findByText("Upload queue (1)")).toBeTruthy();
+    expect(await screen.findByText("Upload queue")).toBeTruthy();
     expect(screen.getByText(/setup\.msi/)).toBeTruthy();
+  });
+
+  it("shows upload percentage and transfer speed", async () => {
+    mocks.upload.mockImplementation((_files, onProgress) => {
+      onProgress({ percent: 44, bytesPerSecond: 2 * 1024 * 1024 });
+      return new Promise(() => {});
+    });
+    const { container } = renderPage();
+    const file = new File(["installer"], "setup.msi", {
+      type: "application/octet-stream",
+    });
+
+    fireEvent.change(container.querySelector('input[type="file"]')!, {
+      target: { files: [file] },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Upload file" }));
+
+    expect(await screen.findByText("2.0 MB/s · 44%")).toBeTruthy();
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("44");
   });
 });

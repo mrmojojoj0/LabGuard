@@ -29,6 +29,7 @@ import { useToast } from "../../components/Toast";
 import { canManageLabs } from "../auth/api";
 import { useAuth } from "../auth/AuthProvider";
 import { filesApi } from "./api";
+import type { UploadProgress } from "./api";
 import { devicesApi } from "../devices/api";
 import type { FileDeliveryRecord, FileUploadRecord } from "../../lib/types";
 
@@ -51,6 +52,13 @@ function formatSize(bytes: number) {
     unit++;
   }
   return `${size.toFixed(1)} ${units[unit]}`;
+}
+
+function formatTransferRate(bytesPerSecond: number) {
+  if (bytesPerSecond < 1024) return `${Math.round(bytesPerSecond)} B/s`;
+  if (bytesPerSecond < 1024 * 1024)
+    return `${(bytesPerSecond / 1024).toFixed(1)} KB/s`;
+  return `${(bytesPerSecond / (1024 * 1024)).toFixed(1)} MB/s`;
 }
 
 function formatDate(value: string) {
@@ -109,7 +117,10 @@ export function FilesPage() {
   const modalCloseRef = useRef<HTMLButtonElement>(null);
   const deleteCancelRef = useRef<HTMLButtonElement>(null);
   const [queue, setQueue] = useState<QueuedFile[]>([]);
-  const [progress, setProgress] = useState(0);
+  const [progress, setProgress] = useState<UploadProgress>({
+    percent: 0,
+    bytesPerSecond: 0,
+  });
   const [dragging, setDragging] = useState(false);
   const [deliveryFile, setDeliveryFile] = useState<FileUploadRecord | null>(
     null,
@@ -141,7 +152,7 @@ export function FilesPage() {
         setProgress,
       ),
     onMutate: (items) => {
-      setProgress(0);
+      setProgress({ percent: 0, bytesPerSecond: 0 });
       setQueue((current) =>
         current.map((item) =>
           items.some((uploading) => uploading.key === item.key)
@@ -513,7 +524,7 @@ export function FilesPage() {
                 <div className="mb-1.5 flex justify-between text-[12px] text-[var(--color-muted)]">
                   <span>Uploading files…</span>
                   <span className="font-semibold text-[var(--color-foreground)]">
-                    {progress}%
+                    {formatTransferRate(progress.bytesPerSecond)} · {progress.percent}%
                   </span>
                 </div>
                 <div
@@ -521,12 +532,12 @@ export function FilesPage() {
                   role="progressbar"
                   aria-valuemin={0}
                   aria-valuemax={100}
-                  aria-valuenow={progress}
+                  aria-valuenow={progress.percent}
                 >
                   <div
                     className="h-full rounded-full bg-[var(--color-primary)] transition-[width] duration-300"
                     style={{
-                      width: `${Math.min(100, Math.max(0, progress))}%`,
+                      width: `${Math.min(100, Math.max(0, progress.percent))}%`,
                     }}
                   />
                 </div>

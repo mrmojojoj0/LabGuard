@@ -32,7 +32,7 @@ from labguard_server.core.schemas import (DeviceApproval, DeviceChallengeRequest
 from labguard_server.core.schemas import (
     DeviceShutdownOut, DeviceRestartOut, DeviceLockOut, DeviceUnlockOut,
 )
-from labguard_server.core.schemas import FileUploadOut, FileDeliveryCreate, FileDeliveryOut
+from labguard_server.core.schemas import FileUploadOut, FileUploadSessionCreate, FileDeliveryCreate, FileDeliveryOut
 from labguard_server.core.schemas import FileDeliveryResultIn
 from labguard_server.core.schemas import ExamCreate
 from labguard_server.core.schemas import LabCameraCreate, LabCameraPatch
@@ -98,8 +98,9 @@ from labguard_server.features.exams.management import cancel_exam, create_exam, 
 from labguard_server.features.cameras.monitoring import (camera_evidence_file,
     delete_camera, delete_camera_evidence, delete_unreferenced_camera_evidence,
     list_cameras, list_detections)
-from labguard_server.features.files.uploads import (MAX_BULK_FILES, delete_file_upload,
-    download_file, list_file_uploads, store_upload)
+from labguard_server.features.files.uploads import (CHUNK_SIZE, MAX_BULK_FILES, accept_upload_chunk,
+    complete_upload_session, create_upload_session,
+    delete_file_upload, download_file, list_file_uploads, store_upload)
 from labguard_server.features.files.deliveries import (create_deliveries,
     dispatch_deliveries, dispatch_pending_deliveries, download_delivery, list_deliveries,
     record_delivery_result)
@@ -1272,6 +1273,50 @@ def remove_screenshot(capture_id: UUID, request: Request,
 def get_files(limit: int = Query(default=500, ge=1, le=1000),
               _admin=Depends(require_role("LAB_ADMIN")), db: Session = Depends(get_db)):
     return list_file_uploads(db, limit)
+
+
+@router.post("/files/upload-sessions")
+def start_file_upload(body: FileUploadSessionCreate,
+                      request: Request,
+                      admin=Depends(require_role("LAB_ADMIN", csrf=True))):
+    if body.filename.casefold().endswith(".whl") and admin.role != "SUPER_ADMIN":
+        raise HTTPException(status_code=403, detail={
+            "code": "super_admin_required",
+            "message": "Only a Super Admin can upload LabGuard client wheels.",
+        })
+    return create_upload_session(request.app.state.settings, body.filename, body.file_size, admin.id)
+
+
+@router.put("/files/upload-sessions/{session_id}/chunks/{chunk_index}")
+async def put_file_upload_chunk(session_id: UUID, chunk_index: int, request: Request,
+                                admin=Depends(require_role("LAB_ADMIN", csrf=True))):
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > CHUNK_SIZE:
+                raise HTTPException(status_code=413, detail={
+                    "code": "upload_chunk_too_large",
+                    "message": f"Upload chunks must not exceed {CHUNK_SIZE} bytes.",
+                })
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail={
+                "code": "invalid_content_length", "message": "The upload chunk length is invalid."
+            }) from exc
+    chunk = bytearray()
+    async for part in request.stream():
+        if len(chunk) + len(part) > CHUNK_SIZE:
+            raise HTTPException(status_code=413, detail={
+                "code": "upload_chunk_too_large",
+                "message": f"Upload chunks must not exceed {CHUNK_SIZE} bytes.",
+            })
+        chunk.extend(part)
+    return accept_upload_chunk(session_id, admin.id, chunk_index, bytes(chunk))
+
+
+@router.post("/files/upload-sessions/{session_id}/complete", response_model=FileUploadOut)
+def finish_file_upload(session_id: UUID, request: Request,
+                       admin=Depends(require_role("LAB_ADMIN", csrf=True)), db: Session = Depends(get_db)):
+    return complete_upload_session(db, request.app.state.settings, session_id, admin.id)
 
 
 @router.post("/files/upload", response_model=list[FileUploadOut])

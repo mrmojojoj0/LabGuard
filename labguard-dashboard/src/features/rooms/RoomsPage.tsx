@@ -52,6 +52,7 @@ type DeviceWithStatus = { device: Device; status: DeviceStatus | null };
 type DeviceCardProps = DeviceWithStatus & {
   editable: boolean;
   compact?: boolean;
+  unassigned?: boolean;
   coordinate?: string;
   onInspect: (device: Device) => void;
 };
@@ -120,6 +121,7 @@ function DeviceCard({
   status,
   editable,
   compact = false,
+  unassigned = false,
   coordinate,
   onInspect,
 }: DeviceCardProps) {
@@ -141,14 +143,19 @@ function DeviceCard({
       ref={drag.ref}
       title={disabledReason}
       className={
-        compact
-          ? `group relative flex min-w-0 items-center rounded-md bg-transparent p-0 transition motion-safe:duration-150 ${drag.isDragging ? "opacity-40 motion-safe:scale-[0.98]" : ""}`
-          : `group relative flex min-w-0 items-center rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-1.5 shadow-sm transition hover:border-[var(--color-border-strong)] hover:shadow-md motion-safe:hover:-translate-y-px ${drag.isDragging ? "opacity-40 motion-safe:scale-[0.98]" : ""} ${canDrag ? "" : "bg-[var(--color-surface-subtle)]"}`
+        unassigned
+          ? // Unassigned rows get a real card with room for the full name.
+            // The compact seat card is only 44px tall, so a two-line name
+            // plus the hostname line was clipped inside the rail/tray.
+            `group relative flex h-full min-h-[54px] w-full min-w-0 items-center rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-2 shadow-sm transition hover:border-[var(--color-border-strong)] hover:shadow-md motion-safe:hover:-translate-y-px ${drag.isDragging ? "opacity-40 motion-safe:scale-[0.98]" : ""} ${canDrag ? "" : "bg-[var(--color-surface-subtle)]"}`
+          : compact
+            ? `group relative flex w-full min-w-0 items-center rounded-md bg-transparent p-0 transition motion-safe:duration-150 ${drag.isDragging ? "opacity-40 motion-safe:scale-[0.98]" : ""}`
+            : `group relative flex w-full min-w-0 items-center rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-1.5 shadow-sm transition hover:border-[var(--color-border-strong)] hover:shadow-md motion-safe:hover:-translate-y-px ${drag.isDragging ? "opacity-40 motion-safe:scale-[0.98]" : ""} ${canDrag ? "" : "bg-[var(--color-surface-subtle)]"}`
       }
     >
       <button
         type="button"
-        className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md border-0 bg-transparent p-0.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+        className="flex min-h-11 w-full min-w-0 flex-1 items-center gap-2 rounded-md border-0 bg-transparent p-0.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
         onClick={() => onInspect(device)}
         aria-label={`View ${displayName} details, ${statusMeta(state).label}`}
       >
@@ -160,7 +167,11 @@ function DeviceCard({
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <strong
-            className="line-clamp-2 text-[12px] font-bold leading-tight text-[var(--color-foreground)] [overflow-wrap:anywhere]"
+            className={
+              unassigned
+                ? "block w-full whitespace-normal break-words text-[12px] font-bold leading-snug text-[var(--color-foreground)] [overflow-wrap:anywhere]"
+                : "line-clamp-2 text-[12px] font-bold leading-tight text-[var(--color-foreground)] [overflow-wrap:anywhere]"
+            }
             title={displayName}
           >
             {displayName}
@@ -171,7 +182,14 @@ function DeviceCard({
             </span>
           ) : (
             showHostname && (
-              <span className="block truncate font-mono text-[9px] leading-tight text-[var(--color-muted)]" title={device.hostname}>
+              <span
+                className={
+                  unassigned
+                    ? "block whitespace-normal break-all font-mono text-[9px] leading-tight text-[var(--color-muted)]"
+                    : "block truncate font-mono text-[9px] leading-tight text-[var(--color-muted)]"
+                }
+                title={device.hostname}
+              >
                 {device.hostname}
               </span>
             )
@@ -278,7 +296,7 @@ function UnassignedRail({
   return (
     <aside
       ref={drop.ref}
-      className={`flex min-h-0 flex-col overflow-hidden rounded-xl border bg-[var(--color-surface)] transition min-[1121px]:sticky min-[1121px]:top-[82px] min-[1121px]:max-h-[calc(100dvh-105px)] min-[1121px]:min-h-[280px] ${drop.isDropTarget ? "border-[var(--color-primary)] bg-[var(--color-primary-soft)] shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_18%,transparent)]" : "border-[var(--color-border)]"}`}
+      className={`flex min-h-0 max-w-[200px] min-w-0 flex-col overflow-hidden rounded-xl border bg-[var(--color-surface)] transition min-[1121px]:sticky min-[1121px]:top-[82px] min-[1121px]:max-h-[calc(100dvh-105px)] min-[1121px]:min-h-[280px] ${drop.isDropTarget ? "border-[var(--color-primary)] bg-[var(--color-primary-soft)] shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_18%,transparent)]" : "border-[var(--color-border)]"}`}
     >
       <div className="border-b border-[var(--color-border)] p-3.5 sm:p-4">
         <div className="flex items-start justify-between gap-2">
@@ -318,7 +336,7 @@ function UnassignedRail({
         )}
       </div>
       {/* Phone: sideways card tray. Tablet: 2–3 column grid. Desktop: side rail list. */}
-      <div className="flex snap-x snap-proximity flex-row gap-2 overflow-x-auto overflow-y-hidden overscroll-x-contain p-2.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:grid sm:max-h-[380px] sm:snap-none sm:grid-cols-2 sm:overflow-x-hidden sm:overflow-y-auto lg:grid-cols-3 min-[1121px]:flex min-[1121px]:max-h-none min-[1121px]:flex-1 min-[1121px]:flex-col min-[1121px]:overflow-y-auto">
+      <div className="flex max-w-[200px] min-w-0 snap-x snap-proximity flex-col items-stretch gap-2 overflow-x-auto overflow-y-hidden overscroll-x-contain p-2.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:grid sm:max-h-[380px] sm:snap-none sm:overflow-x-hidden sm:overflow-y-auto min-[1121px]:flex min-[1121px]:max-h-none min-[1121px]:flex-1 min-[1121px]:flex-col min-[1121px]:overflow-y-auto">
         {loadingAssignments ? (
           <div className={`${stateClass} text-[12px] text-[var(--color-muted)]`}>
             <Loader2 size={18} className="animate-spin text-[var(--color-primary)]" aria-hidden="true" />
@@ -333,13 +351,14 @@ function UnassignedRail({
         ) : filtered.length ? (
           filtered.map(({ device, status }) => (
             <div
-              className="w-[240px] min-w-0 shrink-0 snap-start sm:w-auto"
+              className="h-full w-[260px] min-w-0 shrink-0 snap-start sm:w-full"
               key={device.id}
             >
               <DeviceCard
                 device={device}
                 status={status}
                 editable={editable}
+                unassigned
                 onInspect={onInspect}
               />
             </div>
