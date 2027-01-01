@@ -177,8 +177,12 @@ export function SoftwareDeploymentPage() {
     onError: (error: Error) => toast("WinGet search failed. " + error.message, "error"),
   });
   const details = useQuery({
-    queryKey: ["winget-package-details", selection?.kind === "WINGET" ? selection.pkg.package_id : null],
-    queryFn: () => softwareApi.wingetPackageDetails((selection as Extract<DeploymentSelection, { kind: "WINGET" }>).pkg.package_id),
+    queryKey: ["winget-package-details", selection?.kind === "WINGET" ? selection.pkg.package_id : null,
+      selection?.kind === "WINGET" ? selection.pkg.search_device_id : null],
+    queryFn: () => {
+      const pkg = (selection as Extract<DeploymentSelection, { kind: "WINGET" }>).pkg;
+      return softwareApi.wingetPackageDetails(pkg.package_id, pkg.discovery_id, pkg.search_device_id);
+    },
     enabled: selection?.kind === "WINGET",
     retry: false,
   });
@@ -192,6 +196,7 @@ export function SoftwareDeploymentPage() {
           const job = await softwareApi.createJob(targetId, {
             action: "INSTALL", package_manager: "WINGET", package_id: selection.pkg.package_id,
             source: "winget", installation_scope: scope,
+            discovery_id: selection.pkg.discovery_id,
             ...(selection.pkg.version ? { version: selection.pkg.version } : {}),
           });
           queued.push({ id: job.id, deviceId: targetId });

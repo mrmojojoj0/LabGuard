@@ -48,6 +48,7 @@ describe("software package catalog review", () => {
     const user = userEvent.setup();
     mocks.searchWingetRepository.mockResolvedValue({ source: "winget", winget_version: "v1.9.0", results: [{
       name: "Mozilla Firefox", package_id: "Mozilla.Firefox", version: "132.0", source: "winget", catalog_status: null,
+      discovery_id: "discovery-1", search_device_id: "device-1",
     }] });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
     render(<QueryClientProvider client={client}><SoftwareCatalogAdmin /></QueryClientProvider>);
@@ -56,7 +57,8 @@ describe("software package catalog review", () => {
     expect(await screen.findByText((_content, element) => element?.tagName === "SPAN" && Boolean(element.textContent?.includes("Mozilla.Firefox")))).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Add for approval" }));
     await waitFor(() => expect(mocks.importWingetPackage).toHaveBeenCalledWith({
-      package_id: "Mozilla.Firefox", source: "winget", supported_scopes: ["MACHINE"],
+      package_id: "Mozilla.Firefox", source: "winget", discovery_id: "discovery-1",
+      supported_scopes: ["MACHINE"],
     }));
   });
 });

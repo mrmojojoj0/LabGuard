@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import random
 import time
 from uuid import UUID, uuid4
 
@@ -22,7 +23,9 @@ from labguard_server.core.schemas import (TelemetrySnapshotIn, LiveNetworkInterf
 from labguard_server.features.telemetry.service import (clear_live_telemetry, consume_rejected_telemetry_sequence,
     consume_live_report_sequence, record_telemetry)
 from labguard_server.core.schemas import SoftwareInventoryBatchIn
+from labguard_server.core.schemas import SoftwareDiscoveryResultIn
 from labguard_server.features.software.live_inventory import accept_batch, clear_device as clear_live_software
+from labguard_server.features.software.discovery import WingetDiscoveryError
 from labguard_server.core.schemas import SoftwareJobEventIn
 from labguard_server.core.schemas import GuiObservationIn, GuiActionResultIn
 from labguard_server.features.software.jobs import (dispatch_pending_software_jobs, record_software_job_event,
@@ -87,6 +90,7 @@ router = APIRouter(prefix="/api/v1")
 gui_interaction_logger = logging.getLogger("labguard_server.gui_interactions")
 MAX_FRAME_BYTES = 768 * 1024
 TRANSIENT_GUI_DECISION_TTL = 300
+SOFTWARE_DISCOVERY_TIMEOUT_SECONDS = 70
 
 
 def store_transient_gui_decision(application, request_id: UUID, decision: dict) -> None:
@@ -265,6 +269,80 @@ async def request_software_inventory_refresh(application, device_id: UUID, reque
         return True
     except (RuntimeError, WebSocketDisconnect):
         return False
+
+
+async def _request_software_discovery_from_device(application, selected_device_id: UUID,
+                                                  operation: str, params: dict) -> dict:
+    active = application.state.active_devices
+    websocket = active.get(selected_device_id)
+    if websocket is None:
+        raise WingetDiscoveryError(
+            "winget_client_offline", "The selected Windows client is no longer online")
+
+    request_id = uuid4()
+    future = asyncio.get_running_loop().create_future()
+    pending = application.state.software_discovery_requests
+    pending[str(request_id)] = {"device_id": selected_device_id, "future": future}
+    try:
+        await _send(websocket, selected_device_id, "server.software.discovery.request", {
+            "request_id": str(request_id), "operation": operation, **params,
+        })
+        result = await asyncio.wait_for(future, timeout=SOFTWARE_DISCOVERY_TIMEOUT_SECONDS)
+    except asyncio.TimeoutError as exc:
+        raise WingetDiscoveryError(
+            "winget_timeout", "The Windows client did not finish WinGet discovery in time") from exc
+    except (RuntimeError, WebSocketDisconnect) as exc:
+        raise WingetDiscoveryError(
+            "winget_client_unavailable", "The Windows client disconnected before WinGet discovery completed") from exc
+    finally:
+        pending.pop(str(request_id), None)
+        if not future.done():
+            future.cancel()
+
+    if result.get("error_code"):
+        code = result["error_code"]
+        messages = {
+            "winget_unavailable": "WinGet is not available to the selected Windows client.",
+            "winget_timeout": "WinGet did not respond before the discovery timeout.",
+            "winget_execution_failed": "WinGet could not be started by the selected Windows client.",
+            "winget_output_too_large": "WinGet returned output that exceeded the safe response limit.",
+            "winget_command_failed": "WinGet reported a discovery command failure.",
+        }
+        raise WingetDiscoveryError(code, messages[code])
+    return result
+
+
+async def request_software_discovery(application, operation: str, params: dict,
+                                     device_id: UUID | None = None) -> tuple[UUID, dict]:
+    active = application.state.active_devices
+    if device_id is not None:
+        if device_id not in active:
+            raise WingetDiscoveryError(
+                "winget_client_offline", "The selected Windows client is not online")
+        candidates = [device_id]
+    else:
+        online_devices = list(active)
+        if not online_devices:
+            raise WingetDiscoveryError(
+                "winget_client_unavailable", "No online Windows client is available for WinGet discovery")
+        candidates = random.sample(online_devices, len(online_devices))
+
+    last_unavailable: WingetDiscoveryError | None = None
+    for selected_device_id in candidates:
+        try:
+            result = await _request_software_discovery_from_device(
+                application, selected_device_id, operation, params)
+        except WingetDiscoveryError as exc:
+            if device_id is not None or exc.code not in {
+                    "winget_unavailable", "winget_client_offline", "winget_client_unavailable"}:
+                raise
+            last_unavailable = exc
+            continue
+        return selected_device_id, result
+    if last_unavailable is not None:
+        raise last_unavailable
+    raise WingetDiscoveryError(
+        "winget_client_unavailable", "No online Windows client can run WinGet discovery")
 
 
 async def send_software_job_offer(application, device_id: UUID, payload: dict) -> bool:
@@ -744,6 +822,7 @@ async def agent_session(websocket: WebSocket):
                 await websocket.close(code=4001, reason="connection_replaced")
                 return
             if event.type not in {"client.heartbeat", "client.telemetry", "client.software_inventory",
+                                  "client.software.discovery.result",
                                   "client.job.accepted", "client.job.started", "client.job.progress",
                                   "client.job.completed", "client.job.failed", "client.rdp.access.result",
                                   "client.process.result", "client.network.interfaces.result", "client.peripheral.snapshot",
@@ -1485,6 +1564,32 @@ async def agent_session(websocket: WebSocket):
                 await _send(websocket, device_id, "server.ack", {"event_id": str(event.event_id),
                     "accepted": accepted, "result": result if accepted else None,
                     "reason": None if accepted else result})
+                continue
+            if event.type == "client.software.discovery.result":
+                try:
+                    await asyncio.to_thread(_record, device_id, event.sequence,
+                                            event.type, websocket)
+                except HTTPException:
+                    await websocket.close(code=4401, reason="device_not_authorized_or_replayed")
+                    return
+                try:
+                    result = SoftwareDiscoveryResultIn.model_validate(event.payload)
+                except ValidationError:
+                    await _send(websocket, device_id, "server.ack", {
+                        "event_id": str(event.event_id), "accepted": False,
+                        "reason": "invalid_software_discovery_result",
+                    })
+                    continue
+                pending = websocket.app.state.software_discovery_requests.get(
+                    str(result.request_id))
+                accepted = bool(pending and pending["device_id"] == device_id
+                                and not pending["future"].done())
+                if accepted:
+                    pending["future"].set_result(result.model_dump())
+                await _send(websocket, device_id, "server.ack", {
+                    "event_id": str(event.event_id), "accepted": accepted,
+                    "reason": None if accepted else "discovery_request_not_found",
+                })
                 continue
             if event.type == "client.software_inventory":
                 try:

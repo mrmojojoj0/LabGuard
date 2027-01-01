@@ -38,14 +38,20 @@ export const softwareApi = {
   catalog: (filters: { search?: string; package_manager?: "WINGET" | "GUI"; approved?: boolean } = {}) =>
     api<SoftwareCatalogPackage[]>(`/software/catalog${query(filters)}`),
   wingetDiscoveryStatus: () => api<WingetDiscoveryStatus>("/software/discovery/status"),
-  wingetSources: () => api<{ winget_version: string; sources: Array<{ name: string }> }>("/software/discovery/sources"),
-  searchWingetRepository: (search: string, source = "winget") =>
-    api<{ source: string; winget_version: string; results: WingetDiscoveryResult[] }>(
-      `/software/discovery/search?query=${encodeURIComponent(search)}&source=${encodeURIComponent(source)}`,
+  wingetSources: () => api<{ winget_version: string | null; sources: Array<{ name: string }> }>("/software/discovery/sources"),
+  searchWingetRepository: (search: string, source = "winget", deviceId?: string) =>
+    api<{ source: string; winget_version: string | null; search_device_id: string; results: WingetDiscoveryResult[] }>(
+      `/software/discovery/search?query=${encodeURIComponent(search)}&source=${encodeURIComponent(source)}${deviceId ? `&device_id=${encodeURIComponent(deviceId)}` : ""}`,
     ),
-  wingetPackageDetails: (packageId: string) =>
-    api<WingetPackageDetails>(`/software/discovery/package/${encodeURIComponent(packageId)}`),
-  importWingetPackage: (body: { package_id: string; source: string; supported_scopes: Array<"MACHINE" | "USER"> }) =>
+  wingetPackageDetails: (packageId: string, discoveryId?: string, deviceId?: string) => {
+    const params = new URLSearchParams();
+    if (discoveryId) params.set("discovery_id", discoveryId);
+    if (deviceId) params.set("device_id", deviceId);
+    return api<WingetPackageDetails>(
+      `/software/discovery/package/${encodeURIComponent(packageId)}${params.size ? `?${params}` : ""}`,
+    );
+  },
+  importWingetPackage: (body: { package_id: string; source: string; discovery_id: string; supported_scopes: Array<"MACHINE" | "USER"> }) =>
     api<{ package: SoftwareCatalogPackage; created: boolean }>("/software/discovery/import", json("POST", body)),
   createCatalogPackage: (body: {
     display_name: string; package_id: string; package_manager: "WINGET";
@@ -60,7 +66,7 @@ export const softwareApi = {
     api<SoftwareCatalogPackage>(`/software/catalog/${id}/reject`, json("POST", {})),
   createJob: (deviceId: string, body: {
     action: "INSTALL"; package_manager: "WINGET"; package_id: string; source: "winget";
-    installation_scope: "MACHINE" | "USER"; version?: string; expires_in_seconds?: number;
+    installation_scope: "MACHINE" | "USER"; version?: string; discovery_id?: string; expires_in_seconds?: number;
   } | {
     action: "INSTALL"; installer_file_id: string;
     installation_scope?: "MACHINE" | "USER"; expires_in_seconds?: number;

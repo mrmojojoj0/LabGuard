@@ -1071,6 +1071,17 @@ class SoftwareInventoryBatchIn(BaseModel):
         return self
 
 
+class SoftwareDiscoveryResultIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_id: UUID
+    version: StrictStr | None = Field(default=None, max_length=64)
+    output: StrictStr = Field(default="", max_length=56 * 1024)
+    error_code: Literal[
+        "winget_unavailable", "winget_timeout", "winget_execution_failed",
+        "winget_output_too_large", "winget_command_failed",
+    ] | None = None
+
+
 class SoftwareCatalogPackageCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     display_name: StrictStr = Field(min_length=1, max_length=256)
@@ -1102,6 +1113,7 @@ class WingetCatalogImport(BaseModel):
     model_config = ConfigDict(extra="forbid")
     package_id: StrictStr = Field(min_length=1, max_length=256, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$")
     source: StrictStr = Field(default="winget", min_length=1, max_length=64, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+    discovery_id: UUID | None = None
     supported_scopes: list[Literal["MACHINE", "USER"]] = Field(default_factory=lambda: ["MACHINE"], min_length=1, max_length=2)
 
     @model_validator(mode="after")
@@ -1120,6 +1132,7 @@ class SoftwareJobCreate(BaseModel):
     package_manager: Literal["WINGET"] | None = None
     package_id: StrictStr | None = Field(default=None, min_length=1, max_length=256,
                                            pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$")
+    discovery_id: UUID | None = None
     source: StrictStr | None = Field(default=None, min_length=1, max_length=64,
                                      pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
     installation_scope: Literal["MACHINE", "USER"] = "MACHINE"
@@ -1136,18 +1149,22 @@ class SoftwareJobCreate(BaseModel):
                 raise ValueError("install jobs cannot specify an inventory item")
             direct_fields = (self.package_manager, self.package_id, self.source)
             if self.installer_file_id is not None:
-                if self.catalog_package_id is not None or any(value is not None for value in direct_fields) or self.version is not None:
+                if (self.catalog_package_id is not None or any(value is not None for value in direct_fields)
+                        or self.version is not None or self.discovery_id is not None):
                     raise ValueError("uploaded installers cannot be combined with catalog or WinGet fields")
             elif self.catalog_package_id is None and any(value is None for value in direct_fields):
                 raise ValueError("install jobs require a catalog package or a complete direct WinGet identity")
-            if self.catalog_package_id is not None and (self.installer_file_id is not None or any(value is not None for value in direct_fields)):
+            if self.catalog_package_id is not None and (self.installer_file_id is not None
+                    or any(value is not None for value in direct_fields) or self.discovery_id is not None):
                 raise ValueError("catalog and direct package identities cannot be combined")
+            if self.discovery_id is not None and self.package_id is None:
+                raise ValueError("discovery identity requires a direct WinGet package")
             if self.source is not None and self.source.casefold() != "winget":
                 raise ValueError("direct WinGet jobs must use the winget source")
         if self.action == "UNINSTALL":
             if self.inventory_item_id is None or self.version is not None or self.installer_file_id is not None:
                 raise ValueError("uninstall jobs require an inventory item and do not accept a version")
-            if any(value is not None for value in (self.package_manager, self.package_id, self.source)):
+            if any(value is not None for value in (self.package_manager, self.package_id, self.source, self.discovery_id)):
                 raise ValueError("uninstall identity is derived from the selected inventory item")
         return self
 

@@ -32,6 +32,7 @@ describe("device software management", () => {
     mocks.role = "SUPER_ADMIN";
     mocks.searchWingetRepository.mockResolvedValue({ source: "winget", winget_version: "v1.9.0", results: [{
       name: "Firefox", package_id: "Mozilla.Firefox", version: "132.0", source: "winget", catalog_status: null,
+      discovery_id: "discovery-1", search_device_id: "device-1",
     }] });
     mocks.importWingetPackage.mockResolvedValue({ created: true, package: { package_id: "Mozilla.Firefox", approval_status: "PENDING" } });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
@@ -45,12 +46,13 @@ describe("device software management", () => {
     await user.type(screen.getByLabelText("WinGet repository search text"), "Firefox");
     await user.click(screen.getByRole("button", { name: "Search WinGet Repository" }));
     expect(await screen.findByText((_content, element) => element?.tagName === "SPAN" && Boolean(element.textContent?.includes("Mozilla.Firefox")))).toBeTruthy();
-    expect(mocks.searchWingetRepository).toHaveBeenCalledWith("Firefox", "winget");
+    expect(mocks.searchWingetRepository).toHaveBeenCalledWith("Firefox", "winget", "device-1");
     expect(mocks.catalog).toHaveBeenCalledTimes(catalogCallsBeforeDiscovery);
 
     await user.click(screen.getByRole("button", { name: "Add for approval" }));
     await waitFor(() => expect(mocks.importWingetPackage).toHaveBeenCalledWith({
-      package_id: "Mozilla.Firefox", source: "winget", supported_scopes: ["MACHINE"],
+      package_id: "Mozilla.Firefox", source: "winget", discovery_id: "discovery-1",
+      supported_scopes: ["MACHINE"],
     }));
   });
 

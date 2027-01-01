@@ -42,6 +42,7 @@ from labguard_client.features.software.inventory import (
 )
 from labguard_client.features.software.management import (PackageManagerUnavailable, SoftwareJobOffer,
                                                  UnsupportedExecutionContext, execute_package_job,
+                                                 run_winget_discovery,
                                                  running_in_service_session)
 from labguard_client.features.software.gui_automation import (
     CLICK_ACTION_DELAY, INITIAL_LAUNCH_DELAY, INTERACTION_ACTION_DELAY,
@@ -447,9 +448,24 @@ class AgentClient:
                                  screen_stream_requests: asyncio.Queue | None = None,
                                  remote_desktop_requests: asyncio.Queue | None = None,
                                  lock_requests: asyncio.Queue | None = None,
-                                 unlock_requests: asyncio.Queue | None = None):
+                                 unlock_requests: asyncio.Queue | None = None,
+                                 software_discovery_requests: asyncio.Queue | None = None):
         while True:
             message = json.loads(await ws.recv())
+            if message.get("type") == "server.software.discovery.request":
+                if (message.get("protocol") != "labguard.agent"
+                        or message.get("schema_version") != 1
+                        or message.get("device_id") != self.identity.device_id
+                        or software_discovery_requests is None):
+                    logging.getLogger("labguard_client").warning(
+                        "Rejected software discovery request envelope")
+                    continue
+                try:
+                    software_discovery_requests.put_nowait(message.get("payload"))
+                except asyncio.QueueFull:
+                    logging.getLogger("labguard_client").warning(
+                        "Software discovery request queue is full")
+                continue
             if message.get("type") == "server.software_job.offer":
                 if (message.get("protocol") != "labguard.agent"
                         or message.get("schema_version") != 1
@@ -829,6 +845,7 @@ class AgentClient:
         restart_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=1)
         lock_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=1)
         unlock_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=1)
+        software_discovery_requests: asyncio.Queue[dict] = asyncio.Queue(maxsize=4)
         file_deliveries: asyncio.Queue[dict] = asyncio.Queue(maxsize=4)
         gui_actions: asyncio.Queue[dict] = asyncio.Queue(maxsize=16)
         software_job_cancellations: asyncio.Queue[dict] = asyncio.Queue(maxsize=32)
@@ -909,6 +926,30 @@ class AgentClient:
                     raise
                 except Exception as exc:
                     logger.warning("Software inventory collection/transmission failed (%s)", type(exc).__name__)
+
+        async def software_discovery_loop():
+            while not stop.is_set():
+                payload = await software_discovery_requests.get()
+                try:
+                    if not isinstance(payload, dict):
+                        continue
+                    request_id = str(UUID(payload.get("request_id", "")))
+                    operation = payload.get("operation")
+                    if operation not in {"SEARCH", "SHOW"}:
+                        continue
+                    result = await asyncio.to_thread(run_winget_discovery, operation, payload)
+                    ack = await self._send_session_event(ws, "client.software.discovery.result", {
+                        "request_id": request_id, **result,
+                    }, pending, send_lock)
+                    if not ack.get("accepted"):
+                        logger.warning("WinGet discovery result was rejected by server (%s)",
+                                       ack.get("reason", "unknown"))
+                except asyncio.CancelledError:
+                    raise
+                except (TypeError, ValueError, AttributeError):
+                    logger.warning("Rejected invalid WinGet discovery request")
+                except Exception as exc:
+                    logger.exception("WinGet discovery request failed (%s)", type(exc).__name__)
 
         async def software_job_loop():
             while not stop.is_set():
@@ -1429,9 +1470,10 @@ class AgentClient:
                 if await self._wait_or_stop(stop, 5):
                     break
 
-        tasks = [asyncio.create_task(self._read_session_acks(ws, pending, inventory_requests, job_offers, rdp_requests, process_requests, screenshot_requests, exam_browser_scans, network_interface_requests, shutdown_requests, restart_requests, file_deliveries, gui_actions, software_job_cancellations, storage_requests, terminal_requests, screen_stream_requests, remote_desktop_requests, lock_requests, unlock_requests)),
+        tasks = [asyncio.create_task(self._read_session_acks(ws, pending, inventory_requests, job_offers, rdp_requests, process_requests, screenshot_requests, exam_browser_scans, network_interface_requests, shutdown_requests, restart_requests, file_deliveries, gui_actions, software_job_cancellations, storage_requests, terminal_requests, screen_stream_requests, remote_desktop_requests, lock_requests, unlock_requests, software_discovery_requests)),
                  asyncio.create_task(heartbeat_loop()), asyncio.create_task(telemetry_loop()),
                  asyncio.create_task(software_inventory_loop()),
+                 asyncio.create_task(software_discovery_loop()),
                  asyncio.create_task(software_job_loop()), asyncio.create_task(software_job_cancel_loop()),
                  asyncio.create_task(run_rdp_access_loop(
                      rdp_requests, stop, ws, pending, send_lock,

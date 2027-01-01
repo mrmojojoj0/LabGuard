@@ -195,6 +195,58 @@ def discover_winget(which: Callable[[str], str | None] = shutil.which,
         raise PackageManagerUnavailable("winget_not_found") from exc
 
 
+def run_winget_discovery(operation: str, payload: dict, *,
+                         which: Callable[[str], str | None] = shutil.which,
+                         environ: dict[str, str] | None = None,
+                         run=subprocess.run) -> dict[str, str | None]:
+    if operation == "SEARCH":
+        query = payload.get("query")
+        if not isinstance(query, str) or not query.strip() or len(query) > 128 or "\x00" in query:
+            raise ValueError("Invalid WinGet search query")
+        args = ["search", "--query", query.strip(), "--source", "winget",
+                "--accept-source-agreements", "--disable-interactivity"]
+    elif operation == "SHOW":
+        package_id = payload.get("package_id")
+        if not isinstance(package_id, str) or not PACKAGE_ID.fullmatch(package_id):
+            raise ValueError("Invalid WinGet package identifier")
+        args = ["show", "--id", package_id, "--exact", "--source", "winget"]
+        version = payload.get("version")
+        if version is not None:
+            if not isinstance(version, str) or not PACKAGE_VERSION.fullmatch(version):
+                raise ValueError("Invalid WinGet package version")
+            args.extend(["--version", version])
+        args.extend(["--accept-source-agreements", "--disable-interactivity"])
+    else:
+        raise ValueError("Unsupported WinGet discovery operation")
+
+    try:
+        executable = discover_winget(which=which, environ=environ)
+    except PackageManagerUnavailable:
+        return {"version": None, "output": "", "error_code": "winget_unavailable"}
+
+    try:
+        version_result = run([executable, "--version"], capture_output=True, text=True,
+                             encoding="utf-8", errors="replace", timeout=15, shell=False)
+        client_version = version_result.stdout.strip()[:64] if version_result.returncode == 0 else None
+        result = run([executable, *args], capture_output=True, text=True, encoding="utf-8",
+                     errors="replace", timeout=60, shell=False)
+    except subprocess.TimeoutExpired:
+        return {"version": None, "output": "", "error_code": "winget_timeout"}
+    except OSError:
+        return {"version": None, "output": "", "error_code": "winget_execution_failed"}
+
+    output = "\n".join(part for part in (result.stdout, result.stderr) if part).strip()
+    if len(output.encode("utf-8")) > 42 * 1024:
+        return {"version": client_version, "output": "", "error_code": "winget_output_too_large"}
+    if result.returncode != 0:
+        if operation == "SEARCH" and re.search(
+                r"\bno\s+(?:package|results?|matches)\b", output, re.IGNORECASE):
+            return {"version": client_version, "output": "No package found matching input criteria.",
+                    "error_code": None}
+        return {"version": client_version, "output": "", "error_code": "winget_command_failed"}
+    return {"version": client_version, "output": output, "error_code": None}
+
+
 def build_command(offer: SoftwareJobOffer, executable: str) -> list[str]:
     if not PACKAGE_ID.fullmatch(offer.package_id):
         raise ValueError("Invalid package identifier")

@@ -450,7 +450,7 @@ export interface SoftwareCatalogPackage {
 export interface WingetDiscoveryStatus {
   available: boolean;
   version: string | null;
-  execution_identity: string;
+  execution_identity: string | null;
   error: { code: string; message: string } | null;
 }
 export interface WingetDiscoveryResult {
@@ -460,6 +460,8 @@ export interface WingetDiscoveryResult {
   source: string;
   publisher?: string | null;
   catalog_status?: SoftwareCatalogPackage["approval_status"] | null;
+  discovery_id: string;
+  search_device_id: string;
 }
 export interface WingetPackageDetails {
   display_name: string;

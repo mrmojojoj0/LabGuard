@@ -84,12 +84,12 @@ export function SoftwareManagementControls({ id }: { id: string }) {
   });
   const searchRepository = useMutation({
     mutationFn: ({ query, source }: { query: string; source: string }) =>
-      softwareApi.searchWingetRepository(query, source),
+      softwareApi.searchWingetRepository(query, source, id),
     onError: (error: Error) => toast("WinGet repository search failed. " + error.message, "error"),
   });
   const importDiscovered = useMutation({
-    mutationFn: ({ package_id, source }: { package_id: string; source: string }) =>
-      softwareApi.importWingetPackage({ package_id, source, supported_scopes: ["MACHINE"] }),
+    mutationFn: ({ package_id, source, discovery_id }: { package_id: string; source: string; discovery_id: string }) =>
+      softwareApi.importWingetPackage({ package_id, source, discovery_id, supported_scopes: ["MACHINE"] }),
     onSuccess: (result) => {
       setImportedPackages((current) => ({ ...current, [result.package.package_id.toLowerCase()]: result.package.approval_status }));
       void qc.invalidateQueries({ queryKey: ["software-catalog"] });
@@ -243,7 +243,7 @@ export function SoftwareManagementControls({ id }: { id: string }) {
                     {importedStatus ? "Added for approval" : "In catalog"} · {status}
                   </span> :
                   result.source.toLowerCase() !== "winget" ? <span className="inline-flex max-w-xs items-start gap-1.5 text-[12px] text-[var(--color-warning)]"><AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" />Search only · client deployment currently uses the winget source</span> :
-                    <Button className="transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-60" disabled={importDiscovered.isPending} onClick={() => importDiscovered.mutate({ package_id: result.package_id, source: result.source })}>
+                    <Button className="transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-60" disabled={importDiscovered.isPending} onClick={() => importDiscovered.mutate({ package_id: result.package_id, source: result.source, discovery_id: result.discovery_id })}>
                       {importingThis
                         ? <Loader2 size={13} className="motion-safe:animate-spin" aria-hidden="true" />
                         : <Plus size={13} aria-hidden="true" />}

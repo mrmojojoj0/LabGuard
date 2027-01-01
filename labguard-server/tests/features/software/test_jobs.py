@@ -22,6 +22,8 @@ from labguard_server.core.models import (
 from labguard_server.core.schemas import GuiActionResultIn, SoftwareJobEventIn
 from labguard_server.features.software.gui_interactions import record_action_result
 from labguard_server.features.software.jobs import dispatch_software_job, job_offer_payload, record_software_job_event
+from labguard_server.features.software.discovery import WingetPackage
+from labguard_server.features.software.remote_discovery import store_search_results
 from tests.conftest import login
 
 
@@ -353,16 +355,16 @@ def test_direct_registry_uninstall_does_not_require_catalog(client):
         assert payload["gui_package_identity"]["display_name"] == "CodeBlocks"
 
 
-def test_direct_winget_install_validates_identity_persists_audits_and_queues_offline(client, monkeypatch):
+def test_direct_winget_install_validates_identity_persists_audits_and_queues_offline(client):
     device_id = enrolled_device(client, "DIRECT-WINGET-PC")
-    monkeypatch.setattr("labguard_server.api.rest.get_winget_package_metadata", lambda package_id, source, version=None: {
-        "display_name": "Vendor Editor", "package_id": "Vendor.Editor", "version": "4.2.0",
-        "publisher": "Vendor Inc", "description": None,
-    })
+    discovery_id = store_search_results(client.app, uuid4(), [
+        WingetPackage("Vendor Editor", "Vendor.Editor", "4.2.0", "winget", "Vendor Inc"),
+    ])
     headers = {"X-CSRF-Token": login(client)}
     response = client.post(f"/api/v1/devices/{device_id}/software/jobs", headers=headers, json={
         "action": "INSTALL", "package_manager": "WINGET", "package_id": "Vendor.Editor",
-        "source": "winget", "version": "4.2.0", "installation_scope": "MACHINE",
+        "source": "winget", "version": "4.2.0", "discovery_id": str(discovery_id),
+        "installation_scope": "MACHINE",
     })
     assert response.status_code == 202, response.text
     job_id = UUID(response.json()["id"])
@@ -378,10 +380,12 @@ def test_direct_winget_install_validates_identity_persists_audits_and_queues_off
 
 def test_direct_winget_install_rejects_invalid_source_identity_and_role(client, monkeypatch):
     device_id = enrolled_device(client, "DIRECT-WINGET-VALIDATION-PC")
-    monkeypatch.setattr("labguard_server.api.rest.get_winget_package_metadata", lambda *args: {
-        "display_name": "Vendor Editor", "package_id": "Vendor.Editor", "version": "4.2.0",
-        "publisher": "Vendor Inc", "description": None,
-    })
+    async def metadata(*_args):
+        return {
+            "display_name": "Vendor Editor", "package_id": "Vendor.Editor", "version": "4.2.0",
+            "publisher": "Vendor Inc", "description": None,
+        }
+    monkeypatch.setattr("labguard_server.api.rest._remote_winget_metadata", metadata)
     base = {"action": "INSTALL", "package_manager": "WINGET", "package_id": "Vendor.Editor",
             "source": "winget", "installation_scope": "MACHINE"}
     viewer = {"X-CSRF-Token": login(client, "viewer", "viewer-password-123")}

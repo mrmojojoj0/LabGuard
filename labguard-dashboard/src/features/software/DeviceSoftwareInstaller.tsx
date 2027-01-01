@@ -100,12 +100,15 @@ export function DeviceSoftwareInstaller({ deviceId }: { deviceId: string }) {
   const [submittedJobId, setSubmittedJobId] = useState<string | null>(null);
   const refreshHandled = useRef(false);
   const search = useMutation({
-    mutationFn: (value: string) => softwareApi.searchWingetRepository(value, "winget"),
+    mutationFn: (value: string) => softwareApi.searchWingetRepository(value, "winget", deviceId),
     onError: (error: Error) => toast(`WinGet search failed. ${error.message}`, "error"),
   });
   const details = useQuery({
-    queryKey: ["winget-package-details", selection?.kind === "WINGET" ? selection.pkg.package_id : null],
-    queryFn: () => softwareApi.wingetPackageDetails((selection as Extract<Selection, { kind: "WINGET" }>).pkg.package_id),
+    queryKey: ["winget-package-details", selection?.kind === "WINGET" ? selection.pkg.package_id : null, deviceId],
+    queryFn: () => {
+      const pkg = (selection as Extract<Selection, { kind: "WINGET" }>).pkg;
+      return softwareApi.wingetPackageDetails(pkg.package_id, pkg.discovery_id, deviceId);
+    },
     enabled: selection?.kind === "WINGET",
     retry: false,
   });
@@ -127,6 +130,7 @@ export function DeviceSoftwareInstaller({ deviceId }: { deviceId: string }) {
       if (selection.kind === "WINGET") return softwareApi.createJob(deviceId, {
         action: "INSTALL", package_manager: "WINGET", package_id: selection.pkg.package_id,
         source: "winget", installation_scope: scope,
+        discovery_id: selection.pkg.discovery_id,
         ...(selection.pkg.version ? { version: selection.pkg.version } : {}),
       });
       if (selection.kind === "GUI_NEW") {

@@ -19,13 +19,28 @@ describe("software discovery API paths", () => {
   it("imports a discovered package through the existing catalog import endpoint", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ created: true }), { status: 201 }));
     vi.stubGlobal("fetch", fetchMock);
-    const body = { package_id: "Mozilla.Firefox", source: "winget", supported_scopes: ["MACHINE"] as Array<"MACHINE" | "USER"> };
+    const body = {
+      package_id: "Mozilla.Firefox", source: "winget", discovery_id: "discovery-1",
+      supported_scopes: ["MACHINE"] as Array<"MACHINE" | "USER">,
+    };
 
     await softwareApi.importWingetPackage(body);
 
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/v1/software/discovery/import",
       expect.objectContaining({ method: "POST", body: JSON.stringify(body), credentials: "include" }),
+    );
+  });
+
+  it("includes discovery and client IDs when fetching package details", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ package_id: "Vendor.Editor" }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await softwareApi.wingetPackageDetails("Vendor.Editor", "discovery/1", "device&1");
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/software/discovery/package/Vendor.Editor?discovery_id=discovery%2F1&device_id=device%261",
+      expect.objectContaining({ credentials: "include" }),
     );
   });
 });

@@ -115,8 +115,8 @@ export function SoftwareCatalogAdmin() {
   const reject = useMutation({ mutationFn: softwareApi.rejectCatalogPackage, onSuccess: () => { invalidate(); toast("Package rejected and kept out of the deployment catalog."); }, onError: (error: Error) => toast(error.message, "error") });
   const discover = useMutation({ mutationFn: ({ query, source }: { query: string; source: string }) => softwareApi.searchWingetRepository(query, source), onError: (error: Error) => toast(`WinGet search failed. ${error.message}`, "error") });
   const importDiscovered = useMutation({
-    mutationFn: ({ package_id, source }: { package_id: string; source: string }) =>
-      softwareApi.importWingetPackage({ package_id, source, supported_scopes: ["MACHINE"] }),
+    mutationFn: ({ package_id, source, discovery_id }: { package_id: string; source: string; discovery_id: string }) =>
+      softwareApi.importWingetPackage({ package_id, source, discovery_id, supported_scopes: ["MACHINE"] }),
     onSuccess: (result) => { invalidate(); toast(result.created ? "WinGet package added for approval." : "This WinGet package is already in the catalog."); },
     onError: (error: Error) => toast(`Package could not be added. ${error.message}`, "error"),
   });
@@ -128,14 +128,14 @@ export function SoftwareCatalogAdmin() {
   return <>
     <Panel className="mb-4">
       <PanelTitle>Discover available WinGet packages</PanelTitle>
-      <p className="mt-1 max-w-3xl text-[12px] leading-relaxed text-[var(--color-muted)]">Search the WinGet source available to this server, then add selected packages as pending catalog entries. Client inventory remains locally collected.</p>
+      <p className="mt-1 max-w-3xl text-[12px] leading-relaxed text-[var(--color-muted)]">Search WinGet from an online Windows client, then add selected packages as pending catalog entries. Client inventory remains locally collected.</p>
       {wingetStatus.data && (
         <p
           role="status"
           className={`mt-3 inline-flex max-w-full items-start gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-medium ${wingetStatus.data.available ? "bg-[var(--color-success-soft)] text-[var(--color-success)]" : "bg-[var(--color-danger-soft)] text-[var(--color-danger)]"}`}
         >
           {wingetStatus.data.available ? <CheckCircle2 size={13} aria-hidden="true" className="mt-px shrink-0" /> : <AlertTriangle size={13} aria-hidden="true" className="mt-px shrink-0" />}
-          <span>{wingetStatus.data.available ? `Server WinGet ${wingetStatus.data.version} is available to ${wingetStatus.data.execution_identity ?? "the server process"}.` : `Server WinGet unavailable: ${wingetStatus.data.error?.message ?? "Discovery cannot run in this server context."}`}</span>
+          <span>{wingetStatus.data.available ? "An online Windows client is connected; WinGet availability is checked when searching." : `WinGet discovery unavailable: ${wingetStatus.data.error?.message ?? "No online Windows client is connected."}`}</span>
         </p>
       )}
       {wingetStatus.isError && <QueryError error={wingetStatus.error} />}
@@ -199,7 +199,7 @@ export function SoftwareCatalogAdmin() {
                 Search only · client deployment currently uses the winget source
               </span>
             ) : (
-              <Button disabled={importDiscovered.isPending} onClick={() => importDiscovered.mutate({ package_id: result.package_id, source: result.source })}>
+              <Button disabled={importDiscovered.isPending} onClick={() => importDiscovered.mutate({ package_id: result.package_id, source: result.source, discovery_id: result.discovery_id })}>
                 {importingThis ? <><Spinner />Adding…</> : <><PackagePlus size={13} aria-hidden="true" />Add for approval</>}
               </Button>
             )}

@@ -23,7 +23,10 @@ beforeEach(() => {
   mocks.refresh.mockResolvedValue({ device_id: "device-1", request_id: "r1", status: "requested" });
   mocks.catalog.mockResolvedValue([]);
   mocks.jobs.mockResolvedValue({ items: [], total: 0, offset: 0, limit: 100 });
-  mocks.search.mockResolvedValue({ source: "winget", winget_version: "v1.9", results: [{ name: "Vendor Editor", package_id: "Vendor.Editor", version: "1.2.3", publisher: null, source: "winget" }] });
+  mocks.search.mockResolvedValue({ source: "winget", winget_version: "v1.9", results: [{
+    name: "Vendor Editor", package_id: "Vendor.Editor", version: "1.2.3", publisher: null, source: "winget",
+    discovery_id: "discovery-1", search_device_id: "device-1",
+  }] });
   mocks.details.mockResolvedValue({ display_name: "Vendor Editor", package_id: "Vendor.Editor", version: "1.2.3", publisher: "Vendor Inc", description: null, source: "winget" });
   mocks.createJob.mockResolvedValue({ id: "job-1" });
   mocks.toast.mockReset();
@@ -71,12 +74,15 @@ describe("device software inventory", () => {
     renderPanel();
     await user.type(await screen.findByLabelText("Device WinGet search"), "Vendor Editor");
     await user.click(screen.getByRole("button", { name: "Search WinGet" }));
-    await user.click(await screen.findByRole("button", { name: /^Install$/ }));
-    expect(await screen.findByText(/Vendor Inc/)).toBeTruthy();
+    await user.click(await screen.findByRole("button", { name: /Vendor\.Editor.*Install/ }));
+    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+    await vi.waitFor(() => expect(mocks.details).toHaveBeenCalledWith(
+      "Vendor.Editor", "discovery-1", "device-1",
+    ));
     await user.click(screen.getByRole("button", { name: "Confirm installation" }));
     await vi.waitFor(() => expect(mocks.createJob).toHaveBeenCalledWith("device-1", {
       action: "INSTALL", package_manager: "WINGET", package_id: "Vendor.Editor",
-      source: "winget", installation_scope: "MACHINE", version: "1.2.3",
+      source: "winget", installation_scope: "MACHINE", version: "1.2.3", discovery_id: "discovery-1",
     }));
   });
 });

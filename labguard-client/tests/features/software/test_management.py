@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import sys
+import subprocess
 import threading
 import types
 from uuid import uuid4
@@ -13,6 +14,7 @@ import pytest
 from labguard_client.features.software.management import (
     PackageManagerUnavailable, SoftwareJobOffer, UnsupportedExecutionContext,
     build_command, discover_winget, execute_package_job, is_administrator,
+    run_winget_discovery,
 )
 from labguard_client.agent import (
     AgentClient,
@@ -48,6 +50,50 @@ def test_job_offer_validation_and_fixed_argument_vector():
         offer(package_id="Vendor.App;calc.exe")
     with pytest.raises(ValueError):
         offer(source="arbitrary")
+
+
+def test_winget_discovery_runs_query_as_a_single_argument_on_the_client(tmp_path):
+    local_app_data = tmp_path / "LocalAppData"
+    alias = local_app_data / "Microsoft" / "WindowsApps" / "winget.exe"
+    alias.parent.mkdir(parents=True)
+    alias.touch()
+    calls = []
+
+    def run(args, **kwargs):
+        calls.append((args, kwargs))
+        if args[-1] == "--version":
+            return types.SimpleNamespace(returncode=0, stdout="v1.9.0", stderr="")
+        return types.SimpleNamespace(returncode=0, stdout="Package results", stderr="")
+
+    result = run_winget_discovery(
+        "SEARCH", {"query": 'VLC" & whoami'},
+        which=lambda _name: None, environ={"LOCALAPPDATA": str(local_app_data)}, run=run,
+    )
+    assert result == {"version": "v1.9.0", "output": "Package results", "error_code": None}
+    assert calls[1][0][1:4] == ["search", "--query", 'VLC" & whoami']
+    assert calls[1][1]["shell"] is False
+    assert calls[1][1]["timeout"] == 60
+
+
+def test_winget_discovery_returns_explicit_unavailable_and_timeout_errors(tmp_path):
+    unavailable = run_winget_discovery(
+        "SEARCH", {"query": "Firefox"}, which=lambda _name: None, environ={},
+    )
+    assert unavailable["error_code"] == "winget_unavailable"
+
+    local_app_data = tmp_path / "LocalAppData"
+    alias = local_app_data / "Microsoft" / "WindowsApps" / "winget.exe"
+    alias.parent.mkdir(parents=True)
+    alias.touch()
+
+    def timeout(*_args, **_kwargs):
+        raise subprocess.TimeoutExpired("winget", 60)
+
+    timed_out = run_winget_discovery(
+        "SEARCH", {"query": "Firefox"},
+        which=lambda _name: None, environ={"LOCALAPPDATA": str(local_app_data)}, run=timeout,
+    )
+    assert timed_out["error_code"] == "winget_timeout"
 
 
 def test_gui_job_offer_accepts_catalog_and_direct_upload_identities():

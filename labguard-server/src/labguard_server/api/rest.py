@@ -3,7 +3,6 @@ from time import monotonic
 from datetime import timedelta
 import asyncio
 import json
-import getpass
 import logging
 from concurrent.futures import ThreadPoolExecutor
 
@@ -60,6 +59,7 @@ from labguard_server.api.websocket import request_software_inventory_refresh
 from labguard_server.api.websocket import send_rdp_access_request
 from labguard_server.api.websocket import (
     clear_transient_gui_decision,
+    request_software_discovery,
     send_gui_action,
     send_software_job_cancel,
     store_transient_gui_decision,
@@ -92,8 +92,16 @@ from labguard_server.features.screenshots.service import (capture_out, create_ca
     expired_at, list_captures, REQUEST_TTL)
 from pathlib import Path as FilePath
 from urllib.parse import quote
-from labguard_server.features.software.discovery import (WingetDiscoveryError, get_winget_package_metadata,
-                                              get_winget_version, list_winget_sources, search_winget_packages)
+from labguard_server.features.software.discovery import (
+    WingetDiscoveryError,
+    parse_search_output,
+    parse_show_output,
+    validate_source,
+)
+from labguard_server.features.software.remote_discovery import (
+    discovered_package,
+    store_search_results,
+)
 from labguard_server.features.exams.management import cancel_exam, create_exam, exam_out, list_exams
 from labguard_server.features.cameras.monitoring import (camera_evidence_file,
     delete_camera, delete_camera_evidence, delete_unreferenced_camera_evidence,
@@ -1618,54 +1626,112 @@ def list_software_catalog(search: str | None = Query(default=None, max_length=12
     return [catalog_out(row) for row in db.scalars(query.order_by(SoftwareCatalogPackage.display_name)).all()]
 
 
+def _winget_discovery_http_error(exc: WingetDiscoveryError) -> HTTPException:
+    if exc.code.startswith("invalid_") or exc.code.endswith("_mismatch") or exc.code == "version_not_found":
+        status = 422
+    elif exc.code == "winget_timeout":
+        status = 504
+    elif exc.code == "winget_client_offline":
+        status = 409
+    else:
+        status = 503
+    return HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message})
+
+
+async def _remote_winget_metadata(request: Request, package_id: str, source: str,
+                                  version: str | None = None,
+                                  device_id: UUID | None = None) -> dict[str, str | None]:
+    validate_source(source)
+    selected_device_id, result = await request_software_discovery(
+        request.app, "SHOW", {"package_id": package_id, "version": version},
+        device_id=device_id)
+    metadata = parse_show_output(result["output"])
+    if metadata["display_name"] is None or metadata["package_id"] is None:
+        raise WingetDiscoveryError(
+            "winget_unusable_output", "WinGet package details did not include a package name")
+    if metadata["package_id"].casefold() != package_id.casefold():
+        raise WingetDiscoveryError(
+            "package_identity_mismatch", "WinGet returned a different package identity")
+    if version is not None and metadata["version"] is not None and metadata["version"] != version:
+        raise WingetDiscoveryError(
+            "version_not_found", "WinGet returned a different package version")
+    return {**metadata, "source": source, "search_device_id": str(selected_device_id)}
+
+
 @router.get("/software/discovery/status")
-def winget_discovery_status(_admin=Depends(require_role("SUPER_ADMIN"))):
-    try:
-        return {"available": True, "version": get_winget_version(), "execution_identity": getpass.getuser(), "error": None}
-    except WingetDiscoveryError as exc:
-        return {"available": False, "version": None, "execution_identity": getpass.getuser(),
-                "error": {"code": exc.code, "message": exc.message}}
+def winget_discovery_status(request: Request, _admin=Depends(require_role("SUPER_ADMIN"))):
+    available = bool(request.app.state.active_devices)
+    return {
+        "available": available,
+        "version": None,
+        "execution_identity": "online Windows client" if available else None,
+        "error": None if available else {
+            "code": "winget_client_unavailable",
+            "message": "No online Windows client is available for WinGet discovery.",
+        },
+    }
 
 
 @router.get("/software/discovery/sources")
 def list_winget_repository_sources(_admin=Depends(require_role("SUPER_ADMIN"))):
-    try:
-        version, sources = list_winget_sources()
-    except WingetDiscoveryError as exc:
-        raise HTTPException(status_code=503, detail={"code": exc.code, "message": exc.message}) from exc
-    return {"winget_version": version, "sources": [source.as_dict() for source in sources]}
+    return {"winget_version": None, "sources": [{"name": "winget"}]}
 
 
 @router.get("/software/discovery/search")
-def search_winget_repository(query: str = Query(min_length=1, max_length=128),
-                             source: str = Query(default="winget", min_length=1, max_length=64,
-                                                 pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"),
-                             _admin=Depends(require_role("LAB_ADMIN"))):
+async def search_winget_repository(request: Request,
+                                  query: str = Query(min_length=1, max_length=128),
+                                  source: str = Query(default="winget", min_length=1, max_length=64,
+                                                      pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"),
+                                  device_id: UUID | None = None,
+                                  _admin=Depends(require_role("LAB_ADMIN"))):
     if source.casefold() != "winget":
         raise HTTPException(status_code=422, detail={"code": "winget_source_not_deployable",
                            "message": "Deployment searches are restricted to the fixed winget community source"})
     try:
-        version, packages = search_winget_packages(query, source)
+        search_device_id, result = await request_software_discovery(
+            request.app, "SEARCH", {"query": query, "source": source},
+            device_id=device_id)
+        packages = parse_search_output(result["output"], source)
     except WingetDiscoveryError as exc:
-        raise HTTPException(status_code=503, detail={"code": exc.code, "message": exc.message}) from exc
-    return {"source": "winget", "winget_version": version, "results": [package.as_dict() for package in packages]}
+        raise _winget_discovery_http_error(exc) from exc
+    discovery_id = store_search_results(request.app, search_device_id, packages)
+    return {
+        "source": "winget",
+        "winget_version": result.get("version"),
+        "search_device_id": str(search_device_id),
+        "results": [{**package.as_dict(), "discovery_id": str(discovery_id),
+                     "search_device_id": str(search_device_id)} for package in packages],
+    }
 
 
 @router.get("/software/discovery/package/{package_id}")
-def get_winget_repository_package(package_id: str = Path(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$"),
-                                 _admin=Depends(require_role("LAB_ADMIN"))):
+async def get_winget_repository_package(
+        request: Request,
+        package_id: str = Path(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$"),
+        discovery_id: UUID | None = None,
+        device_id: UUID | None = None,
+        _admin=Depends(require_role("LAB_ADMIN"))):
+    if discovery_id is not None:
+        metadata = discovered_package(request.app, discovery_id, package_id)
+        if metadata is None:
+            raise HTTPException(status_code=409, detail={
+                "code": "winget_discovery_expired",
+                "message": "The selected WinGet search result expired. Search again to refresh package details.",
+            })
+        return {**metadata, "source": "winget"}
     try:
-        metadata = get_winget_package_metadata(package_id, "winget")
+        metadata = await _remote_winget_metadata(request, package_id, "winget",
+                                                 device_id=device_id)
     except WingetDiscoveryError as exc:
-        status = 422 if exc.code.startswith("invalid_") or exc.code.endswith("mismatch") else 503
-        raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from exc
+        raise _winget_discovery_http_error(exc) from exc
+    metadata.pop("search_device_id", None)
     return {**metadata, "source": "winget"}
 
 
 @router.post("/software/discovery/import", status_code=201)
-def import_winget_discovery(body: WingetCatalogImport, request: Request,
-                            admin=Depends(require_role("SUPER_ADMIN", csrf=True)),
-                            db: Session = Depends(get_db)):
+async def import_winget_discovery(body: WingetCatalogImport, request: Request,
+                                  admin=Depends(require_role("SUPER_ADMIN", csrf=True)),
+                                  db: Session = Depends(get_db)):
     # Existing client jobs deliberately accept only the v0.6 community source.
     # Keep discovery from creating approved entries that the agent cannot execute faithfully.
     if body.source.casefold() != "winget":
@@ -1676,11 +1742,12 @@ def import_winget_discovery(body: WingetCatalogImport, request: Request,
         func.lower(SoftwareCatalogPackage.package_id) == body.package_id.lower()))
     if existing is not None:
         return {"package": catalog_out(existing), "created": False}
-    try:
-        metadata = get_winget_package_metadata(body.package_id, body.source)
-    except WingetDiscoveryError as exc:
-        status = 422 if exc.code.startswith("invalid_") else 503
-        raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from exc
+    metadata = discovered_package(request.app, body.discovery_id, body.package_id) if body.discovery_id else None
+    if metadata is None:
+        try:
+            metadata = await _remote_winget_metadata(request, body.package_id, body.source)
+        except WingetDiscoveryError as exc:
+            raise _winget_discovery_http_error(exc) from exc
     package = SoftwareCatalogPackage(
         display_name=metadata["display_name"], package_id=body.package_id,
         package_manager="WINGET", publisher=metadata["publisher"], description=metadata["description"],
@@ -1904,11 +1971,20 @@ async def create_device_software_job(device_id: UUID, body: SoftwareJobCreate, r
     if body.action == "INSTALL" and body.catalog_package_id is None and body.installer_file_id is None:
         if body.package_manager != "WINGET" or body.source is None or body.source.casefold() != "winget" or body.package_id is None:
             raise HTTPException(status_code=422, detail={"code": "invalid_direct_package", "message": "Direct installation is restricted to exact WinGet package IDs from the winget source"})
-        try:
-            direct_winget = get_winget_package_metadata(body.package_id, "winget", body.version)
-        except WingetDiscoveryError as exc:
-            status = 422 if exc.code.startswith("invalid_") or exc.code.endswith("mismatch") or exc.code == "version_not_found" else 503
-            raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from exc
+        if body.discovery_id is not None:
+            direct_winget = discovered_package(request.app, body.discovery_id, body.package_id)
+            if direct_winget is None:
+                raise HTTPException(status_code=409, detail={
+                    "code": "winget_discovery_expired",
+                    "message": "The selected WinGet search result expired. Search again before installing.",
+                })
+        else:
+            try:
+                direct_winget = await _remote_winget_metadata(
+                    request, body.package_id, "winget", body.version,
+                    device_id if device_id in request.app.state.active_devices else None)
+            except WingetDiscoveryError as exc:
+                raise _winget_discovery_http_error(exc) from exc
     live_item = None
     if body.inventory_item_id is not None:
         for item in request.app.state.live_software_inventory.get(str(device_id), {}).get("items", []):
