@@ -308,7 +308,14 @@ async def _request_software_discovery_from_device(application, selected_device_i
             "winget_output_too_large": "WinGet returned output that exceeded the safe response limit.",
             "winget_command_failed": "WinGet reported a discovery command failure.",
         }
-        raise WingetDiscoveryError(code, messages[code])
+        diagnostic = " ".join(result.get("output", "").split())[:512]
+        message = messages[code]
+        if code == "winget_command_failed":
+            diagnostic = diagnostic or (
+                "No diagnostic output was received from the client; update and restart the client agent."
+            )
+            message = f"{message} Details: {diagnostic}"
+        raise WingetDiscoveryError(code, message)
     return result
 
 

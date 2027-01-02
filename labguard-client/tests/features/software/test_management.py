@@ -96,6 +96,36 @@ def test_winget_discovery_returns_explicit_unavailable_and_timeout_errors(tmp_pa
     assert timed_out["error_code"] == "winget_timeout"
 
 
+@pytest.mark.parametrize(
+    ("stdout", "stderr", "expected_output"),
+    [
+        ("", "Source access failed", "Source access failed"),
+        ("", "", "SEARCH exited with code 1; WinGet version: v1.9.0; no output was returned."),
+    ],
+)
+def test_winget_discovery_preserves_command_failure_output(
+        tmp_path, stdout, stderr, expected_output):
+    local_app_data = tmp_path / "LocalAppData"
+    alias = local_app_data / "Microsoft" / "WindowsApps" / "winget.exe"
+    alias.parent.mkdir(parents=True)
+    alias.touch()
+
+    def run(args, **_kwargs):
+        if args[-1] == "--version":
+            return types.SimpleNamespace(returncode=0, stdout="v1.9.0", stderr="")
+        return types.SimpleNamespace(returncode=1, stdout=stdout, stderr=stderr)
+
+    result = run_winget_discovery(
+        "SEARCH", {"query": "Firefox"},
+        which=lambda _name: None, environ={"LOCALAPPDATA": str(local_app_data)}, run=run,
+    )
+
+    assert result == {
+        "version": "v1.9.0", "output": expected_output,
+        "error_code": "winget_command_failed",
+    }
+
+
 def test_gui_job_offer_accepts_catalog_and_direct_upload_identities():
     gui = offer_payload(package_manager="GUI", source="UPLOADED_INSTALLER",
         installer_filename="ApprovedSetup.msi", installer_sha256="a" * 64, gui_package_identity={

@@ -165,9 +165,11 @@ export function QueryError({ error }: { error: unknown }) {
           ? error.message
           : "This information could not be loaded."}
       </span>
-      <small className="basis-full pl-6 text-[12px] text-red-500">
-        Check the API base URL and server connection.
-      </small>
+      {error instanceof ApiError && error.code === "network_error" && (
+        <small className="basis-full pl-6 text-[12px] text-red-500">
+          Check the API base URL and server connection.
+        </small>
+      )}
     </div>
   );
 }

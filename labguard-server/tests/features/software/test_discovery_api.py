@@ -49,6 +49,45 @@ def test_remote_discovery_uses_requested_device_or_random_online_device(monkeypa
     assert requests == [first, second, first]
 
 
+def test_remote_discovery_includes_bounded_command_diagnostic(monkeypatch):
+    device_id = uuid4()
+    application = SimpleNamespace(state=SimpleNamespace(
+        active_devices={device_id: object()},
+        active_device_send_locks={}, software_discovery_requests={},
+    ))
+
+    outputs = iter([
+        "  Source access failed\ncheck credentials  ",
+        "",
+        "x" * 600,
+    ])
+
+    async def send(_websocket, _device_id, _event_type, payload):
+        pending = application.state.software_discovery_requests[payload["request_id"]]
+        pending["future"].set_result({
+            "version": "v1", "output": next(outputs),
+            "error_code": "winget_command_failed",
+        })
+
+    monkeypatch.setattr("labguard_server.api.websocket._send", send)
+
+    async def exercise():
+        expected = [
+            "WinGet reported a discovery command failure. "
+            "Details: Source access failed check credentials",
+            "WinGet reported a discovery command failure. "
+            "Details: No diagnostic output was received from the client; update and restart the client agent.",
+            "WinGet reported a discovery command failure. Details: " + ("x" * 512),
+        ]
+        for message in expected:
+            with pytest.raises(WingetDiscoveryError) as error:
+                await request_software_discovery(
+                    application, "SEARCH", {"query": "Firefox"}, device_id=device_id)
+            assert error.value.message == message
+
+    asyncio.run(exercise())
+
+
 def test_discovery_search_is_lab_admin_only_and_returns_fixed_source_results(client, monkeypatch):
     calls = []
     search_device_id = uuid4()

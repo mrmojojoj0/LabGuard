@@ -243,7 +243,10 @@ def run_winget_discovery(operation: str, payload: dict, *,
                 r"\bno\s+(?:package|results?|matches)\b", output, re.IGNORECASE):
             return {"version": client_version, "output": "No package found matching input criteria.",
                     "error_code": None}
-        return {"version": client_version, "output": "", "error_code": "winget_command_failed"}
+        if not output:
+            output = (f"{operation} exited with code {result.returncode}; "
+                      f"WinGet version: {client_version or 'unknown'}; no output was returned.")
+        return {"version": client_version, "output": output, "error_code": "winget_command_failed"}
     return {"version": client_version, "output": output, "error_code": None}
 
 
